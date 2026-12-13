@@ -1,0 +1,6 @@
+{
+  "name": "AuraMusic",
+  "description": "Flagship Android lossless local music player with iOS 27 Liquid Glass shaders, QuickJS-ng Lyrico plugin ecosystem, TTML syllable-by-syllable lyrics, and dual-deck AI Auto Mix transitions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

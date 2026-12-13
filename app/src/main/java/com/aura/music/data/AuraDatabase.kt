@@ -1,0 +1,122 @@
+package com.aura.music.data
+
+import android.content.Context
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import kotlinx.coroutines.flow.Flow
+
+@Entity(tableName = "tracks")
+data class TrackEntity(
+  @PrimaryKey val id: String,
+  val uriString: String,
+  val folderTreeUri: String?,
+  val title: String,
+  val artist: String,
+  val splitArtistsPipe: String, // e.g. "|Artist A|Artist B|"
+  val album: String,
+  val genre: String,
+  val trackNumber: Int,
+  val year: Int,
+  val isrc: String,
+  val durationMs: Long,
+  val bitrateKbps: Int,
+  val sampleRateHz: Int,
+  val channels: Int,
+  val bitDepth: Int,
+  val codecName: String,
+  val bpm: Double?,
+  val initialKey: String?,
+  val replayGainDb: Double?,
+  val embeddedLyrics: String?,
+  val coverPath: String?,
+  val lyricOffsetMs: Long = 0L,
+  val addedAtMs: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "playlists")
+data class PlaylistEntity(
+  @PrimaryKey val id: String,
+  val name: String,
+  val createdAtMs: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "playlist_tracks", primaryKeys = ["playlistId", "trackId"])
+data class PlaylistTrackCrossRef(
+  val playlistId: String,
+  val trackId: String,
+  val position: Int,
+)
+
+@Dao
+interface TrackDao {
+  @Query("SELECT * FROM tracks ORDER BY addedAtMs DESC")
+  fun observeAllTracks(): Flow<List<TrackEntity>>
+
+  @Query("SELECT * FROM tracks WHERE id = :id LIMIT 1")
+  suspend fun getById(id: String): TrackEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertAll(tracks: List<TrackEntity>)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsert(track: TrackEntity)
+
+  @Query("UPDATE tracks SET lyricOffsetMs = :offsetMs WHERE id = :trackId")
+  suspend fun updateLyricOffset(trackId: String, offsetMs: Long)
+
+  @Query("UPDATE tracks SET coverPath = :coverPath WHERE id = :trackId")
+  suspend fun updateCoverPath(trackId: String, coverPath: String)
+
+  @Query("UPDATE tracks SET embeddedLyrics = :lyrics WHERE id = :trackId")
+  suspend fun updateEmbeddedLyrics(trackId: String, lyrics: String)
+
+  @Query("DELETE FROM tracks WHERE folderTreeUri = :treeUri")
+  suspend fun deleteByFolder(treeUri: String)
+}
+
+@Dao
+interface PlaylistDao {
+  @Query("SELECT * FROM playlists ORDER BY createdAtMs DESC")
+  fun observePlaylists(): Flow<List<PlaylistEntity>>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertPlaylist(playlist: PlaylistEntity)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun addTrackToPlaylist(ref: PlaylistTrackCrossRef)
+
+  @Query("SELECT t.* FROM tracks t INNER JOIN playlist_tracks p ON t.id = p.trackId WHERE p.playlistId = :playlistId ORDER BY p.position ASC")
+  fun observeTracksInPlaylist(playlistId: String): Flow<List<TrackEntity>>
+}
+
+@Database(
+  entities = [TrackEntity::class, PlaylistEntity::class, PlaylistTrackCrossRef::class],
+  version = 1,
+  exportSchema = false,
+)
+abstract class AuraDatabase : RoomDatabase() {
+  abstract fun trackDao(): TrackDao
+  abstract fun playlistDao(): PlaylistDao
+
+  companion object {
+    @Volatile
+    private var INSTANCE: AuraDatabase? = null
+
+    fun getInstance(context: Context): AuraDatabase {
+      return INSTANCE ?: synchronized(this) {
+        INSTANCE ?: Room.databaseBuilder(
+          context.applicationContext,
+          AuraDatabase::class.java,
+          "aura_music.db",
+        ).build().also { INSTANCE = it }
+      }
+    }
+  }
+}

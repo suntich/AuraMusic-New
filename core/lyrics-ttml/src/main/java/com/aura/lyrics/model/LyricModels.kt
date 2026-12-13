@@ -1,0 +1,98 @@
+package com.aura.lyrics.model
+
+import kotlinx.serialization.Serializable
+
+enum class LyricAgent {
+  MAIN,
+  DUET_OPPOSITE,
+  BACKGROUND,
+}
+
+enum class LyricSourceType(val displayName: String) {
+  SIDECAR_TTML("Sidecar .ttml"),
+  SIDECAR_LRC("Sidecar .lrc / .elrc"),
+  EMBEDDED_TAG("Embedded Audio Tag"),
+  LYRICO_PLUGIN("Lyrico Plugin Auto-Match"),
+  APP_CACHE("Local Cache"),
+  BUILTIN_DEMO("Built-in Demo"),
+}
+
+enum class LyricCharsetMode(val displayName: String) {
+  AUTO("Auto Detect"),
+  UTF_8("UTF-8"),
+  GB18030("GB18030"),
+  UTF_16("UTF-16"),
+}
+
+enum class LyricTextOrder(val displayName: String) {
+  ORIGINAL_TRANSLIT_TRANSLATION("Original → Transliteration → Translation"),
+  ORIGINAL_TRANSLATION_TRANSLIT("Original → Translation → Transliteration"),
+  ORIGINAL_ONLY("Original Only"),
+}
+
+@Serializable
+data class LyricSyllable(
+  val text: String,
+  val startMs: Long,
+  val endMs: Long,
+  val isBackground: Boolean = false,
+)
+
+@Serializable
+data class LyricLine(
+  val id: String,
+  val startMs: Long,
+  val endMs: Long,
+  val text: String,
+  val syllables: List<LyricSyllable> = emptyList(),
+  val translation: String? = null,
+  val transliteration: String? = null,
+  val agent: LyricAgent = LyricAgent.MAIN,
+  val backingVocals: List<LyricSyllable> = emptyList(),
+  val backingText: String? = null,
+) {
+  val hasWordTiming: Boolean
+    get() = syllables.size > 1
+}
+
+@Serializable
+data class ParsedLyrics(
+  val lines: List<LyricLine>,
+  val sourceType: LyricSourceType,
+  val rawFormat: String,
+  val rawContent: String,
+  val offsetMs: Long = 0L,
+) {
+  val isSynced: Boolean
+    get() = lines.any { it.startMs > 0L || it.endMs > 0L }
+}
+
+@Serializable
+data class LyricCustomizationConfig(
+  val sourcePriority: List<LyricSourceType> =
+    listOf(
+      LyricSourceType.SIDECAR_TTML,
+      LyricSourceType.SIDECAR_LRC,
+      LyricSourceType.EMBEDDED_TAG,
+      LyricSourceType.LYRICO_PLUGIN,
+    ),
+  val extraLyricFolderUris: List<String> = emptyList(),
+  val filenameTemplates: List<String> =
+    listOf("{artist} - {title}", "{title} ({album})", "{title}"),
+  val charsetMode: LyricCharsetMode = LyricCharsetMode.AUTO,
+  val customFontPath: String? = null,
+  val fontSizeSp: Float = 26f,
+  val fontWeightValue: Int = 700,
+  val lineSpacingDp: Float = 20f,
+  val maxBlurDp: Float = 5.5f,
+  val syllableSpringDamping: Float = 0.68f,
+  val syllableScaleBoost: Float = 1.07f,
+  val backgroundBreathingSync: Boolean = true,
+  val showTranslation: Boolean = true,
+  val showTransliteration: Boolean = true,
+  val subLineScale: Float = 0.66f,
+  val textOrder: LyricTextOrder = LyricTextOrder.ORIGINAL_TRANSLIT_TRANSLATION,
+  val floatingLyricsEnabled: Boolean = false,
+  val floatingLyricsLocked: Boolean = false,
+  val statusBarLyricsEnabled: Boolean = true,
+)

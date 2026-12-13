@@ -1,0 +1,273 @@
+package com.aura.music.ui.settings
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FileOpen
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.aura.audio.TransitionMode
+import com.aura.automix.ModelDownloadState
+import com.aura.automix.ModelItemStatus
+import com.aura.automix.TrackAudioFeatures
+import com.aura.liquidglass.AdaptiveLuminance
+import com.aura.liquidglass.LiquidGlassPillButton
+import com.aura.liquidglass.LiquidGlassStyle
+import com.aura.liquidglass.gelPress
+import com.aura.liquidglass.liquidGlass
+import com.aura.music.data.AuraSettingsState
+import kotlin.math.roundToInt
+
+@Composable
+fun AutoMixModelScreen(
+  settings: AuraSettingsState,
+  modelStatuses: List<ModelItemStatus>,
+  analyzedFeatures: Map<String, TrackAudioFeatures>,
+  isAnalyzing: Boolean,
+  analysisProgress: Pair<Int, Int>,
+  isDarkTheme: Boolean,
+  onDownloadModel: (String) -> Unit,
+  onPauseDownload: () -> Unit,
+  onImportOnnx: (String, Uri) -> Unit,
+  onDeleteModel: (String) -> Unit,
+  onRunAnalysis: () -> Unit,
+  onUpdateTransitionSettings: (TransitionMode, Int, Boolean) -> Unit,
+  onBack: () -> Unit,
+) {
+  val fg = MaterialTheme.colorScheme.onBackground
+  val subFg = MaterialTheme.colorScheme.onSurfaceVariant
+  val cardTint = if (isDarkTheme) Color(0xAA171B26) else Color(0xDCFFFFFF)
+  val accent = MaterialTheme.colorScheme.primary
+
+  var pendingImportModelId by remember { mutableStateOf<String?>(null) }
+  val onnxPicker =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+      val targetId = pendingImportModelId
+      if (uri != null && targetId != null) {
+        onImportOnnx(targetId, uri)
+      }
+    }
+
+  Column(
+    modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      IconButton(onClick = onBack, modifier = Modifier.size(48.dp).testTag("automix_models_back")) {
+        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = fg)
+      }
+      Spacer(Modifier.width(8.dp))
+      Text("Auto Mix & AI Models", style = MaterialTheme.typography.headlineMedium, color = fg)
+    }
+
+    LazyColumn(
+      modifier = Modifier.fillMaxSize(),
+      contentPadding = PaddingValues(18.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      // Transition Rules
+      item {
+        GlassSettingsSection(title = "Dual-Deck Transition Rules", icon = Icons.Rounded.GraphicEq, cardTint = cardTint, isDarkTheme = isDarkTheme) {
+          TransitionMode.entries.forEach { mode ->
+            val selected = settings.transitionMode == mode
+            Row(
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .gelPress {
+                    onUpdateTransitionSettings(mode, settings.crossfadeSeconds, settings.protectSameAlbumGapless)
+                  }
+                  .padding(vertical = 6.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(mode.displayName, color = if (selected) accent else fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text(mode.description, color = subFg, fontSize = 12.sp)
+              }
+              if (selected) Text("Active", color = accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+          }
+
+          Text("Crossfade Duration: ${settings.crossfadeSeconds}s", color = fg, fontSize = 13.sp)
+          Slider(
+            value = settings.crossfadeSeconds.toFloat(),
+            onValueChange = {
+              onUpdateTransitionSettings(settings.transitionMode, it.roundToInt(), settings.protectSameAlbumGapless)
+            },
+            valueRange = 1f..12f,
+            steps = 10,
+          )
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text("Same-Album Gapless Protection", color = fg, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+              Text("Preserves original gapless flow when playing sequential tracks on one album", color = subFg, fontSize = 11.sp)
+            }
+            Switch(
+              checked = settings.protectSameAlbumGapless,
+              onCheckedChange = {
+                onUpdateTransitionSettings(settings.transitionMode, settings.crossfadeSeconds, it)
+              },
+            )
+          }
+        }
+      }
+
+      // WorkManager Background Library Analysis
+      item {
+        GlassSettingsSection(title = "Library Beat & Camelot Analyzer", icon = Icons.Rounded.AutoAwesome, cardTint = cardTint, isDarkTheme = isDarkTheme) {
+          Text(
+            text = "Extracted features (${analyzedFeatures.size} tracks cached): BPM, 4/4 Downbeats, Camelot Wheel (1A–12B), Intro/Outro Cues, and Vocal Masks.",
+            color = subFg,
+            fontSize = 12.sp,
+          )
+          if (isAnalyzing) {
+            val (done, total) = analysisProgress
+            val pct = if (total > 0) done.toFloat() / total.toFloat() else 0f
+            LinearProgressIndicator(progress = { pct }, modifier = Modifier.fillMaxWidth())
+            Text("Analyzing $done / $total tracks in background...", color = accent, fontSize = 12.sp)
+          }
+          LiquidGlassPillButton(
+            text = if (isAnalyzing) "Analyzing Library..." else "Run Background Analysis Now",
+            icon = Icons.Rounded.GraphicEq,
+            isDarkTheme = isDarkTheme,
+            highlighted = true,
+            modifier = Modifier.fillMaxWidth().testTag("run_library_analysis_btn"),
+            onClick = onRunAnalysis,
+          )
+        }
+      }
+
+      // Downloadable On-Device ONNX Models
+      items(modelStatuses, key = { it.descriptor.id }) { status ->
+        val cardFg = AdaptiveLuminance.adaptiveForeground(cardTint)
+        Column(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .liquidGlass(
+                style = LiquidGlassStyle(cornerRadius = 22.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
+              )
+              .padding(16.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(status.descriptor.name, color = cardFg, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+              Text(status.descriptor.description, color = cardFg.copy(alpha = 0.68f), fontSize = 12.sp)
+            }
+            if (status.state == ModelDownloadState.READY) {
+              Icon(Icons.Rounded.CheckCircle, contentDescription = "Ready", tint = Color(0xFF10B981))
+            }
+          }
+
+          if (status.state == ModelDownloadState.DOWNLOADING || status.state == ModelDownloadState.VERIFYING) {
+            LinearProgressIndicator(progress = { status.progress }, modifier = Modifier.fillMaxWidth())
+            Text(
+              text =
+                if (status.state == ModelDownloadState.VERIFYING) "Verifying SHA-256..."
+                else "${(status.progress * 100).roundToInt()}% (${status.downloadedBytes / 1024} KB)",
+              color = accent,
+              fontSize = 12.sp,
+            )
+          }
+
+          if (status.errorMessage != null) {
+            Text(status.errorMessage!!, color = Color(0xFFEF4444), fontSize = 12.sp)
+          }
+
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (status.state) {
+              ModelDownloadState.DOWNLOADING -> {
+                LiquidGlassPillButton(
+                  text = "Pause",
+                  icon = Icons.Rounded.Pause,
+                  isDarkTheme = isDarkTheme,
+                  modifier = Modifier.weight(1f),
+                  onClick = onPauseDownload,
+                )
+              }
+              ModelDownloadState.READY -> {
+                LiquidGlassPillButton(
+                  text = "Ready (${status.downloadedBytes / 1024} KB)",
+                  icon = Icons.Rounded.CheckCircle,
+                  isDarkTheme = isDarkTheme,
+                  modifier = Modifier.weight(1f),
+                  onClick = {},
+                )
+                IconButton(onClick = { onDeleteModel(status.descriptor.id) }, modifier = Modifier.size(48.dp)) {
+                  Icon(Icons.Rounded.Delete, contentDescription = "Delete model", tint = subFg)
+                }
+              }
+              else -> {
+                LiquidGlassPillButton(
+                  text = "Download (~${status.descriptor.approxSizeMb} MB)",
+                  icon = Icons.Rounded.Download,
+                  isDarkTheme = isDarkTheme,
+                  highlighted = true,
+                  modifier = Modifier.weight(1f),
+                  onClick = { onDownloadModel(status.descriptor.id) },
+                )
+                IconButton(
+                  onClick = {
+                    pendingImportModelId = status.descriptor.id
+                    onnxPicker.launch(arrayOf("*/*"))
+                  },
+                  modifier = Modifier.size(48.dp),
+                ) {
+                  Icon(Icons.Rounded.FileOpen, contentDescription = "Import local .onnx", tint = cardFg)
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
