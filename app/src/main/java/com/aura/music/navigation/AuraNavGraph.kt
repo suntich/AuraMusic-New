@@ -576,7 +576,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
             onStartQrLogin = viewModel::startQqQrLogin,
             onSelectQuality = viewModel::setQqAudioQuality,
             onImportManualCookie = viewModel::importQqManualCookie,
-            onRefreshPlaylists = viewModel::refreshQqSessionAndPlaylists,
+            onRefreshPlaylists = viewModel::refreshQqPlaylists,
             onImportPlaylist = viewModel::importOrPlayQqPlaylist,
             onLogout = viewModel::logoutQq,
             onDismiss = {
