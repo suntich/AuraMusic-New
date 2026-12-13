@@ -92,9 +92,23 @@ import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.abs
 
+data class LyricsUiLabels(
+  val noLyricsTitle: String = "暂无匹配歌词",
+  val manualTempSearch: String = "手动临时搜词",
+  val autoMatch: String = "自动匹配",
+  val backToCurrent: String = "回到当前歌词",
+  val cancelSelection: String = "取消选择",
+  val selectedCount: (Int) -> String = { n -> "已选 $n 行" },
+  val shareCard: String = "生成歌词卡片",
+  val offsetReset: String = "归零",
+  val manualSearchShort: String = "手动搜词",
+  val offsetFineTune: String = "微调",
+  val sourceLabel: String? = null,
+)
+
 /**
  * Apple Music + AMLL (amll-dev/applemusic-like-lyrics) grade lyric stage:
- * - Syllable-by-syllable progressive fill + subtle baseline lift & optical glow
+ * - Continuous progressive karaoke sweep with optical glow & spring baseline float
  * - Breathing interlude dots (•••) during long intros and instrumental breaks
  * - Distance-based depth-of-field blur (cleared on touch/scroll with floating resync pill)
  * - Duet left/right agent alignment & x-bg parenthesized backing vocals
@@ -117,13 +131,17 @@ fun AppleMusicLyricsView(
   onManualSearchLyrics: () -> Unit,
   onShareSelectedLyrics: (List<LyricLine>) -> Unit,
   modifier: Modifier = Modifier,
+  labels: LyricsUiLabels = LyricsUiLabels(),
+  showOffsetControlsExternal: Boolean? = null,
+  onToggleOffsetControlsExternal: (() -> Unit)? = null,
 ) {
   val listState = rememberLazyListState()
   val scope = rememberCoroutineScope()
   val haptic = LocalHapticFeedback.current
   val effectivePosMs = (currentPositionMs + trackOffsetMs).coerceAtLeast(0L)
 
-  var showOffsetControls by remember { mutableStateOf(false) }
+  var internalShowOffsetControls by remember { mutableStateOf(false) }
+  val showOffsetControls = showOffsetControlsExternal ?: internalShowOffsetControls
   var selectionMode by remember { mutableStateOf(false) }
   val selectedLineIds = remember { mutableStateListOf<String>() }
 
@@ -177,7 +195,7 @@ fun AppleMusicLyricsView(
         verticalArrangement = Arrangement.Center,
       ) {
         Text(
-          text = "暂无匹配歌词",
+          text = labels.noLyricsTitle,
           color = baseFg,
           fontSize = 20.sp,
           fontWeight = FontWeight.Bold,
@@ -192,7 +210,7 @@ fun AppleMusicLyricsView(
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
           LiquidGlassPillButton(
-            text = "手动临时搜词",
+            text = labels.manualTempSearch,
             icon = Icons.Rounded.Search,
             isDarkTheme = isDarkTheme,
             highlighted = true,
@@ -200,7 +218,7 @@ fun AppleMusicLyricsView(
             onClick = onManualSearchLyrics,
           )
           LiquidGlassPillButton(
-            text = "自动匹配",
+            text = labels.autoMatch,
             icon = Icons.Rounded.AutoAwesome,
             isDarkTheme = isDarkTheme,
             modifier = Modifier.testTag("fetch_lyrics_button"),
@@ -212,10 +230,9 @@ fun AppleMusicLyricsView(
       LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().testTag("lyrics_lazy_column"),
-        contentPadding = PaddingValues(top = 24.dp, bottom = 112.dp, start = 16.dp, end = 16.dp),
+        contentPadding = PaddingValues(top = 24.dp, bottom = 116.dp, start = 16.dp, end = 16.dp),
         verticalArrangement = Arrangement.spacedBy(config.lineSpacingDp.dp),
       ) {
-        // Intro breathing dots before first vocal line
         val firstLineStart = lines.firstOrNull()?.startMs ?: 0L
         if (lyrics?.isSynced == true && firstLineStart >= 2500L && effectivePosMs < firstLineStart) {
           item(key = "intro_interlude") {
@@ -247,7 +264,7 @@ fun AppleMusicLyricsView(
               selectionMode && isSelected -> 1f
               selectionMode -> 0.45f
               isActive || blurSuppressed || lyrics?.isSynced != true -> 1f
-              else -> (0.76f - distance * 0.14f).coerceAtLeast(0.26f)
+              else -> (0.76f - distance * 0.14f).coerceAtLeast(0.24f)
             }
 
           val animatedAlpha by
@@ -352,24 +369,22 @@ fun AppleMusicLyricsView(
                     } else {
                       mainStyle
                     },
-                  color = if (isActive) baseFg else baseFg.copy(alpha = 0.72f),
+                  color = if (isActive) baseFg else baseFg.copy(alpha = 0.68f),
                 )
               }
 
-              // Backing vocals (x-bg)
               if (!line.backingText.isNullOrBlank()) {
                 Text(
                   text = "(${line.backingText})",
                   fontFamily = customFontFamily,
                   fontSize = (config.fontSizeSp * 0.78f).sp,
                   fontWeight = FontWeight.Medium,
-                  color = baseFg.copy(alpha = if (isActive) 0.78f else 0.52f),
+                  color = baseFg.copy(alpha = if (isActive) 0.78f else 0.50f),
                   textAlign = textAlign,
                   modifier = Modifier.padding(top = 2.dp),
                 )
               }
 
-              // Sub-lines (Transliteration / Translation)
               val subFontSize = (config.fontSizeSp * config.subLineScale).sp
               val subColor = baseFg.copy(alpha = if (isActive) 0.85f else 0.54f)
               when (config.textOrder) {
@@ -421,7 +436,6 @@ fun AppleMusicLyricsView(
               }
             }
 
-            // Instrumental interlude breathing dots between distant lines
             val nextStart = lines.getOrNull(idx + 1)?.startMs
             if (lyrics?.isSynced == true &&
               nextStart != null &&
@@ -441,7 +455,6 @@ fun AppleMusicLyricsView(
       }
     }
 
-    // Bottom floating bar: resync pill + offset controls + source badge + Manual Search
     Column(
       modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
@@ -454,7 +467,7 @@ fun AppleMusicLyricsView(
 
       AnimatedVisibility(visible = showResyncPill) {
         LiquidGlassPillButton(
-          text = "回到当前歌词",
+          text = labels.backToCurrent,
           icon = Icons.Rounded.MyLocation,
           isDarkTheme = isDarkTheme,
           highlighted = true,
@@ -494,16 +507,16 @@ fun AppleMusicLyricsView(
             },
             modifier = Modifier.size(48.dp),
           ) {
-            Icon(Icons.Rounded.Close, contentDescription = "取消选择", tint = baseFg)
+            Icon(Icons.Rounded.Close, contentDescription = labels.cancelSelection, tint = baseFg)
           }
           Text(
-            text = "已选 ${selectedLineIds.size} 行",
+            text = labels.selectedCount(selectedLineIds.size),
             color = baseFg,
             fontWeight = FontWeight.SemiBold,
             fontSize = 14.sp,
           )
           LiquidGlassPillButton(
-            text = "生成歌词卡片",
+            text = labels.shareCard,
             icon = Icons.Rounded.Share,
             isDarkTheme = isDarkTheme,
             highlighted = true,
@@ -546,7 +559,7 @@ fun AppleMusicLyricsView(
           )
           OffsetStepPill("+0.1s", baseFg) { onAdjustOffsetMs(100L) }
           OffsetStepPill("+0.5s", baseFg) { onAdjustOffsetMs(500L) }
-          OffsetStepPill("归零", baseFg) { onResetOffsetMs() }
+          OffsetStepPill(labels.offsetReset, baseFg) { onResetOffsetMs() }
         }
       }
 
@@ -556,12 +569,13 @@ fun AppleMusicLyricsView(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          val badgeLabel = "${lyrics?.rawFormat ?: "LRC"} · ${lyrics?.sourceType?.displayName ?: "Local"}"
+          val srcText = labels.sourceLabel ?: lyrics?.sourceType?.displayName ?: "Local"
+          val badgeLabel = "${lyrics?.rawFormat ?: "LRC"} · $srcText"
           Row(
             modifier =
               Modifier
                 .clip(RoundedCornerShape(16.dp))
-                .background(baseFg.copy(alpha = 0.09f))
+                .background(baseFg.copy(alpha = 0.08f))
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
@@ -572,24 +586,30 @@ fun AppleMusicLyricsView(
               modifier = Modifier.size(14.dp),
             )
             Spacer(Modifier.width(5.dp))
-            Text(text = badgeLabel, color = baseFg.copy(alpha = 0.78f), fontSize = 11.sp)
+            Text(text = badgeLabel, color = baseFg.copy(alpha = 0.72f), fontSize = 11.sp)
           }
 
           Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             LiquidGlassPillButton(
-              text = "手动搜词",
+              text = labels.manualSearchShort,
               icon = Icons.Rounded.Search,
               isDarkTheme = isDarkTheme,
               modifier = Modifier.testTag("manual_search_lyrics_bar_btn"),
               onClick = onManualSearchLyrics,
             )
             LiquidGlassPillButton(
-              text = if (trackOffsetMs == 0L) "微调" else "${trackOffsetMs}ms",
+              text = if (trackOffsetMs == 0L) labels.offsetFineTune else "${trackOffsetMs}ms",
               icon = Icons.Rounded.Timer,
               isDarkTheme = isDarkTheme,
               highlighted = showOffsetControls,
               modifier = Modifier.testTag("lyric_offset_toggle"),
-              onClick = { showOffsetControls = !showOffsetControls },
+              onClick = {
+                if (onToggleOffsetControlsExternal != null) {
+                  onToggleOffsetControlsExternal()
+                } else {
+                  internalShowOffsetControls = !internalShowOffsetControls
+                }
+              },
             )
           }
         }
@@ -607,7 +627,7 @@ private fun InterludeBreathingDots(
   val inf = rememberInfiniteTransition(label = "interlude")
   val pulse by inf.animateFloat(
     initialValue = 0.78f,
-    targetValue = 1.15f,
+    targetValue = 1.18f,
     animationSpec = infiniteRepeatable(tween(950), RepeatMode.Reverse),
     label = "dotPulse",
   )
@@ -624,12 +644,17 @@ private fun InterludeBreathingDots(
           Modifier
             .size(if (activeDot) (9.dp * pulse) else 8.dp)
             .clip(CircleShape)
-            .background(baseFg.copy(alpha = if (activeDot) 0.9f else 0.32f)),
+            .background(baseFg.copy(alpha = if (activeDot) 0.92f else 0.30f)),
       )
     }
   }
 }
 
+/**
+ * AMLL continuous liquid light sweep across syllables and sub-characters:
+ * - Already-sung syllables remain full luminance
+ * - Currently singing syllable interpolates smoothly character-by-character with spring float & optical glow
+ */
 @Composable
 private fun SyllableProgressLine(
   line: LyricLine,
@@ -642,18 +667,66 @@ private fun SyllableProgressLine(
       line.syllables.forEach { syl ->
         val duration = (syl.endMs - syl.startMs).coerceAtLeast(1L)
         val fraction = ((effectivePosMs - syl.startMs).toFloat() / duration.toFloat()).coerceIn(0f, 1f)
-        val isSinging = effectivePosMs in syl.startMs..syl.endMs
-        val color =
-          when {
-            effectivePosMs >= syl.endMs -> baseFg
-            effectivePosMs <= syl.startMs -> baseFg.copy(alpha = 0.40f)
-            else -> baseFg.copy(alpha = 0.45f + 0.55f * fraction)
+        val isPast = effectivePosMs >= syl.endMs
+        val isFuture = effectivePosMs <= syl.startMs
+
+        when {
+          isPast -> {
+            withStyle(
+              SpanStyle(
+                color = baseFg,
+                fontWeight = FontWeight.Bold,
+                shadow = Shadow(color = baseFg.copy(alpha = 0.28f), blurRadius = 10f),
+              ),
+            ) {
+              append(syl.text)
+            }
           }
-        val weight = if (isSinging) FontWeight.ExtraBold else textStyle.fontWeight
-        val glow = if (isSinging) Shadow(color = baseFg.copy(alpha = 0.55f), blurRadius = 14f) else null
-        val shift = if (isSinging) BaselineShift(0.06f) else BaselineShift.None
-        withStyle(SpanStyle(color = color, fontWeight = weight, shadow = glow, baselineShift = shift)) {
-          append(syl.text)
+          isFuture -> {
+            withStyle(SpanStyle(color = baseFg.copy(alpha = 0.36f), fontWeight = textStyle.fontWeight)) {
+              append(syl.text)
+            }
+          }
+          else -> {
+            val chars = syl.text
+            val len = chars.length.coerceAtLeast(1)
+            val floatLift = 0.08f * kotlin.math.sin(fraction * Math.PI).toFloat()
+            if (len == 1) {
+              val alpha = (0.38f + 0.62f * fraction).coerceIn(0.38f, 1f)
+              withStyle(
+                SpanStyle(
+                  color = baseFg.copy(alpha = alpha),
+                  fontWeight = FontWeight.ExtraBold,
+                  shadow = Shadow(color = baseFg.copy(alpha = 0.60f * fraction), blurRadius = 16f),
+                  baselineShift = BaselineShift(floatLift),
+                ),
+              ) {
+                append(chars)
+              }
+            } else {
+              chars.forEachIndexed { charIdx, ch ->
+                val charStart = charIdx.toFloat() / len.toFloat()
+                val charEnd = (charIdx + 1).toFloat() / len.toFloat()
+                val localProgress =
+                  ((fraction - charStart) / (charEnd - charStart).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
+                val alpha = 0.38f + 0.62f * localProgress
+                val charGlow =
+                  if (localProgress > 0.1f) {
+                    Shadow(color = baseFg.copy(alpha = 0.55f * localProgress), blurRadius = 14f)
+                  } else null
+                withStyle(
+                  SpanStyle(
+                    color = baseFg.copy(alpha = alpha),
+                    fontWeight = if (localProgress > 0.25f) FontWeight.ExtraBold else textStyle.fontWeight,
+                    shadow = charGlow,
+                    baselineShift = BaselineShift(floatLift * localProgress),
+                  ),
+                ) {
+                  append(ch)
+                }
+              }
+            }
+          }
         }
       }
     }

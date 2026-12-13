@@ -53,6 +53,7 @@ import com.aura.music.ui.settings.AiSettingsScreen
 import com.aura.music.ui.settings.AutoMixModelScreen
 import com.aura.music.ui.settings.LyricCustomizationScreen
 import com.aura.music.ui.settings.PluginManagerScreen
+import com.aura.music.ui.settings.QqMusicSheet
 import com.aura.music.ui.settings.SettingsScreen
 import com.aura.music.ui.theme.AuraMusicTheme
 import com.aura.music.ui.theme.resolveIsDarkTheme
@@ -96,6 +97,13 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
   val isFetchingModels by viewModel.isFetchingModels.collectAsStateWithLifecycle()
   val isTranslatingLyrics by viewModel.isTranslatingLyrics.collectAsStateWithLifecycle()
   val isGeneratingPlaylist by viewModel.isGeneratingPlaylist.collectAsStateWithLifecycle()
+  val qqSession by viewModel.qqSession.collectAsStateWithLifecycle()
+  val qqQrChallenge by viewModel.qqQrChallenge.collectAsStateWithLifecycle()
+  val qqQrPollStatus by viewModel.qqQrPollStatus.collectAsStateWithLifecycle()
+  val qqPlaylists by viewModel.qqPlaylists.collectAsStateWithLifecycle()
+  val isLoadingQqPlaylists by viewModel.isLoadingQqPlaylists.collectAsStateWithLifecycle()
+  val qqSearchResults by viewModel.qqSearchResults.collectAsStateWithLifecycle()
+  val isSearchingQq by viewModel.isSearchingQq.collectAsStateWithLifecycle()
 
   val isDark = resolveIsDarkTheme(settings.appearanceMode)
   val context = LocalContext.current
@@ -143,6 +151,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
       val currentRoute = backStackEntry?.destination?.route.orEmpty()
 
       var showNowPlaying by remember { mutableStateOf(false) }
+      var showQqMusicSheet by remember { mutableStateOf(false) }
       var pendingAlbumKeyForLibrary by remember { mutableStateOf<String?>(null) }
 
       val homeListState = rememberLazyListState()
@@ -293,6 +302,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   onDeletePlaylist = viewModel::deletePlaylist,
                   onRefreshAlbumAnimatedCover = viewModel::refreshAnimatedCoverForAlbum,
                   onImportAlbumAnimatedMp4 = viewModel::importLocalAnimatedCoverForAlbum,
+                  onOpenQqMusic = { showQqMusicSheet = true },
                 )
               }
 
@@ -304,6 +314,12 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   activeTrackId = playbackState.currentTrack?.id,
                   isDarkTheme = isDark,
                   listState = searchListState,
+                  qqSession = qqSession,
+                  qqSearchResults = qqSearchResults,
+                  isSearchingQq = isSearchingQq,
+                  onSearchQqOnline = viewModel::searchQqOnline,
+                  onPlayQqTracks = viewModel::playQqTrackItems,
+                  onOpenQqMusic = { showQqMusicSheet = true },
                   onPlayQueue = viewModel::playTrackList,
                   onOpenAlbum = ::openAlbumInLibrary,
                 )
@@ -377,6 +393,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                 PluginManagerScreen(
                   plugins = plugins,
                   settings = settings,
+                  qqSession = qqSession,
                   isDarkTheme = isDark,
                   onImportPlugin = viewModel::importLyricoPlugin,
                   onToggleEnabled = viewModel::togglePluginEnabled,
@@ -388,6 +405,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   onSetSaveStrategy = viewModel::setLyricoSaveStrategy,
                   onSetMatchPreferences = viewModel::setLyricoMatchPreferences,
                   onTestPlugin = viewModel::testPluginSearch,
+                  onOpenQqMusic = { showQqMusicSheet = true },
                   onBack = { navController.popBackStack() },
                 )
               }
@@ -521,6 +539,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
             onApplyManualLyricCandidate = viewModel::applyManualLyricCandidate,
             onTranslateOrToggleLyrics = viewModel::translateOrToggleActiveLyrics,
             onRefreshAnimatedCover = viewModel::refreshAnimatedCoverForAlbum,
+            onImportAnimatedCoverMp4 = viewModel::importLocalAnimatedCoverForAlbum,
             onPlayQueueIndex = { idx ->
               val queueTracks =
                 playbackState.queue.mapNotNull { q -> tracks.firstOrNull { it.id == q.id } }
@@ -535,9 +554,34 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
               showNowPlaying = false
               navController.navigate(AiSettingsRoute)
             },
+            onOpenLyricCustomization = {
+              showNowPlaying = false
+              navController.navigate(LyricCustomizationRoute)
+            },
             onOpenAlbumInLibrary = { albumKey ->
               showNowPlaying = false
               openAlbumInLibrary(albumKey)
+            },
+          )
+        }
+
+        if (showQqMusicSheet) {
+          QqMusicSheet(
+            session = qqSession,
+            qrChallenge = qqQrChallenge,
+            qrPollStatus = qqQrPollStatus,
+            playlists = qqPlaylists,
+            isLoadingPlaylists = isLoadingQqPlaylists,
+            isDarkTheme = isDark,
+            onStartQrLogin = viewModel::startQqQrLogin,
+            onSelectQuality = viewModel::setQqAudioQuality,
+            onImportManualCookie = viewModel::importQqManualCookie,
+            onRefreshPlaylists = viewModel::refreshQqSessionAndPlaylists,
+            onImportPlaylist = viewModel::importOrPlayQqPlaylist,
+            onLogout = viewModel::logoutQq,
+            onDismiss = {
+              viewModel.stopQqQrPolling()
+              showQqMusicSheet = false
             },
           )
         }

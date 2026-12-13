@@ -58,6 +58,9 @@ import com.aura.liquidglass.gelPress
 import com.aura.liquidglass.liquidGlass
 import com.aura.music.data.AuraSettingsState
 import com.aura.music.ui.i18n.LocalAuraStrings
+import com.aura.music.ui.i18n.localizedDesc
+import com.aura.music.ui.i18n.localizedSub
+import com.aura.music.ui.i18n.localizedTitle
 import kotlin.math.roundToInt
 
 @Composable
@@ -128,8 +131,8 @@ fun AutoMixModelScreen(
               horizontalArrangement = Arrangement.SpaceBetween,
             ) {
               Column(modifier = Modifier.weight(1f)) {
-                Text(mode.displayName, color = if (selected) accent else fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                Text(mode.description, color = subFg, fontSize = 12.sp)
+                Text(mode.localizedTitle(s), color = if (selected) accent else fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text(mode.localizedDesc(s), color = subFg, fontSize = 12.sp)
               }
               if (selected) Text(s.inUse, color = accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             }
@@ -184,8 +187,8 @@ fun AutoMixModelScreen(
               horizontalArrangement = Arrangement.SpaceBetween,
             ) {
               Column(modifier = Modifier.weight(1f)) {
-                Text(strat.displayName, color = if (selected) accent else fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                Text(strat.subtitle, color = subFg, fontSize = 11.sp, lineHeight = 15.sp)
+                Text(strat.localizedTitle(s), color = if (selected) accent else fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text(strat.localizedSub(s), color = subFg, fontSize = 11.sp, lineHeight = 15.sp)
               }
               if (selected) Text(s.selectedLabel, color = accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             }
@@ -197,7 +200,7 @@ fun AutoMixModelScreen(
       item {
         GlassSettingsSection(title = s.libraryAnalysisSection, icon = Icons.Rounded.AutoAwesome, cardTint = cardTint, isDarkTheme = isDarkTheme) {
           Text(
-            text = "${analyzedFeatures.size} · BPM / Camelot",
+            text = s.autoMixAnalyzedCountLabel(analyzedFeatures.size),
             color = subFg,
             fontSize = 12.sp,
           )

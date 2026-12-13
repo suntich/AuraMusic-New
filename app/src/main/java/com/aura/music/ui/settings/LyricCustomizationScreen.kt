@@ -54,6 +54,7 @@ import com.aura.lyrics.model.LyricCharsetMode
 import com.aura.lyrics.model.LyricCustomizationConfig
 import com.aura.lyrics.model.LyricTextOrder
 import com.aura.music.ui.i18n.LocalAuraStrings
+import com.aura.music.ui.i18n.localizedTitle
 import kotlin.math.roundToInt
 
 @Composable
@@ -117,7 +118,7 @@ fun LyricCustomizationScreen(
               modifier = Modifier.fillMaxWidth(),
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              Text("${idx + 1}. ${source.displayName}", color = fg, modifier = Modifier.weight(1f), fontSize = 14.sp)
+              Text("${idx + 1}. ${source.localizedTitle(s)}", color = fg, modifier = Modifier.weight(1f), fontSize = 14.sp)
               IconButton(
                 onClick = {
                   if (idx > 0) {
@@ -178,7 +179,7 @@ fun LyricCustomizationScreen(
               val list = it.lines().map { line -> line.trim() }.filter { line -> line.isNotEmpty() }
               if (list.isNotEmpty()) onUpdateConfig(config.copy(filenameTemplates = list))
             },
-            label = { Text("{artist} - {title}") },
+            label = { Text(s.filenameTemplatesLabel) },
             modifier = Modifier.fillMaxWidth(),
             minLines = 2,
           )
@@ -187,7 +188,7 @@ fun LyricCustomizationScreen(
             LyricCharsetMode.entries.forEach { mode ->
               val selected = config.charsetMode == mode
               Text(
-                text = mode.displayName,
+                text = mode.localizedTitle(s),
                 color = if (selected) accent else fg,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                 fontSize = 12.sp,
@@ -254,7 +255,7 @@ fun LyricCustomizationScreen(
               modifier = Modifier.fillMaxWidth().gelPress { onUpdateConfig(config.copy(textOrder = order)) }.padding(vertical = 6.dp),
               horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-              Text(order.displayName, color = if (selected) accent else fg, fontSize = 13.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+              Text(order.localizedTitle(s), color = if (selected) accent else fg, fontSize = 13.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
             }
           }
         }

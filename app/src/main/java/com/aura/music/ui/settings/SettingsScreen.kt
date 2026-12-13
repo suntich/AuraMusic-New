@@ -66,6 +66,8 @@ import com.aura.music.data.AppearanceMode
 import com.aura.music.data.AuraSettingsState
 import com.aura.music.data.HalcyonCoverStyle
 import com.aura.music.ui.i18n.LocalAuraStrings
+import com.aura.music.ui.i18n.localizedSub
+import com.aura.music.ui.i18n.localizedTitle
 import com.aura.plugin.LyricoSaveStrategy
 
 @Composable
@@ -225,7 +227,7 @@ fun SettingsScreen(
         )
         SettingsNavCard(
           title = s.autoMixTitle,
-          subtitle = s.autoMixSubtitle(settings.backgroundAnalysisStrategy.displayName, analyzedCount),
+          subtitle = s.autoMixSubtitle(settings.backgroundAnalysisStrategy.localizedTitle(s), analyzedCount),
           icon = Icons.Rounded.GraphicEq,
           cardTint = cardTint,
           isDarkTheme = isDarkTheme,
@@ -303,8 +305,8 @@ fun SettingsScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
           ) {
             Column(modifier = Modifier.weight(1f)) {
-              Text(mode.displayName, color = if (selected) accent else fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-              Text(mode.subtitle, color = subFg, fontSize = 12.sp)
+              Text(mode.localizedTitle(s), color = if (selected) accent else fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+              Text(mode.localizedSub(s), color = subFg, fontSize = 12.sp)
             }
             if (selected) {
               Text(s.inUse, color = accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
@@ -318,7 +320,7 @@ fun SettingsScreen(
           HalcyonCoverStyle.entries.forEach { style ->
             val selected = settings.coverStyle == style
             LiquidGlassPillButton(
-              text = style.displayName,
+              text = style.localizedTitle(s),
               isDarkTheme = isDarkTheme,
               highlighted = selected,
               modifier = Modifier.weight(1f),
@@ -344,8 +346,8 @@ fun SettingsScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
           ) {
             Column(modifier = Modifier.weight(1f)) {
-              Text(strat.displayName, color = if (selected) accent else fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-              Text(strat.subtitle, color = subFg, fontSize = 12.sp)
+              Text(strat.localizedTitle(s), color = if (selected) accent else fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+              Text(strat.localizedSub(s), color = subFg, fontSize = 12.sp)
             }
             if (selected) {
               Text(s.defaultLabel, color = accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
@@ -417,14 +419,14 @@ fun SettingsScreen(
         OutlinedTextField(
           value = delimitersInput,
           onValueChange = { delimitersInput = it },
-          label = { Text(",") },
+          label = { Text(s.delimitersFieldLabel) },
           modifier = Modifier.fillMaxWidth(),
           singleLine = true,
         )
         OutlinedTextField(
           value = whitelistInput,
           onValueChange = { whitelistInput = it },
-          label = { Text("Guns N' Roses / ...") },
+          label = { Text(s.whitelistFieldLabel) },
           modifier = Modifier.fillMaxWidth(),
           minLines = 3,
           maxLines = 5,

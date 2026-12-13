@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowDownward
@@ -42,6 +41,7 @@ import com.aura.liquidglass.AdaptiveLuminance
 import com.aura.liquidglass.LiquidGlassPillButton
 import com.aura.liquidglass.LiquidGlassStyle
 import com.aura.liquidglass.liquidGlass
+import com.aura.music.ui.i18n.LocalAuraStrings
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,6 +52,7 @@ fun AudioSignalPathSheet(
   onSetPlaybackSpeed: (Float) -> Unit,
   onDismiss: () -> Unit,
 ) {
+  val s = LocalAuraStrings.current
   val sheetBg = if (isDarkTheme) Color(0xFF121520) else Color(0xFFF6F8FC)
   val cardTint = if (isDarkTheme) Color(0xB81E2332) else Color(0xE8FFFFFF)
   val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
@@ -75,28 +76,28 @@ fun AudioSignalPathSheet(
         )
         Spacer(Modifier.width(8.dp))
         Text(
-          text = "无损音频信号通路",
+          text = s.signalPathTitle,
           color = fg,
           fontSize = 20.sp,
           fontWeight = FontWeight.Bold,
         )
       }
       Text(
-        text = if (signalPath.isLosslessPath) "Hi-Res 无损直通管线已激活" else "高能效高保真解码管线",
+        text = if (signalPath.isLosslessPath) s.signalPathLosslessSub else s.signalPathNormalSub,
         color = fg.copy(alpha = 0.65f),
         fontSize = 13.sp,
       )
       Spacer(Modifier.height(6.dp))
 
-      SignalStageNode("原始音频流", signalPath.sourceFormat, Icons.Rounded.Album, cardTint, isDarkTheme)
+      SignalStageNode(s.signalStageSource, signalPath.sourceFormat, Icons.Rounded.Album, cardTint, isDarkTheme)
       SignalConnector(fg)
-      SignalStageNode("硬件/PCM 解码器", signalPath.decoderStage, Icons.Rounded.Memory, cardTint, isDarkTheme)
+      SignalStageNode(s.signalStageDecoder, signalPath.decoderStage, Icons.Rounded.Memory, cardTint, isDarkTheme)
       SignalConnector(fg)
-      SignalStageNode("响度均衡", signalPath.replayGainStage, Icons.Rounded.Equalizer, cardTint, isDarkTheme)
+      SignalStageNode(s.signalStageReplayGain, signalPath.replayGainStage, Icons.Rounded.Equalizer, cardTint, isDarkTheme)
       SignalConnector(fg)
-      SignalStageNode("DSP 与 Auto Mix", signalPath.dspStage, Icons.Rounded.GraphicEq, cardTint, isDarkTheme)
+      SignalStageNode(s.signalStageDsp, signalPath.dspStage, Icons.Rounded.GraphicEq, cardTint, isDarkTheme)
       SignalConnector(fg)
-      SignalStageNode("音频输出设备", signalPath.outputDevice, Icons.Rounded.Headphones, cardTint, isDarkTheme)
+      SignalStageNode(s.signalStageOutput, signalPath.outputDevice, Icons.Rounded.Headphones, cardTint, isDarkTheme)
 
       Spacer(Modifier.height(6.dp))
       Row(
@@ -107,7 +108,7 @@ fun AudioSignalPathSheet(
         Row(verticalAlignment = Alignment.CenterVertically) {
           Icon(Icons.Rounded.Speed, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
           Spacer(Modifier.width(6.dp))
-          Text("全局倍速调节", color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+          Text(s.playbackSpeedTitle, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
         Text("${playbackSpeed}x", color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
       }

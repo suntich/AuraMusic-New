@@ -302,7 +302,7 @@ fun HomeScreen(
             ) {
               Icon(
                 imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                contentDescription = "播放或暂停",
+                contentDescription = if (playbackState.isPlaying) s.pausedBadge else s.nowPlayingBadge,
                 tint = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.size(28.dp),
               )
@@ -347,7 +347,7 @@ fun HomeScreen(
             ) {
               Icon(
                 Icons.Rounded.PlayArrow,
-                contentDescription = "开始播放",
+                contentDescription = s.oneTapPlayLocal,
                 tint = MaterialTheme.colorScheme.onPrimary,
               )
             }
@@ -472,13 +472,13 @@ fun HomeScreen(
                   ) {
                     Icon(
                       Icons.Rounded.MotionPhotosAuto,
-                      contentDescription = "动态封面",
+                      contentDescription = s.animatedBadge,
                       tint = MaterialTheme.colorScheme.onPrimary,
                       modifier = Modifier.size(12.dp),
                     )
                     Spacer(Modifier.width(3.dp))
                     Text(
-                      text = if (hasCachedMotion) "已缓存" else "动态",
+                      text = if (hasCachedMotion) s.cachedBadge else s.animatedBadge,
                       color = MaterialTheme.colorScheme.onPrimary,
                       fontSize = 9.sp,
                       fontWeight = FontWeight.Bold,

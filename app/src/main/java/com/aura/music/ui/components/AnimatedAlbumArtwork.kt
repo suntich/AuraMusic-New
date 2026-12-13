@@ -30,7 +30,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
@@ -42,40 +44,75 @@ fun TrackArtworkBox(
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
-  val hasFile =
+  val isRemoteUrl =
     remember(coverPath) {
-      !coverPath.isNullOrBlank() && File(coverPath).let { it.exists() && it.length() > 64L }
+      !coverPath.isNullOrBlank() &&
+        (coverPath.startsWith("http://", ignoreCase = true) ||
+          coverPath.startsWith("https://", ignoreCase = true))
     }
-  if (hasFile) {
-    AsyncImage(
-      model =
-        remember(coverPath) {
-          ImageRequest.Builder(context)
-            .data(File(coverPath!!))
-            .size(720)
-            .allowHardware(false)
-            .crossfade(true)
-            .build()
-        },
-      contentDescription = "专辑封面",
-      contentScale = ContentScale.Crop,
-      modifier = modifier,
-    )
-  } else {
-    Image(
-      painter = painterResource(R.drawable.img_default_album_art_1797180667532),
-      contentDescription = "默认专辑封面",
-      contentScale = ContentScale.Crop,
-      modifier = modifier,
-    )
+  val hasFile =
+    remember(coverPath, isRemoteUrl) {
+      !isRemoteUrl &&
+        !coverPath.isNullOrBlank() &&
+        File(coverPath).let { it.exists() && it.length() > 64L }
+    }
+
+  when {
+    isRemoteUrl -> {
+      val placeholderPainter = painterResource(R.drawable.img_default_album_art_1797180667532)
+      AsyncImage(
+        model =
+          remember(coverPath) {
+            ImageRequest.Builder(context)
+              .data(coverPath)
+              .addHeader("Referer", "https://y.qq.com/")
+              .size(720)
+              .allowHardware(false)
+              .crossfade(true)
+              .build()
+          },
+        placeholder = placeholderPainter,
+        error = placeholderPainter,
+        contentDescription = "Album Artwork",
+        contentScale = ContentScale.Crop,
+        modifier = modifier,
+      )
+    }
+    hasFile -> {
+      val placeholderPainter = painterResource(R.drawable.img_default_album_art_1797180667532)
+      AsyncImage(
+        model =
+          remember(coverPath) {
+            ImageRequest.Builder(context)
+              .data(File(coverPath!!))
+              .size(720)
+              .allowHardware(false)
+              .crossfade(true)
+              .build()
+          },
+        placeholder = placeholderPainter,
+        error = placeholderPainter,
+        contentDescription = "Album Artwork",
+        contentScale = ContentScale.Crop,
+        modifier = modifier,
+      )
+    }
+    else -> {
+      Image(
+        painter = painterResource(R.drawable.img_default_album_art_1797180667532),
+        contentDescription = "Default Album Artwork",
+        contentScale = ContentScale.Crop,
+        modifier = modifier,
+      )
+    }
   }
 }
 
 /**
- * 动态专辑封面渲染组件：
- * - 底层显示高清静态封面（零延迟、防闪烁）
- * - 命中本地缓存 `.mp4`（优先）或远程 `.m3u8/.mp4` 流时，使用静音循环 `ExoPlayer + TextureView` 无缝淡入播放
- * - 任何硬件解码异常会自动静默回退到静态封面，绝不引发闪退
+ * Animated album artwork stage:
+ * - Zero-flicker static artwork underneath
+ * - Silent looping ExoPlayer + TextureView for local .mp4 or remote .m3u8/.mp4 streams
+ * - Gracefully falls back to static artwork on any hardware decoder failure
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -116,8 +153,20 @@ fun AnimatedAlbumArtwork(
                   .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
                   .build()
             }
+          val httpFactory =
+            DefaultHttpDataSource.Factory()
+              .setUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15")
+              .setAllowCrossProtocolRedirects(true)
+              .setConnectTimeoutMs(10_000)
+              .setReadTimeoutMs(12_000)
+          val mediaSourceFactory =
+            DefaultMediaSourceFactory(context).setDataSourceFactory(
+              androidx.media3.datasource.DefaultDataSource.Factory(context, httpFactory)
+            )
+
           ExoPlayer.Builder(context)
             .setTrackSelector(trackSelector)
+            .setMediaSourceFactory(mediaSourceFactory)
             .setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, false)
             .build()
             .apply {
@@ -149,8 +198,8 @@ fun AnimatedAlbumArtwork(
     val lifecycleObserver =
       LifecycleEventObserver { _, event ->
         when (event) {
-          Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> exoPlayer.pause()
-          Lifecycle.Event.ON_RESUME -> if (isPlaying && !decoderFailed) exoPlayer.play()
+          Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> runCatching { exoPlayer.pause() }
+          Lifecycle.Event.ON_RESUME -> if (isPlaying && !decoderFailed) runCatching { exoPlayer.play() }
           else -> Unit
         }
       }

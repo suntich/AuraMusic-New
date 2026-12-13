@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.aura.liquidglass.AlbumPaletteExtractor
 import com.aura.liquidglass.DockNavItem
@@ -94,5 +95,95 @@ class ExampleRobolectricTest {
       composeRule.mainClock.advanceTimeBy(16)
       composeRule.waitForIdle()
     }
+  }
+
+  @Test
+  fun `now playing screen play pause button invokes toggle reliably`() {
+    var toggledCount = 0
+    var isPlaying by mutableStateOf(false)
+    val track =
+      com.aura.audio.PlayableTrack(
+        id = "t1",
+        uriString = "file:///tmp/test.flac",
+        title = "Midnight City",
+        artist = "M83",
+        album = "Hurry Up, We're Dreaming",
+        durationMs = 240_000L,
+      )
+    composeRule.setContent {
+      com.aura.music.ui.theme.AuraMusicTheme {
+        androidx.compose.runtime.CompositionLocalProvider(
+          com.aura.music.ui.i18n.LocalAuraStrings provides com.aura.music.ui.i18n.stringsFor(com.aura.music.data.AppLanguage.ZH_CN)
+        ) {
+          com.aura.music.ui.nowplaying.NowPlayingScreen(
+            playbackState =
+              com.aura.audio.PlayerPlaybackState(
+                currentTrack = track,
+                queue = listOf(track),
+                currentIndex = 0,
+                isPlaying = isPlaying,
+                positionMs = 45_000L,
+                durationMs = 240_000L,
+              ),
+            activeAlbum = null,
+            activeLyrics = null,
+            trackOffsetMs = 0L,
+            isCurrentTrackFavorite = false,
+            isTranslatingLyrics = false,
+            coverStyle = com.aura.music.data.HalcyonCoverStyle.ROUNDED_SQUARE,
+            lyricConfig = com.aura.lyrics.model.LyricCustomizationConfig(),
+            meshPalette = com.aura.liquidglass.AlbumMeshPalette(),
+            isDarkTheme = true,
+            plugins = emptyList(),
+            manualSearchResults = emptyList(),
+            isSearchingManualLyrics = false,
+            sleepTimerRemainingMs = null,
+            sleepAtEndOfTrack = false,
+            onDismiss = {},
+            onTogglePlayPause = {
+              toggledCount++
+              isPlaying = !isPlaying
+            },
+            onSeekToMs = {},
+            onSkipNext = {},
+            onSkipPrevious = {},
+            onToggleShuffle = {},
+            onCycleRepeatMode = {},
+            onToggleFavorite = {},
+            onToggleCoverStyle = {},
+            onSetPlaybackSpeed = {},
+            onCycleTransitionMode = {},
+            onAdjustLyricOffset = {},
+            onResetLyricOffset = {},
+            onFetchLyricsWithLyrico = {},
+            onSearchLyricsManually = { _, _, _, _ -> },
+            onApplyManualLyricCandidate = { _, _ -> },
+            onTranslateOrToggleLyrics = {},
+            onRefreshAnimatedCover = {},
+            onPlayQueueIndex = {},
+            onStartSleepTimerMinutes = {},
+            onSleepAtEndOfTrack = {},
+            onCancelSleepTimer = {},
+            onOpenAiSettings = {},
+            onOpenAlbumInLibrary = {},
+          )
+        }
+      }
+    }
+    composeRule.waitForIdle()
+    val playBtn = composeRule.onNode(androidx.compose.ui.test.hasTestTag("now_playing_play_pause"))
+    playBtn.assertExists()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("apple_volume_slider")).assertExists()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("now_playing_more_btn")).assertExists()
+
+    playBtn.performClick()
+    composeRule.waitForIdle()
+    assertEquals(1, toggledCount)
+    assertEquals(true, isPlaying)
+
+    playBtn.performClick()
+    composeRule.waitForIdle()
+    assertEquals(2, toggledCount)
+    assertEquals(false, isPlaying)
   }
 }

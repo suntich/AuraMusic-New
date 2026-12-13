@@ -8,6 +8,8 @@ import com.aura.music.data.AppLanguage
 import com.aura.music.data.AuraSettingsState
 import com.aura.music.data.DefaultAiPresets
 import com.aura.music.data.PreferredLyricFormat
+import com.aura.music.qq.QqAudioQuality
+import com.aura.music.qq.QqMusicManager
 import com.aura.music.ui.i18n.stringsFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -92,5 +94,30 @@ class ExampleUnitTest {
     assertEquals("Home", en.navHome)
     assertEquals("ホーム", ja.navHome)
     assertTrue(zh.aiSettingsTitle.isNotBlank() && en.aiSettingsTitle.isNotBlank() && ja.aiSettingsTitle.isNotBlank())
+    assertTrue(zh.moreOptionsTitle.isNotBlank() && en.moreOptionsTitle.isNotBlank() && ja.moreOptionsTitle.isNotBlank())
+    assertTrue(zh.qqManageBtn.isNotBlank() && en.qqManageBtn.isNotBlank() && ja.qqManageBtn.isNotBlank())
+    assertTrue(zh.qqWebLoginBtn.isNotBlank() && en.qqWebLoginBtn.isNotBlank() && ja.qqWebLoginBtn.isNotBlank())
+  }
+
+  @Test
+  fun qqMusicManager_computesPtqrtokenAndQualityFallback() {
+    val token = QqMusicManager.calculatePtqrtoken("test_qrsig_123")
+    assertTrue(token > 0L)
+    assertEquals(token, QqMusicManager.calculatePtqrtoken("test_qrsig_123"))
+
+    val gtk = QqMusicManager.calculateGtk("@abc123XYZ")
+    assertTrue(gtk > 0L)
+    assertEquals("12345678", QqMusicManager.normalizeUin("o0012345678"))
+
+    val hiresChain = QqMusicManager.qualityFallbackChain(QqAudioQuality.HIRES)
+    assertEquals(
+      listOf(QqAudioQuality.HIRES, QqAudioQuality.SQ_FLAC, QqAudioQuality.HQ_320, QqAudioQuality.STANDARD_128),
+      hiresChain,
+    )
+    val sqChain = QqMusicManager.qualityFallbackChain(QqAudioQuality.SQ_FLAC)
+    assertEquals(
+      listOf(QqAudioQuality.SQ_FLAC, QqAudioQuality.HQ_320, QqAudioQuality.STANDARD_128),
+      sqChain,
+    )
   }
 }

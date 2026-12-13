@@ -78,6 +78,9 @@ import com.aura.liquidglass.liquidGlass
 import com.aura.music.data.AppLanguage
 import com.aura.music.data.AppearanceMode
 import com.aura.music.ui.i18n.LocalAuraStrings
+import com.aura.music.ui.i18n.localizedDesc
+import com.aura.music.ui.i18n.localizedSub
+import com.aura.music.ui.i18n.localizedTitle
 import com.aura.music.ui.theme.resolveIsDarkTheme
 import com.aura.plugin.LyricoSaveStrategy
 import com.example.R
@@ -239,8 +242,8 @@ fun OnboardingWizardScreen(
 
               AppearanceMode.entries.forEach { mode ->
                 WizardOptionCard(
-                  title = mode.displayName,
-                  subtitle = mode.subtitle,
+                  title = mode.localizedTitle(s),
+                  subtitle = mode.localizedSub(s),
                   icon = Icons.Rounded.Palette,
                   selected = selectedAppearance == mode,
                   cardTint = cardTint,
@@ -335,8 +338,8 @@ fun OnboardingWizardScreen(
 
               LyricoSaveStrategy.entries.forEach { strategy ->
                 WizardOptionCard(
-                  title = strategy.displayName,
-                  subtitle = strategy.subtitle,
+                  title = strategy.localizedTitle(s),
+                  subtitle = strategy.localizedSub(s),
                   icon = Icons.Rounded.AutoAwesome,
                   selected = selectedSaveStrategy == strategy,
                   cardTint = cardTint,
@@ -365,8 +368,8 @@ fun OnboardingWizardScreen(
 
               TransitionMode.entries.forEach { mode ->
                 WizardOptionCard(
-                  title = mode.displayName,
-                  subtitle = mode.description,
+                  title = mode.localizedTitle(s),
+                  subtitle = mode.localizedDesc(s),
                   icon = Icons.Rounded.GraphicEq,
                   selected = selectedTransition == mode,
                   cardTint = cardTint,

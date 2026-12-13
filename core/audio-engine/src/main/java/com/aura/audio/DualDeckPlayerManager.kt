@@ -7,16 +7,21 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.aura.automix.AudioFeatureStore
 import com.aura.automix.CamelotWheel
 import com.aura.automix.TrackAudioFeatures
@@ -129,12 +134,15 @@ class DualDeckPlayerManager(private val context: Context) {
 
   private var activeIsA = true
   private var transitionJob: Job? = null
+  private var resolveTrackJob: Job? = null
   private var isTransitionScheduledForTrackId: String? = null
   private var resumeOnFocusGain = false
+  private var desiredPlaying = false
   private var hasAudioFocus = false
   private var focusRequestObj: AudioFocusRequest? = null
 
   var onActivePlayerChanged: ((ExoPlayer) -> Unit)? = null
+  var trackUriResolver: (suspend (PlayableTrack) -> String?)? = null
 
   private val _state = MutableStateFlow(PlayerPlaybackState())
   val state: StateFlow<PlayerPlaybackState> = _state.asStateFlow()
@@ -185,6 +193,7 @@ class DualDeckPlayerManager(private val context: Context) {
     startPositionAndAutoMixLoop()
   }
 
+  @OptIn(UnstableApi::class)
   private fun createDeckPlayer(processor: AutoMixAudioProcessor): ExoPlayer {
     val renderersFactory =
       object : DefaultRenderersFactory(context) {
@@ -199,6 +208,19 @@ class DualDeckPlayerManager(private val context: Context) {
             .build()
         }
       }
+    val httpFactory =
+      DefaultHttpDataSource.Factory()
+        .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+        .setDefaultRequestProperties(
+          mapOf(
+            "Referer" to "https://y.qq.com/",
+            "Origin" to "https://y.qq.com",
+          )
+        )
+        .setAllowCrossProtocolRedirects(true)
+    val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
+    val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+
     val audioAttrs =
       AudioAttributes.Builder()
         .setUsage(C.USAGE_MEDIA)
@@ -207,6 +229,7 @@ class DualDeckPlayerManager(private val context: Context) {
 
     // handleAudioFocus = false: managed centrally by DualDeckPlayerManager so dual decks never fight each other
     return ExoPlayer.Builder(context, renderersFactory)
+      .setMediaSourceFactory(mediaSourceFactory)
       .setAudioAttributes(audioAttrs, false)
       .setHandleAudioBecomingNoisy(true)
       .setWakeMode(C.WAKE_MODE_LOCAL)
@@ -311,27 +334,59 @@ class DualDeckPlayerManager(private val context: Context) {
 
   fun togglePlayPause() {
     val player = activePlayer
-    if (player.isPlaying || player.playWhenReady) {
+    if (resolveTrackJob?.isActive == true) {
+      if (desiredPlaying) {
+        desiredPlaying = false
+        pauseInternal()
+      } else {
+        desiredPlaying = true
+        _state.value = _state.value.copy(isPlaying = true)
+      }
+      return
+    }
+    val currentlyActive =
+      player.isPlaying ||
+        (player.playWhenReady &&
+          player.playbackState != Player.STATE_ENDED &&
+          player.playbackState != Player.STATE_IDLE)
+
+    if (currentlyActive) {
       resumeOnFocusGain = false
+      desiredPlaying = false
       pauseInternal()
     } else {
       ensureAudioFocus()
-      if (player.playbackState == Player.STATE_IDLE && _state.value.currentTrack != null) {
-        startTrackOnActiveDeck(_state.value.currentTrack!!)
-      } else {
-        player.play()
-        _state.value = _state.value.copy(isPlaying = true)
+      desiredPlaying = true
+      val curTrack = _state.value.currentTrack
+      when {
+        player.playbackState == Player.STATE_IDLE && curTrack != null -> {
+          startTrackOnActiveDeck(curTrack)
+        }
+        player.playbackState == Player.STATE_ENDED -> {
+          player.seekTo(0L)
+          player.playWhenReady = true
+          player.play()
+          _state.value = _state.value.copy(isPlaying = true, positionMs = 0L)
+        }
+        else -> {
+          player.playWhenReady = true
+          player.play()
+          _state.value = _state.value.copy(isPlaying = true)
+        }
       }
     }
   }
 
   fun pausePlayback() {
     resumeOnFocusGain = false
+    desiredPlaying = false
     pauseInternal()
   }
 
   private fun pauseInternal() {
+    activePlayer.playWhenReady = false
     activePlayer.pause()
+    standbyPlayer.playWhenReady = false
     standbyPlayer.pause()
     _state.value = _state.value.copy(isPlaying = false, audioEnergy = 0f)
   }
@@ -388,7 +443,9 @@ class DualDeckPlayerManager(private val context: Context) {
   }
 
   private fun startTrackOnActiveDeck(track: PlayableTrack) {
+    resolveTrackJob?.cancel()
     ensureAudioFocus()
+    desiredPlaying = true
     isTransitionScheduledForTrackId = null
     activeProcessor.gain = 1.0f
     activeProcessor.tempoRatio = 1.0f
@@ -397,9 +454,57 @@ class DualDeckPlayerManager(private val context: Context) {
     activePlayer.volume = 1.0f
     runCatching { activePlayer.setPlaybackSpeed(_state.value.playbackSpeed) }
 
+    if (track.uriString.startsWith("qqmusic://")) {
+      activePlayer.playWhenReady = false
+      activePlayer.pause()
+      _state.value =
+        _state.value.copy(
+          currentTrack = track,
+          isPlaying = true,
+          playbackError = null,
+          autoMixState = AutoMixLiveState(activeDeck = if (activeIsA) "Deck A" else "Deck B"),
+        )
+      refreshSignalPath()
+
+      val resolver = trackUriResolver
+      if (resolver == null) {
+        desiredPlaying = false
+        _state.value =
+          _state.value.copy(
+            isPlaying = false,
+            playbackError = "${track.title}: QQ Music stream resolver unavailable",
+          )
+        return
+      }
+      resolveTrackJob =
+        scope.launch {
+          val resolvedUri = runCatching { resolver.invoke(track) }.getOrNull()
+          if (_state.value.currentTrack?.id != track.id) return@launch
+          if (resolvedUri.isNullOrBlank()) {
+            desiredPlaying = false
+            _state.value =
+              _state.value.copy(
+                isPlaying = false,
+                playbackError = "${track.title}: Unable to fetch playable stream URL (check QQ Music login or VIP rights)",
+              )
+            return@launch
+          }
+          prepareAndStartTrack(track, resolvedUri, autoPlay = desiredPlaying)
+        }
+      return
+    }
+
+    prepareAndStartTrack(track, track.uriString, autoPlay = true)
+  }
+
+  private fun prepareAndStartTrack(
+    track: PlayableTrack,
+    playbackUriString: String,
+    autoPlay: Boolean = true,
+  ) {
     val prepared =
       runCatching {
-        val uri = Uri.parse(track.uriString)
+        val uri = Uri.parse(playbackUriString)
         val item =
           MediaItem.Builder()
             .setUri(uri)
@@ -415,24 +520,26 @@ class DualDeckPlayerManager(private val context: Context) {
 
         activePlayer.setMediaItem(item)
         activePlayer.prepare()
-        activePlayer.playWhenReady = true
+        activePlayer.playWhenReady = autoPlay
       }
 
     if (prepared.isFailure) {
+      desiredPlaying = false
       _state.value =
         _state.value.copy(
           currentTrack = track,
           isPlaying = false,
-          playbackError = "无法播放「${track.title}」：文件权限失效或格式不受支持",
+          playbackError = "${track.title}: Playback failed (permission or format error)",
         )
       return
     }
 
     onActivePlayerChanged?.invoke(activePlayer)
+    desiredPlaying = autoPlay
     _state.value =
       _state.value.copy(
         currentTrack = track,
-        isPlaying = true,
+        isPlaying = autoPlay,
         playbackError = null,
         autoMixState = AutoMixLiveState(activeDeck = if (activeIsA) "Deck A" else "Deck B"),
       )
@@ -442,9 +549,22 @@ class DualDeckPlayerManager(private val context: Context) {
   private fun attachDeckListeners(player: ExoPlayer, isDeckA: Boolean) {
     player.addListener(
       object : Player.Listener {
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+          if (isDeckA == activeIsA) {
+            val effective =
+              playWhenReady &&
+                player.playbackState != Player.STATE_ENDED &&
+                player.playbackState != Player.STATE_IDLE
+            desiredPlaying = effective
+            _state.value = _state.value.copy(isPlaying = effective)
+          }
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
           if (isDeckA == activeIsA) {
-            _state.value = _state.value.copy(isPlaying = isPlaying)
+            val effective =
+              isPlaying || (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING)
+            _state.value = _state.value.copy(isPlaying = effective)
           }
         }
 
@@ -456,11 +576,12 @@ class DualDeckPlayerManager(private val context: Context) {
 
         override fun onPlayerError(error: PlaybackException) {
           if (isDeckA == activeIsA) {
-            val title = _state.value.currentTrack?.title ?: "当前曲目"
+            desiredPlaying = false
+            val title = _state.value.currentTrack?.title ?: "Track"
             _state.value =
               _state.value.copy(
                 isPlaying = false,
-                playbackError = "播放「$title」出错 (${error.errorCodeName})，请确认本地文件存在或重新扫描",
+                playbackError = "$title (${error.errorCodeName})",
               )
           } else {
             runCatching {
@@ -476,10 +597,13 @@ class DualDeckPlayerManager(private val context: Context) {
     scope.launch {
       while (isActive) {
         val player = activePlayer
-        val playing = player.isPlaying
+        val playing =
+          player.isPlaying ||
+            (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING) ||
+            (resolveTrackJob?.isActive == true && desiredPlaying)
         val pos = player.currentPosition.coerceAtLeast(0L)
         val dur = player.duration.takeIf { it > 0L } ?: _state.value.currentTrack?.durationMs ?: 0L
-        val rms = if (playing) activeProcessor.rmsEnergy.value else 0f
+        val rms = if (player.isPlaying) activeProcessor.rmsEnergy.value else 0f
 
         val cur = _state.value
         if (cur.positionMs != pos || cur.durationMs != dur || cur.isPlaying != playing || abs(cur.audioEnergy - rms) > 0.005f) {
@@ -570,6 +694,17 @@ class DualDeckPlayerManager(private val context: Context) {
 
     transitionJob =
       scope.launch {
+        val resolvedNextUri =
+          if (nextTrack.uriString.startsWith("qqmusic://")) {
+            runCatching { trackUriResolver?.invoke(nextTrack) }.getOrNull()
+          } else {
+            nextTrack.uriString
+          }
+        if (resolvedNextUri.isNullOrBlank()) {
+          cancelOngoingTransition()
+          return@launch
+        }
+
         val outPlayer = activePlayer
         val outProc = activeProcessor
         val inPlayer = standbyPlayer
@@ -582,7 +717,7 @@ class DualDeckPlayerManager(private val context: Context) {
         inProc.setReplayGainDb(nextTrack.replayGainDb)
 
         inPlayer.setMediaItem(
-          MediaItem.Builder().setUri(Uri.parse(nextTrack.uriString)).setMediaId(nextTrack.id).build()
+          MediaItem.Builder().setUri(Uri.parse(resolvedNextUri)).setMediaId(nextTrack.id).build()
         )
         inPlayer.prepare()
         inPlayer.seekTo(startCueMs)
@@ -695,6 +830,17 @@ class DualDeckPlayerManager(private val context: Context) {
   ) {
     transitionJob =
       scope.launch {
+        val resolvedNextUri =
+          if (nextTrack.uriString.startsWith("qqmusic://")) {
+            runCatching { trackUriResolver?.invoke(nextTrack) }.getOrNull()
+          } else {
+            nextTrack.uriString
+          }
+        if (resolvedNextUri.isNullOrBlank()) {
+          cancelOngoingTransition()
+          return@launch
+        }
+
         val outPlayer = activePlayer
         val outProc = activeProcessor
         val inPlayer = standbyPlayer
@@ -706,7 +852,7 @@ class DualDeckPlayerManager(private val context: Context) {
         inProc.setReplayGainDb(nextTrack.replayGainDb)
 
         inPlayer.setMediaItem(
-          MediaItem.Builder().setUri(Uri.parse(nextTrack.uriString)).setMediaId(nextTrack.id).build()
+          MediaItem.Builder().setUri(Uri.parse(resolvedNextUri)).setMediaId(nextTrack.id).build()
         )
         inPlayer.prepare()
         inPlayer.playWhenReady = true
@@ -833,6 +979,7 @@ class DualDeckPlayerManager(private val context: Context) {
   }
 
   fun release() {
+    resolveTrackJob?.cancel()
     cancelOngoingTransition()
     deckA.release()
     deckB.release()

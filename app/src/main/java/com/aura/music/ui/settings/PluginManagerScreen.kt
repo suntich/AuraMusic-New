@@ -29,10 +29,12 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Tune
@@ -71,7 +73,10 @@ import com.aura.liquidglass.gelPress
 import com.aura.liquidglass.liquidGlass
 import com.aura.music.data.AuraSettingsState
 import com.aura.music.data.PreferredLyricFormat
+import com.aura.music.qq.QqSessionState
 import com.aura.music.ui.i18n.LocalAuraStrings
+import com.aura.music.ui.i18n.localizedSub
+import com.aura.music.ui.i18n.localizedTitle
 import com.aura.plugin.InstalledLyricoPlugin
 import com.aura.plugin.LyricoSaveStrategy
 import com.aura.plugin.PluginConfigField
@@ -85,6 +90,7 @@ import kotlin.math.roundToInt
 fun PluginManagerScreen(
   plugins: List<InstalledLyricoPlugin>,
   settings: AuraSettingsState,
+  qqSession: QqSessionState = QqSessionState(),
   isDarkTheme: Boolean,
   onImportPlugin: (Uri) -> Unit,
   onToggleEnabled: (String, Boolean) -> Unit,
@@ -96,6 +102,7 @@ fun PluginManagerScreen(
   onSetSaveStrategy: (LyricoSaveStrategy) -> Unit,
   onSetMatchPreferences: (Boolean, Int) -> Unit,
   onTestPlugin: suspend (String, String, String) -> Result<Pair<List<PluginSongMatch>, PluginLyricResult?>>,
+  onOpenQqMusic: () -> Unit = {},
   onBack: () -> Unit,
 ) {
   val s = LocalAuraStrings.current
@@ -143,6 +150,34 @@ fun PluginManagerScreen(
       contentPadding = PaddingValues(18.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+      // Halcyon QQ Music Source Plugin Card
+      item {
+        GlassSettingsSection(
+          title = s.qqSectionTitle,
+          icon = if (qqSession.isLoggedIn) Icons.Rounded.CloudDone else Icons.Rounded.QrCode2,
+          cardTint = cardTint,
+          isDarkTheme = isDarkTheme,
+        ) {
+          Text(s.qqPluginTitle, color = fg, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+          Text(
+            text =
+              if (qqSession.isLoggedIn) "${qqSession.nickname} · ${qqSession.preferredQuality.localizedLabel(s)} · ${s.qqConnectedSub}"
+              else s.qqDisconnectedSub,
+            color = if (qqSession.isLoggedIn) Color(0xFF10B981) else subFg,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+          )
+          LiquidGlassPillButton(
+            text = s.qqManageBtn,
+            icon = Icons.Rounded.QrCode2,
+            isDarkTheme = isDarkTheme,
+            highlighted = true,
+            modifier = Modifier.fillMaxWidth().testTag("plugin_open_qq_music_btn"),
+            onClick = onOpenQqMusic,
+          )
+        }
+      }
+
       // 导入与恢复内置插件
       item {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -189,7 +224,7 @@ fun PluginManagerScreen(
                     .testTag("preferred_format_${fmt.formatKey}"),
               ) {
                 Text(
-                  text = fmt.displayName,
+                  text = fmt.localizedTitle(s),
                   color = if (selected) accent else fg,
                   fontSize = 12.sp,
                   fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
@@ -197,7 +232,7 @@ fun PluginManagerScreen(
               }
             }
           }
-          Text(settings.lyricoPreferredFormat.subtitle, color = subFg, fontSize = 11.sp)
+          Text(settings.lyricoPreferredFormat.localizedSub(s), color = subFg, fontSize = 11.sp)
 
           Spacer(Modifier.height(6.dp))
           Text(s.lyricoSaveSection, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -216,7 +251,7 @@ fun PluginManagerScreen(
                     .padding(horizontal = 12.dp, vertical = 8.dp),
               ) {
                 Text(
-                  text = strat.displayName,
+                  text = strat.localizedTitle(s),
                   color = if (selected) accent else fg,
                   fontSize = 12.sp,
                   fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
@@ -224,7 +259,7 @@ fun PluginManagerScreen(
               }
             }
           }
-          Text(settings.lyricoSaveStrategy.subtitle, color = subFg, fontSize = 11.sp)
+          Text(settings.lyricoSaveStrategy.localizedSub(s), color = subFg, fontSize = 11.sp)
 
           Spacer(Modifier.height(4.dp))
           Row(
@@ -390,7 +425,7 @@ fun PluginManagerScreen(
               verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
               Text(
-                text = "(${plugin.manifest.configSchema.size})",
+                text = "${s.pluginConfigTitle} (${plugin.manifest.configSchema.size})",
                 color = accent,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
@@ -422,21 +457,21 @@ fun PluginManagerScreen(
           OutlinedTextField(
             value = testTitle,
             onValueChange = { testTitle = it },
-            label = { Text("Title") },
+            label = { Text(s.titleFieldLabel) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
           )
           OutlinedTextField(
             value = testArtist,
             onValueChange = { testArtist = it },
-            label = { Text("Artist") },
+            label = { Text(s.artistFieldLabel) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
           )
           if (isTesting) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
               CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-              Text("QuickJS-ng...", fontSize = 12.sp)
+              Text(s.runningQuickJsLabel, fontSize = 12.sp)
             }
           }
           if (!testOutput.isNullOrBlank()) {

@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.MotionPhotosAuto
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.VideoLibrary
@@ -121,6 +122,7 @@ fun LibraryScreen(
   onDeletePlaylist: (String) -> Unit,
   onRefreshAlbumAnimatedCover: (AlbumEntity) -> Unit,
   onImportAlbumAnimatedMp4: (String, Uri) -> Unit,
+  onOpenQqMusic: () -> Unit = {},
 ) {
   val context = LocalContext.current
   val s = LocalAuraStrings.current
@@ -574,6 +576,15 @@ fun LibraryScreen(
             )
           }
         }
+        item {
+          LiquidGlassPillButton(
+            text = "${s.qqPluginTitle} · ${s.qqManageBtn}",
+            icon = Icons.Rounded.QrCode2,
+            isDarkTheme = isDarkTheme,
+            modifier = Modifier.fillMaxWidth().testTag("library_open_qq_music_btn"),
+            onClick = onOpenQqMusic,
+          )
+        }
         itemsIndexed(playlists, key = { _, pl -> "pl_${pl.id}" }) { _, pl ->
           val count = playlistTrackCounts[pl.id] ?: 0
           Row(
@@ -786,6 +797,13 @@ fun LibraryScreen(
             isDarkTheme = isDarkTheme,
             modifier = Modifier.fillMaxWidth(),
             onClick = onSeedDemos,
+          )
+          LiquidGlassPillButton(
+            text = "${s.qqPluginTitle} · ${s.qqManageBtn}",
+            icon = Icons.Rounded.QrCode2,
+            isDarkTheme = isDarkTheme,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = onOpenQqMusic,
           )
         }
       }

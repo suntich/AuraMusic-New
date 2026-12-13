@@ -502,7 +502,7 @@ fun GelProgressSlider(
 
   val trackHeightRaw by
     animateDpAsState(
-      targetValue = if (isDragging) 10.dp else 5.dp,
+      targetValue = if (isDragging) 9.dp else 4.dp,
       animationSpec = spring(dampingRatio = 0.62f, stiffness = 360f),
       label = "sliderHeight",
     )
@@ -512,7 +512,7 @@ fun GelProgressSlider(
     modifier =
       modifier
         .fillMaxWidth()
-        .height(48.dp)
+        .height(38.dp)
         .pointerInput(Unit) {
           detectTapGestures { offset ->
             val ratio = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -548,15 +548,15 @@ fun GelProgressSlider(
       drawRoundRect(
         brush =
           Brush.horizontalGradient(
-            colors = listOf(activeColor.copy(alpha = 0.85f), activeColor),
+            colors = listOf(activeColor.copy(alpha = 0.88f), activeColor),
           ),
         size = Size(activeW.coerceAtMost(size.width), size.height),
         cornerRadius = radius,
       )
-      if (isDragging || abs(displayed) > 0f) {
+      if (isDragging) {
         drawCircle(
           color = Color.White,
-          radius = size.height * (if (isDragging) 0.72f else 0.55f),
+          radius = size.height * 0.78f,
           center = Offset(activeW.coerceIn(size.height * 0.5f, size.width - size.height * 0.5f), size.height / 2f),
         )
       }

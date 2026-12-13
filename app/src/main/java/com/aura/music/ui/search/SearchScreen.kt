@@ -24,10 +24,13 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.MotionPhotosAuto
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,11 +51,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aura.automix.TrackAudioFeatures
 import com.aura.liquidglass.AdaptiveLuminance
+import com.aura.liquidglass.LiquidGlassPillButton
 import com.aura.liquidglass.LiquidGlassStyle
 import com.aura.liquidglass.gelPress
 import com.aura.liquidglass.liquidGlass
 import com.aura.music.data.AlbumEntity
 import com.aura.music.data.TrackEntity
+import com.aura.music.qq.QqSessionState
+import com.aura.music.qq.QqTrackItem
 import com.aura.music.ui.components.TrackArtworkBox
 import com.aura.music.ui.i18n.LocalAuraStrings
 import kotlin.math.roundToInt
@@ -72,6 +78,12 @@ fun SearchScreen(
   activeTrackId: String?,
   isDarkTheme: Boolean,
   listState: LazyListState,
+  qqSession: QqSessionState = QqSessionState(),
+  qqSearchResults: List<QqTrackItem> = emptyList(),
+  isSearchingQq: Boolean = false,
+  onSearchQqOnline: (String) -> Unit = {},
+  onPlayQqTracks: (List<QqTrackItem>, Int) -> Unit = { _, _ -> },
+  onOpenQqMusic: () -> Unit = {},
   onPlayQueue: (List<TrackEntity>, Int) -> Unit,
   onOpenAlbum: (String) -> Unit,
 ) {
@@ -170,8 +182,36 @@ fun SearchScreen(
         }
         if (query.isNotEmpty()) {
           IconButton(onClick = { query = "" }, modifier = Modifier.size(40.dp)) {
-            Icon(Icons.Rounded.Clear, contentDescription = "清空", tint = subFg)
+            Icon(Icons.Rounded.Clear, contentDescription = s.clearLabel, tint = subFg)
           }
+        }
+      }
+    }
+
+    // QQ Music Online Search Bar & Connection Status
+    item {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          LiquidGlassPillButton(
+            text = s.qqSearchOnlineBtn,
+            icon = Icons.Rounded.CloudQueue,
+            isDarkTheme = isDarkTheme,
+            highlighted = query.isNotBlank(),
+            modifier = Modifier.weight(1f).testTag("search_qq_online_btn"),
+            onClick = { if (query.isNotBlank()) onSearchQqOnline(query) },
+          )
+          LiquidGlassPillButton(
+            text =
+              if (qqSession.isLoggedIn) qqSession.preferredQuality.localizedLabel(s)
+              else s.qqManageBtn,
+            icon = Icons.Rounded.QrCode2,
+            isDarkTheme = isDarkTheme,
+            modifier = Modifier.weight(1f).testTag("search_open_qq_sheet_btn"),
+            onClick = onOpenQqMusic,
+          )
+        }
+        if (isSearchingQq) {
+          LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
       }
     }
@@ -210,6 +250,58 @@ fun SearchScreen(
       }
     }
 
+    // QQ Music Online Results
+    if (qqSearchResults.isNotEmpty()) {
+      item {
+        Text(
+          "${s.qqSearchOnlineTab} (${qqSearchResults.size})",
+          style = MaterialTheme.typography.titleMedium,
+          color = accent,
+        )
+      }
+      itemsIndexed(qqSearchResults, key = { _, item -> "qq_${item.songMid}" }) { idx, item ->
+        val isActive = "qq_${item.songMid}" == activeTrackId
+        val rowTint = if (isActive) accent.copy(alpha = 0.22f) else cardTint
+        val rowFg = AdaptiveLuminance.adaptiveForeground(rowTint)
+        Row(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .liquidGlass(
+                style = LiquidGlassStyle(cornerRadius = 18.dp, tintColor = rowTint, isDarkBehind = isDarkTheme)
+              )
+              .gelPress { onPlayQqTracks(qqSearchResults, idx) }
+              .padding(10.dp)
+              .testTag("qq_search_row_${item.songMid}"),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          TrackArtworkBox(
+            coverPath = item.coverUrl,
+            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)),
+          )
+          Spacer(Modifier.width(12.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = item.title,
+              color = if (isActive) accent else rowFg,
+              fontSize = 14.sp,
+              fontWeight = FontWeight.SemiBold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+              text = "${item.artist} · ${item.album}",
+              color = rowFg.copy(alpha = 0.68f),
+              fontSize = 12.sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+          Text(s.qqStreamTag, style = MaterialTheme.typography.labelMedium, color = Color(0xFF10B981))
+        }
+      }
+    }
+
     // 匹配的专辑库包
     if (matchedAlbums.isNotEmpty()) {
       item {
@@ -236,14 +328,14 @@ fun SearchScreen(
           Column(modifier = Modifier.weight(1f)) {
             Text(album.albumName, color = rowFg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
             Text(
-              "${album.albumArtist} · ${album.trackCount} 首曲目",
+              "${album.albumArtist} · ${s.playlistTracksCount(album.trackCount)}",
               color = rowFg.copy(alpha = 0.68f),
               fontSize = 12.sp,
               maxLines = 1,
             )
           }
           if (!album.animatedCoverPath.isNullOrBlank()) {
-            Icon(Icons.Rounded.MotionPhotosAuto, contentDescription = "动态封面", tint = accent, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.MotionPhotosAuto, contentDescription = s.animatedBadge, tint = accent, modifier = Modifier.size(18.dp))
           } else {
             Icon(Icons.Rounded.Album, contentDescription = null, tint = subFg, modifier = Modifier.size(18.dp))
           }

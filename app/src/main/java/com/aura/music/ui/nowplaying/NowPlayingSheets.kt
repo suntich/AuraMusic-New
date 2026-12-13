@@ -1,5 +1,8 @@
 package com.aura.music.ui.nowplaying
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +21,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Album
@@ -29,6 +34,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MotionPhotosAuto
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
@@ -36,7 +42,9 @@ import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -69,6 +77,7 @@ import com.aura.liquidglass.liquidGlass
 import com.aura.music.data.HalcyonCoverStyle
 import com.aura.music.ui.components.TrackArtworkBox
 import com.aura.music.ui.i18n.LocalAuraStrings
+import com.aura.music.ui.i18n.localizedTitle
 import com.aura.plugin.InstalledLyricoPlugin
 import com.aura.plugin.PluginCandidateMatch
 
@@ -94,7 +103,10 @@ fun NowPlayingMoreMenuSheet(
   onCycleTransition: () -> Unit,
   onToggleCoverStyle: () -> Unit,
   onOpenManualLyricSearch: () -> Unit,
+  onOpenLyricOffset: () -> Unit,
+  onOpenLyricCustomization: () -> Unit,
   onRefreshAnimatedCover: () -> Unit,
+  onImportAnimatedMp4: (Uri) -> Unit,
   onOpenSleepTimer: () -> Unit,
   onOpenSignalPath: () -> Unit,
   onOpenAiSettings: () -> Unit,
@@ -108,6 +120,14 @@ fun NowPlayingMoreMenuSheet(
   val subFg = fg.copy(alpha = 0.65f)
   val accent = MaterialTheme.colorScheme.primary
 
+  val mp4Picker =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+      if (uri != null) {
+        onImportAnimatedMp4(uri)
+        onDismiss()
+      }
+    }
+
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     containerColor = sheetBg,
@@ -116,6 +136,7 @@ fun NowPlayingMoreMenuSheet(
       modifier =
         Modifier
           .fillMaxWidth()
+          .verticalScroll(rememberScrollState())
           .navigationBarsPadding()
           .padding(horizontal = 18.dp, vertical = 6.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -143,7 +164,7 @@ fun NowPlayingMoreMenuSheet(
       // Quick Toggle Pills: Favorite / Shuffle / Repeat
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         LiquidGlassPillButton(
-          text = if (isFavorite) "♥" else "♡",
+          text = if (isFavorite) s.favoritedLabel else s.favoriteLabel,
           icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
           isDarkTheme = isDarkTheme,
           highlighted = isFavorite,
@@ -155,20 +176,65 @@ fun NowPlayingMoreMenuSheet(
           icon = Icons.Rounded.Shuffle,
           isDarkTheme = isDarkTheme,
           highlighted = isShuffleEnabled,
-          modifier = Modifier.weight(1.2f),
+          modifier = Modifier.weight(1.1f),
           onClick = { onToggleShuffle() },
         )
         LiquidGlassPillButton(
-          text = repeatMode.displayName,
+          text = repeatMode.localizedTitle(s),
           icon = if (repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
           isDarkTheme = isDarkTheme,
           highlighted = repeatMode != RepeatMode.OFF,
-          modifier = Modifier.weight(1.3f),
+          modifier = Modifier.weight(1.2f),
           onClick = { onCycleRepeat() },
         )
       }
 
-      // Grouped Menu Rows inside Apple Music ••• Menu
+      // Grouped Menu Rows 1: Animated Cover & Appearance
+      Column(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .liquidGlass(style = LiquidGlassStyle(cornerRadius = 20.dp, tintColor = cardTint, isDarkBehind = isDarkTheme))
+            .padding(vertical = 4.dp),
+      ) {
+        MoreMenuRow(
+          label = s.refreshAnimatedCoverMenu,
+          value = "",
+          icon = Icons.Rounded.MotionPhotosAuto,
+          fg = fg,
+          subFg = subFg,
+          accent = accent,
+          testTag = "menu_refresh_animated_cover",
+          onClick = {
+            onDismiss()
+            onRefreshAnimatedCover()
+          },
+        )
+        if (hasAlbum) {
+          MoreMenuRow(
+            label = s.importAnimatedMp4Menu,
+            value = ".mp4",
+            icon = Icons.Rounded.VideoLibrary,
+            fg = fg,
+            subFg = subFg,
+            accent = accent,
+            testTag = "menu_import_animated_mp4",
+            onClick = { mp4Picker.launch(arrayOf("video/mp4")) },
+          )
+        }
+        MoreMenuRow(
+          label = s.coverStyleMenu,
+          value = coverStyle.localizedTitle(s),
+          icon = Icons.Rounded.AspectRatio,
+          fg = fg,
+          subFg = subFg,
+          accent = accent,
+          testTag = "menu_toggle_cover_style",
+          onClick = onToggleCoverStyle,
+        )
+      }
+
+      // Grouped Menu Rows 2: Lyrics, AMLL & AI Translation
       Column(
         modifier =
           Modifier
@@ -190,6 +256,32 @@ fun NowPlayingMoreMenuSheet(
           },
         )
         MoreMenuRow(
+          label = s.lyricOffsetMenu,
+          value = "±ms",
+          icon = Icons.Rounded.Timer,
+          fg = fg,
+          subFg = subFg,
+          accent = accent,
+          testTag = "menu_lyric_offset",
+          onClick = {
+            onDismiss()
+            onOpenLyricOffset()
+          },
+        )
+        MoreMenuRow(
+          label = s.lyricCustomizationMenu,
+          value = "AMLL",
+          icon = Icons.Rounded.Lyrics,
+          fg = fg,
+          subFg = subFg,
+          accent = accent,
+          testTag = "menu_lyric_customization",
+          onClick = {
+            onDismiss()
+            onOpenLyricCustomization()
+          },
+        )
+        MoreMenuRow(
           label = s.aiTranslateMenu,
           value = "AI / ML Kit",
           icon = Icons.Rounded.Translate,
@@ -202,24 +294,21 @@ fun NowPlayingMoreMenuSheet(
             onOpenAiSettings()
           },
         )
-        MoreMenuRow(
-          label = s.refreshAnimatedCoverMenu,
-          value = "",
-          icon = Icons.Rounded.MotionPhotosAuto,
-          fg = fg,
-          subFg = subFg,
-          accent = accent,
-          testTag = "menu_refresh_animated_cover",
-          onClick = {
-            onDismiss()
-            onRefreshAnimatedCover()
-          },
-        )
+      }
+
+      // Grouped Menu Rows 3: Audio Path, Transitions, Sleep Timer & Album
+      Column(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .liquidGlass(style = LiquidGlassStyle(cornerRadius = 20.dp, tintColor = cardTint, isDarkBehind = isDarkTheme))
+            .padding(vertical = 4.dp),
+      ) {
         val transitionVal =
           when (transitionMode) {
-            TransitionMode.AUTO_MIX -> "Auto Mix"
-            TransitionMode.FIXED_CROSSFADE -> "${crossfadeSeconds}s Crossfade"
-            TransitionMode.GAPLESS_CUT -> "Gapless"
+            TransitionMode.AUTO_MIX -> transitionMode.localizedTitle(s)
+            TransitionMode.FIXED_CROSSFADE -> "${crossfadeSeconds}s ${transitionMode.localizedTitle(s)}"
+            TransitionMode.GAPLESS_CUT -> transitionMode.localizedTitle(s)
           }
         MoreMenuRow(
           label = s.transitionModeMenu,
@@ -230,16 +319,6 @@ fun NowPlayingMoreMenuSheet(
           accent = accent,
           testTag = "menu_cycle_transition",
           onClick = onCycleTransition,
-        )
-        MoreMenuRow(
-          label = s.coverStyleMenu,
-          value = coverStyle.displayName,
-          icon = Icons.Rounded.AspectRatio,
-          fg = fg,
-          subFg = subFg,
-          accent = accent,
-          testTag = "menu_toggle_cover_style",
-          onClick = onToggleCoverStyle,
         )
         MoreMenuRow(
           label = s.signalPathSpeedMenu,
@@ -376,14 +455,14 @@ fun ManualLyricSearchSheet(
         OutlinedTextField(
           value = titleQuery,
           onValueChange = { titleQuery = it },
-          label = { Text("Title") },
+          label = { Text(s.titleFieldLabel) },
           singleLine = true,
           modifier = Modifier.weight(1.2f).testTag("manual_lyric_title_input"),
         )
         OutlinedTextField(
           value = artistQuery,
           onValueChange = { artistQuery = it },
-          label = { Text("Artist") },
+          label = { Text(s.artistFieldLabel) },
           singleLine = true,
           modifier = Modifier.weight(1f).testTag("manual_lyric_artist_input"),
         )
@@ -496,7 +575,7 @@ fun ManualLyricSearchSheet(
 
               Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LiquidGlassPillButton(
-                  text = "临时应用",
+                  text = s.tempApplyBtn,
                   icon = Icons.Rounded.AutoAwesome,
                   isDarkTheme = isDarkTheme,
                   modifier = Modifier.weight(1f),
@@ -563,12 +642,9 @@ fun SleepTimerSheet(
 
       val statusText =
         when {
-          sleepAtEndOfTrack -> "Track End"
-          remainingMs != null && remainingMs > 0L -> {
-            val sec = remainingMs / 1000L
-            "${sec / 60}:${"%02d".format(sec % 60)}"
-          }
-          else -> "-"
+          sleepAtEndOfTrack -> s.sleepEndOfTrackLabel
+          remainingMs != null && remainingMs > 0L -> s.sleepRemainingLabel(remainingMs / 1000L)
+          else -> s.sleepOffLabel
         }
       Text(statusText, color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
 
@@ -588,7 +664,7 @@ fun SleepTimerSheet(
           )
         }
         LiquidGlassPillButton(
-          text = "End of Track",
+          text = s.sleepEndOfTrackLabel,
           isDarkTheme = isDarkTheme,
           highlighted = sleepAtEndOfTrack,
           onClick = {

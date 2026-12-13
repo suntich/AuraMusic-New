@@ -23,7 +23,9 @@ import com.aura.automix.TrackAudioFeatures
 import com.aura.liquidglass.AlbumMeshPalette
 import com.aura.liquidglass.AlbumPaletteExtractor
 import com.aura.lyrics.model.LyricCustomizationConfig
+import com.aura.lyrics.model.LyricSourceType
 import com.aura.lyrics.model.ParsedLyrics
+import com.aura.lyrics.parser.LrcParser
 import com.aura.lyrics.resolver.LyricRepository
 import com.aura.lyrics.resolver.LyricTrackQuery
 import com.aura.music.ai.AuraAiEngine
@@ -44,6 +46,15 @@ import com.aura.music.data.PlaylistTrackCrossRef
 import com.aura.music.data.PreferredLyricFormat
 import com.aura.music.data.TrackEntity
 import com.aura.music.data.TranslationStrategy
+import com.aura.music.qq.QqAudioQuality
+import com.aura.music.qq.QqMusicManager
+import com.aura.music.qq.QqPlaylistSummary
+import com.aura.music.qq.QqQrChallenge
+import com.aura.music.qq.QqQrPollStatus
+import com.aura.music.qq.QqSessionState
+import com.aura.music.qq.QqTrackItem
+import com.aura.music.ui.i18n.localizedTitle
+import com.aura.music.ui.i18n.stringsFor
 import com.aura.plugin.AutoMetadataEnricher
 import com.aura.plugin.InstalledLyricoPlugin
 import com.aura.plugin.LyricoPluginManager
@@ -72,6 +83,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 
 class AuraMusicApp : Application() {
   override fun onCreate() {
@@ -97,6 +110,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
   val modelDownloadManager = ModelDownloadManager(appContext)
   val floatingOverlay = FloatingLyricsOverlay(appContext)
   val aiEngine = AuraAiEngine(appContext)
+  val qqMusicManager = QqMusicManager(appContext)
 
   private val safeHandler =
     CoroutineExceptionHandler { _, throwable ->
@@ -106,9 +120,11 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
       _isTranslatingLyrics.value = false
       _isGeneratingPlaylist.value = false
       _isFetchingModels.value = false
+      _isLoadingQqPlaylists.value = false
+      _isSearchingQq.value = false
       _downloadingPackCode.value = null
-      val msg = throwable.localizedMessage?.takeIf { it.isNotBlank() } ?: "发生未知异常"
-      showMessage("操作提示：$msg")
+      val errMsg = throwable.localizedMessage?.takeIf { it.isNotBlank() } ?: msg("发生未知异常", "Unexpected error", "不明なエラー")
+      showMessage(msg("操作提示：$errMsg", "Notice: $errMsg", "お知らせ: $errMsg"))
     }
 
   val settingsState: StateFlow<AuraSettingsState> =
@@ -116,6 +132,13 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
       scope = viewModelScope,
       started = SharingStarted.Eagerly,
       initialValue = AuraSettingsState(),
+    )
+
+  val qqSession: StateFlow<QqSessionState> =
+    qqMusicManager.sessionFlow.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.Eagerly,
+      initialValue = QqSessionState(),
     )
 
   val tracks: StateFlow<List<TrackEntity>> =
@@ -200,6 +223,24 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
   private val _sleepAtEndOfTrack = MutableStateFlow(false)
   val sleepAtEndOfTrack: StateFlow<Boolean> = _sleepAtEndOfTrack.asStateFlow()
 
+  private val _qqQrChallenge = MutableStateFlow<QqQrChallenge?>(null)
+  val qqQrChallenge: StateFlow<QqQrChallenge?> = _qqQrChallenge.asStateFlow()
+
+  private val _qqQrPollStatus = MutableStateFlow(QqQrPollStatus.IDLE)
+  val qqQrPollStatus: StateFlow<QqQrPollStatus> = _qqQrPollStatus.asStateFlow()
+
+  private val _qqPlaylists = MutableStateFlow<List<QqPlaylistSummary>>(emptyList())
+  val qqPlaylists: StateFlow<List<QqPlaylistSummary>> = _qqPlaylists.asStateFlow()
+
+  private val _isLoadingQqPlaylists = MutableStateFlow(false)
+  val isLoadingQqPlaylists: StateFlow<Boolean> = _isLoadingQqPlaylists.asStateFlow()
+
+  private val _qqSearchResults = MutableStateFlow<List<QqTrackItem>>(emptyList())
+  val qqSearchResults: StateFlow<List<QqTrackItem>> = _qqSearchResults.asStateFlow()
+
+  private val _isSearchingQq = MutableStateFlow(false)
+  val isSearchingQq: StateFlow<Boolean> = _isSearchingQq.asStateFlow()
+
   private val _liveAnimatedStreamUrl = MutableStateFlow<Pair<String, String>?>(null)
 
   /**
@@ -239,11 +280,23 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
 
   private var lastBroadcastLineId: String? = null
   private var sleepTimerJob: Job? = null
+  private var qqPollJob: Job? = null
   private var sleepEndTrackId: String? = null
+
+  private fun msg(zh: String, en: String, ja: String): String =
+    when (settingsState.value.appLanguage) {
+      AppLanguage.ZH_CN -> zh
+      AppLanguage.EN -> en
+      AppLanguage.JA -> ja
+    }
 
   init {
     viewModelScope.launch(safeHandler) {
       runCatching { pluginManager.initialize() }
+    }
+
+    playerManager.trackUriResolver = { playable ->
+      qqMusicManager.resolveStreamUrl(playable.uriString)
     }
 
     // Bind MediaController to MediaSessionService up front so background playback never loses foreground protection
@@ -267,6 +320,21 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
         playerManager.setCrossfadeSeconds(st.crossfadeSeconds)
         playerManager.setProtectSameAlbumGapless(st.protectSameAlbumGapless)
       }
+    }
+
+    // Automatically refresh QQ user profile & playlists when a local QQ session is present
+    viewModelScope.launch(safeHandler) {
+      qqSession
+        .map { it.isLoggedIn }
+        .distinctUntilChanged()
+        .collect { loggedIn ->
+          if (loggedIn) {
+            qqMusicManager.refreshUserProfile()
+            if (_qqPlaylists.value.isEmpty()) {
+              refreshQqPlaylists()
+            }
+          }
+        }
     }
 
     // Surface ExoPlayer playback errors cleanly instead of silent failure or crash
@@ -313,7 +381,13 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
               _sleepAtEndOfTrack.value = false
               sleepEndTrackId = null
               playerManager.pausePlayback()
-              showMessage("睡眠定时：本曲播放结束，已自动暂停播放")
+              showMessage(
+                msg(
+                  "睡眠定时：本曲播放结束，已自动暂停播放",
+                  "Sleep timer: track ended, playback paused",
+                  "スリープタイマー：曲の終了後に一時停止しました",
+                )
+              )
             }
             onTrackBecameActive(playable)
           }
@@ -411,15 +485,37 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
           minMatchScore = cfg.lyricoMinMatchScore,
           preferredFormat = cfg.lyricoPreferredFormat.formatKey,
         )
-      _activeLyrics.value = outcome.lyrics
+      var finalLyrics = outcome.lyrics
+      if ((finalLyrics == null || finalLyrics.lines.isEmpty()) && playable.uriString.startsWith("qqmusic://track/")) {
+        val songMid = playable.uriString.removePrefix("qqmusic://track/").substringBefore("/")
+        val qqPair = qqMusicManager.fetchLyricsForSongMid(songMid)
+        if (qqPair != null) {
+          var parsedQq = LrcParser.parse(qqPair.first, LyricSourceType.LYRICO_PLUGIN)
+          if (qqPair.second.isNotBlank()) {
+            parsedQq = LrcParser.mergeWithAuxLyrics(parsedQq, qqPair.second, null)
+          }
+          if (parsedQq.lines.isNotEmpty()) {
+            finalLyrics = parsedQq
+          }
+        }
+      }
+      _activeLyrics.value = finalLyrics
       if (!outcome.coverFilePath.isNullOrBlank()) {
         trackDao.updateCoverPath(playable.id, outcome.coverFilePath!!)
         albumDao.updateStaticCover(albumKey, outcome.coverFilePath!!)
         updateMeshPaletteForTrack(outcome.coverFilePath)
       }
       if (outcome.matchedPluginName != null) {
-        val tagInfo = if (outcome.wroteBackToTag) " 并已写回音频标签" else ""
-        showMessage("已通过 ${outcome.matchedPluginName} 匹配歌词$tagInfo")
+        val tagInfo =
+          if (outcome.wroteBackToTag) msg(" 并已写回音频标签", " & embedded into tag", "（タグ保存済）")
+          else ""
+        showMessage(
+          msg(
+            "已通过 ${outcome.matchedPluginName} 匹配歌词$tagInfo",
+            "Matched lyrics via ${outcome.matchedPluginName}$tagInfo",
+            "${outcome.matchedPluginName} から歌詞を取得$tagInfo",
+          )
+        )
       }
     }
 
@@ -442,7 +538,13 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
         updateMeshPaletteForTrack(result.staticCoverPath)
       }
       if (!result.animatedCoverPath.isNullOrBlank() && !result.fromLocalCache) {
-        showMessage("已缓存《${playable.album}》动态专辑封面至本地库包")
+        showMessage(
+          msg(
+            "已缓存《${playable.album}》动态专辑封面至本地库包",
+            "Cached motion cover for ${playable.album}",
+            "「${playable.album}」の動的カバーをキャッシュしました",
+          )
+        )
       }
     }
 
@@ -498,26 +600,38 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
       val isDark = settingsState.value.appearanceMode != AppearanceMode.FROSTED_LIGHT
       val bmp: Bitmap? =
         runCatching {
-          val f = coverPath?.let { File(it) }
-          if (f != null && f.exists() && f.length() > 64L) {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(f.absolutePath, bounds)
-            var sample = 1
-            while (bounds.outWidth / sample > 240 || bounds.outHeight / sample > 240) {
-              sample *= 2
+          when {
+            coverPath != null && (coverPath.startsWith("http://") || coverPath.startsWith("https://")) -> {
+              val conn = (URL(coverPath).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 5000
+                readTimeout = 6000
+                setRequestProperty("Referer", "https://y.qq.com/")
+              }
+              val bytes = conn.inputStream.use { it.readBytes() }
+              conn.disconnect()
+              BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = 2 })
             }
-            BitmapFactory.decodeFile(
-              f.absolutePath,
-              BitmapFactory.Options().apply { inSampleSize = sample },
-            )
-          } else {
-            val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
-            BitmapFactory.decodeResource(
-              appContext.resources,
-              R.drawable.img_default_album_art_1797180667532,
-              opts,
-            )
-          }
+            coverPath != null -> {
+              val f = File(coverPath)
+              if (f.exists() && f.length() > 64L) {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(f.absolutePath, bounds)
+                var sample = 1
+                while (bounds.outWidth / sample > 240 || bounds.outHeight / sample > 240) {
+                  sample *= 2
+                }
+                BitmapFactory.decodeFile(
+                  f.absolutePath,
+                  BitmapFactory.Options().apply { inSampleSize = sample },
+                )
+              } else null
+            }
+            else -> null
+          } ?: BitmapFactory.decodeResource(
+            appContext.resources,
+            R.drawable.img_default_album_art_1797180667532,
+            BitmapFactory.Options().apply { inSampleSize = 4 },
+          )
         }.getOrNull()
 
       _meshPalette.value = AlbumPaletteExtractor.extractFromBitmap(bmp, isDark)
@@ -554,7 +668,14 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
   fun setPreferredLyricFormat(format: PreferredLyricFormat) {
     viewModelScope.launch(safeHandler) {
       prefsRepo.setPreferredLyricFormat(format)
-      showMessage("已切换首选歌词格式：${format.displayName}")
+      val s = stringsFor(settingsState.value.appLanguage)
+      showMessage(
+        msg(
+          "已切换首选歌词格式：${format.localizedTitle(s)}",
+          "Preferred lyric format: ${format.localizedTitle(s)}",
+          "優先歌詞形式：${format.localizedTitle(s)}",
+        )
+      )
     }
   }
 
@@ -582,20 +703,20 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     viewModelScope.launch(safeHandler) {
       try {
         _isScanning.value = true
-        _scanDetail.value = "正在高速索引本机音频库与专辑封面..."
+        _scanDetail.value = msg("正在高速索引本机音频库与专辑封面...", "Indexing local audio & covers...", "ローカル音楽とカバーをスキャン中...")
         val cfg = settingsState.value
         val count =
           scanner.scanMediaStore(
             delimiters = cfg.artistDelimiters,
             whitelist = cfg.artistWhitelist.toSet(),
           ) { n, name ->
-            _scanDetail.value = "正在入库 #$n：$name"
+            _scanDetail.value = msg("正在入库 #$n：$name", "Importing #$n: $name", "読込中 #$n: $name")
           }
         if (count > 0) {
-          showMessage("已快速导入 $count 首本机歌曲，并生成专辑库包")
+          showMessage(msg("已快速导入 $count 首本机歌曲，并生成专辑库包", "Imported $count local tracks", "${count}曲を取り込みました"))
           scheduleAnalysisAccordingToStrategy()
         } else {
-          showMessage("未发现符合条件的本机音频文件，可尝试添加特定文件夹或体验示例曲目")
+          showMessage(msg("未发现符合条件的本机音频文件，可尝试添加特定文件夹或体验示例曲目", "No local audio files found", "ローカル音楽ファイルが見つかりませんでした"))
         }
       } finally {
         _isScanning.value = false
@@ -619,7 +740,10 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
       }
       prefsRepo.addFolderUri(uri.toString())
       val count = scanFolderUriInternal(uri)
-      showMessage(if (count > 0) "已从文件夹导入 $count 首曲目" else "该文件夹下未检测到支持的音频文件")
+      showMessage(
+        if (count > 0) msg("已从文件夹导入 $count 首曲目", "Imported $count tracks from folder", "フォルダから${count}曲を取り込みました")
+        else msg("该文件夹下未检测到支持的音频文件", "No supported audio found in folder", "対応ファイルが見つかりませんでした")
+      )
       if (count > 0) {
         scheduleAnalysisAccordingToStrategy()
       }
@@ -641,13 +765,13 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
         _isScanning.value = true
         val cfg = settingsState.value
         if (hasMediaPermission) {
-          _scanDetail.value = "正在高速刷新本机媒体库..."
+          _scanDetail.value = msg("正在高速刷新本机媒体库...", "Refreshing MediaStore...", "メディアを更新中...")
           total +=
             scanner.scanMediaStore(
               delimiters = cfg.artistDelimiters,
               whitelist = cfg.artistWhitelist.toSet(),
             ) { n, name ->
-              _scanDetail.value = "本机库 #$n：$name"
+              _scanDetail.value = "#$n: $name"
             }
         }
         cfg.musicFolderUris.forEach { uriStr ->
@@ -657,14 +781,14 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
               delimiters = cfg.artistDelimiters,
               whitelist = cfg.artistWhitelist.toSet(),
             ) { n, name ->
-              _scanDetail.value = "文件夹 #$n：$name"
+              _scanDetail.value = "#$n: $name"
             }
         }
       } finally {
         _isScanning.value = false
         _scanDetail.value = ""
       }
-      showMessage("已完成刷新，共索引 $total 首曲目")
+      showMessage(msg("已完成刷新，共索引 $total 首曲目", "Refresh complete: $total tracks indexed", "${total}曲を再スキャンしました"))
       if (total > 0) {
         scheduleAnalysisAccordingToStrategy()
       }
@@ -680,7 +804,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
         delimiters = cfg.artistDelimiters,
         whitelist = cfg.artistWhitelist.toSet(),
       ) { n, name ->
-        _scanDetail.value = "正在扫描 #$n：$name"
+        _scanDetail.value = "#$n: $name"
       }
     } finally {
       _isScanning.value = false
@@ -693,9 +817,9 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     viewModelScope.launch(safeHandler) {
       try {
         _isScanning.value = true
-        _scanDetail.value = "正在生成无损演示音轨与逐字 TTML 歌词..."
+        _scanDetail.value = msg("正在生成无损演示音轨与逐字 TTML 歌词...", "Generating Hi-Res demo tracks...", "デモ曲を生成中...")
         val count = scanner.seedDemoTracks()
-        showMessage("已加载 $count 首无损演示曲目")
+        showMessage(msg("已加载 $count 首无损演示曲目", "Loaded $count demo tracks", "${count}曲のデモを読み込みました"))
         scheduleAnalysisAccordingToStrategy()
       } finally {
         _isScanning.value = false
@@ -706,7 +830,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
 
   fun refreshAnimatedCoverForAlbum(album: AlbumEntity) {
     viewModelScope.launch(Dispatchers.IO + safeHandler) {
-      showMessage("正在联网检索《${album.albumName}》动态专辑封面...")
+      showMessage(msg("正在联网检索《${album.albumName}》动态专辑封面...", "Searching motion cover for ${album.albumName}...", "「${album.albumName}」の動的カバーを検索中..."))
       val result =
         animatedResolver.resolveAndCacheForTrack(
           albumName = album.albumName,
@@ -717,9 +841,9 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
           onStreamUrlReady = { key, url -> _liveAnimatedStreamUrl.value = key to url },
         )
       if (!result.animatedCoverPath.isNullOrBlank() || !result.animatedCoverUrl.isNullOrBlank()) {
-        showMessage("《${album.albumName}》动态封面检测并缓存成功！")
+        showMessage(msg("《${album.albumName}》动态封面检测并缓存成功！", "Motion cover cached for ${album.albumName}!", "「${album.albumName}」の動的カバーを取得しました！"))
       } else {
-        showMessage("公开库暂未收录《${album.albumName}》的动态封面（已尽力匹配高清静态封面）")
+        showMessage(msg("公开库暂未收录《${album.albumName}》的动态封面", "No motion cover found for ${album.albumName}", "動的カバーが見つかりませんでした"))
       }
     }
   }
@@ -728,10 +852,10 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     viewModelScope.launch(Dispatchers.IO + safeHandler) {
       val list = albums.value.filter { it.animatedCoverPath.isNullOrBlank() }.take(12)
       if (list.isEmpty()) {
-        showMessage("所有专辑均已检测或完成缓存")
+        showMessage(msg("所有专辑均已检测或完成缓存", "All albums already checked", "すべてチェック済みです"))
         return@launch
       }
-      showMessage("正在批量匹配 ${list.size} 张专辑的动态封面...")
+      showMessage(msg("正在批量匹配 ${list.size} 张专辑的动态封面...", "Checking ${list.size} albums for motion covers...", "${list.size}枚の動的カバーを検索中..."))
       var found = 0
       list.forEach { album ->
         val res =
@@ -746,21 +870,24 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
           found++
         }
       }
-      showMessage("专辑库包扫描完成：新发现并缓存 $found 张动态封面")
+      showMessage(msg("专辑库包扫描完成：新发现并缓存 $found 张动态封面", "Batch complete: $found motion covers cached", "${found}枚の動的カバーを保存しました"))
     }
   }
 
   fun importLocalAnimatedCoverForAlbum(albumKey: String, uri: Uri) {
     viewModelScope.launch(Dispatchers.IO + safeHandler) {
       val saved = animatedResolver.importLocalAnimatedMp4(albumKey, uri)
-      showMessage(if (saved != null) "已绑定本地动态封面视频 (.mp4) 到专辑库包" else "导入动态封面失败，请选择有效的 MP4 文件")
+      showMessage(
+        if (saved != null) msg("已绑定本地动态封面视频 (.mp4) 到专辑库包", "Bound local .mp4 motion artwork", "ローカル.mp4カバーを適用しました")
+        else msg("导入动态封面失败，请选择有效的 MP4 文件", "Failed to import MP4 motion cover", "MP4の読み込みに失敗しました")
+      )
     }
   }
 
   fun clearAnimatedCoverCache() {
     viewModelScope.launch(Dispatchers.IO + safeHandler) {
       val freedMb = animatedResolver.clearAllAnimatedCache() / (1024f * 1024f)
-      showMessage("已清理动态封面本地缓存 (${"%.1f".format(freedMb)} MB)")
+      showMessage(msg("已清理动态封面本地缓存 (${"%.1f".format(freedMb)} MB)", "Cleared ${"%.1f".format(freedMb)} MB cache", "キャッシュを${"%.1f".format(freedMb)} MB削除しました"))
     }
   }
 
@@ -774,6 +901,10 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
   }
 
   fun togglePlayPause() {
+    if (playerManager.state.value.currentTrack == null && tracks.value.isNotEmpty()) {
+      playTrackList(tracks.value, 0)
+      return
+    }
     startPlaybackServiceIfNeeded()
     playerManager.togglePlayPause()
   }
@@ -789,7 +920,10 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     viewModelScope.launch(safeHandler) {
       val cur = tracks.value.firstOrNull { it.id == trackId }?.isFavorite ?: false
       trackDao.updateFavorite(trackId, !cur)
-      showMessage(if (!cur) "已添加到我喜欢的音乐" else "已取消喜欢")
+      showMessage(
+        if (!cur) msg("已添加到我喜欢的音乐", "Added to Favorites", "お気に入りに追加しました")
+        else msg("已取消喜欢", "Removed from Favorites", "お気に入りから削除しました")
+      )
     }
   }
 
@@ -811,10 +945,10 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
         if (isActive) {
           _sleepTimerRemainingMs.value = null
           playerManager.pausePlayback()
-          showMessage("睡眠定时已到，已自动停止播放")
+          showMessage(msg("睡眠定时已到，已自动停止播放", "Sleep timer finished", "スリープタイマーが終了しました"))
         }
       }
-    showMessage("已设置 $minutes 分钟后自动暂停")
+    showMessage(msg("已设置 $minutes 分钟后自动暂停", "Sleep timer set for ${minutes}m", "${minutes}分後に一時停止します"))
   }
 
   fun setSleepAtEndOfTrack() {
@@ -822,12 +956,12 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     _sleepTimerRemainingMs.value = null
     val curId = playbackState.value.currentTrack?.id
     if (curId == null) {
-      showMessage("当前没有正在播放的曲目")
+      showMessage(msg("当前没有正在播放的曲目", "No active track", "再生中の曲がありません"))
       return
     }
     sleepEndTrackId = curId
     _sleepAtEndOfTrack.value = true
-    showMessage("将在本首歌曲播放结束后自动暂停")
+    showMessage(msg("将在本首歌曲播放结束后自动暂停", "Will pause at end of track", "この曲の終了後に一時停止します"))
   }
 
   fun cancelSleepTimer() {
@@ -836,7 +970,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     _sleepTimerRemainingMs.value = null
     _sleepAtEndOfTrack.value = false
     sleepEndTrackId = null
-    showMessage("已取消睡眠定时")
+    showMessage(msg("已取消睡眠定时", "Sleep timer canceled", "タイマーを解除しました"))
   }
 
   fun setTransitionMode(mode: TransitionMode) {
@@ -858,7 +992,14 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     viewModelScope.launch(safeHandler) {
       prefsRepo.setBackgroundAnalysisStrategy(strategy)
       scheduleAnalysisAccordingToStrategy()
-      showMessage("后台分析策略已切换为：${strategy.displayName}")
+      val s = stringsFor(settingsState.value.appLanguage)
+      showMessage(
+        msg(
+          "后台分析策略已切换为：${strategy.localizedTitle(s)}",
+          "Analysis strategy: ${strategy.localizedTitle(s)}",
+          "解析戦略：${strategy.localizedTitle(s)}",
+        )
+      )
     }
   }
 
@@ -1207,7 +1348,10 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
   fun downloadAutoMixModel(id: String) {
     viewModelScope.launch(safeHandler) {
       val ok = modelDownloadManager.downloadModel(id)
-      showMessage(if (ok) "ONNX 模型校验完成，已就绪" else "模型下载中断")
+      showMessage(
+        if (ok) msg("ONNX 模型校验完成，已就绪", "ONNX model verified & ready", "ONNXモデル準備完了")
+        else msg("模型下载中断", "Model download interrupted", "ダウンロードが中断されました")
+      )
     }
   }
 
@@ -1216,7 +1360,10 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
   fun importLocalOnnxModel(id: String, uri: Uri) {
     viewModelScope.launch(safeHandler) {
       val ok = modelDownloadManager.importLocalOnnxModel(id, uri)
-      showMessage(if (ok) "ONNX 模型已导入" else "ONNX 模型导入失败")
+      showMessage(
+        if (ok) msg("ONNX 模型已导入", "ONNX model imported", "ONNXモデルを取り込みました")
+        else msg("ONNX 模型导入失败", "ONNX model import failed", "取込に失敗しました")
+      )
     }
   }
 
@@ -1226,11 +1373,11 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
 
   fun runLibraryAnalysisNow() {
     if (tracks.value.isEmpty()) {
-      showMessage("请先导入或扫描本机歌曲后再运行 Auto Mix 分析")
+      showMessage(msg("请先导入或扫描本机歌曲后再运行 Auto Mix 分析", "Import music before analyzing", "先に音楽を取り込んでください"))
       return
     }
     runCatching { LibraryAnalysisScheduler.enqueue(appContext, requiresCharging = false) }
-    showMessage("已启动后台节拍与和声（Camelot）全库分析")
+    showMessage(msg("已启动后台节拍与和声（Camelot）全库分析", "Started background BPM & Camelot analysis", "バックグラウンド解析を開始しました"))
   }
 
   fun updateArtistRules(delimiters: List<String>, whitelist: List<String>) {
@@ -1242,7 +1389,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
           t.copy(splitArtistsPipe = "|${split.joinToString("|")}|")
         }
       if (updated.isNotEmpty()) trackDao.upsertAll(updated)
-      showMessage("已更新智能艺人分割规则")
+      showMessage(msg("已更新智能艺人分割规则", "Updated artist splitting rules", "アーティスト分割ルールを更新しました"))
     }
   }
 
@@ -1254,7 +1401,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
       trackIds.forEachIndexed { idx, tid ->
         playlistDao.addTrackToPlaylist(PlaylistTrackCrossRef(pid, tid, idx))
       }
-      showMessage("已创建播放列表「$name」")
+      showMessage(msg("已创建播放列表「$name」", "Created playlist \"$name\"", "プレイリスト「$name」を作成しました"))
     }
   }
 
@@ -1262,7 +1409,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     if (_isGeneratingPlaylist.value) return
     val lib = tracks.value
     if (lib.isEmpty()) {
-      showMessage("曲库暂无歌曲，请先导入音乐后再使用 AI 生成歌单")
+      showMessage(msg("曲库暂无歌曲，请先导入音乐后再使用 AI 生成歌单", "Library is empty", "先に楽曲を追加してください"))
       return
     }
     viewModelScope.launch(safeHandler) {
@@ -1271,7 +1418,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
         val cfg = settingsState.value
         val result =
           aiEngine.generatePlaylist(
-            prompt = prompt.ifBlank { "适合当前心情的高品质精选歌单" },
+            prompt = prompt.ifBlank { "Mood mix" },
             desiredCount = desiredCount,
             tracks = lib,
             activeProfile = cfg.activeAiProfile,
@@ -1289,11 +1436,19 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
           draft.trackIds.forEachIndexed { idx, tid ->
             playlistDao.addTrackToPlaylist(PlaylistTrackCrossRef(pid, tid, idx))
           }
-          val badge = if (draft.generatedByAi) "AI 大模型" else "本地智能精选"
-          showMessage("已生成歌单「${draft.name}」（$badge · ${draft.trackIds.size} 首）")
+          val badge =
+            if (draft.generatedByAi) msg("AI 大模型", "AI", "AI生成")
+            else msg("本地智能精选", "Local Smart Mix", "ローカル選曲")
+          showMessage(
+            msg(
+              "已生成歌单「${draft.name}」（$badge · ${draft.trackIds.size} 首）",
+              "Created \"${draft.name}\" ($badge · ${draft.trackIds.size} tracks)",
+              "「${draft.name}」を作成（$badge · ${draft.trackIds.size}曲）",
+            )
+          )
           onSuccess()
         }.onFailure { err ->
-          showMessage("歌单生成失败：${err.localizedMessage ?: "请稍后重试"}")
+          showMessage(msg("歌单生成失败：${err.localizedMessage ?: "请稍后重试"}", "Generation failed: ${err.localizedMessage ?: "Retry"}", "生成に失敗しました"))
         }
       } finally {
         _isGeneratingPlaylist.value = false
@@ -1316,7 +1471,231 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
       playlistDao.clearPlaylistTracks(playlistId)
       playlistDao.deletePlaylist(playlistId)
       _activePlaylistTracks.value = emptyList()
-      showMessage("已删除歌单")
+      showMessage(msg("已删除歌单", "Playlist deleted", "プレイリストを削除しました"))
+    }
+  }
+
+  // --- Halcyon-style QQ Music Source Integration ---
+
+  fun startQqQrLogin() {
+    qqPollJob?.cancel()
+    _qqQrPollStatus.value = QqQrPollStatus.IDLE
+    qqPollJob =
+      viewModelScope.launch(safeHandler) {
+        val chRes = qqMusicManager.fetchQrChallenge()
+        val challenge =
+          chRes.getOrElse { err ->
+            _qqQrPollStatus.value = QqQrPollStatus.ERROR
+            showMessage(
+              msg(
+                "获取 QQ 二维码失败：${err.localizedMessage ?: "网络不可用"}",
+                "Failed to fetch QQ QR code: ${err.localizedMessage ?: "Network error"}",
+                "QQ QR取得失敗：${err.localizedMessage ?: "通信エラー"}",
+              )
+            )
+            return@launch
+          }
+        _qqQrChallenge.value = challenge
+        _qqQrPollStatus.value = QqQrPollStatus.WAITING_SCAN
+
+        repeat(90) {
+          delay(2_000L)
+          if (!isActive) return@launch
+          val (status, savedSession) = qqMusicManager.pollQrStatus(challenge)
+          _qqQrPollStatus.value = status
+          when (status) {
+            QqQrPollStatus.SUCCESS -> {
+              _qqQrChallenge.value = null
+              val nick = savedSession?.nickname?.takeIf { it.isNotBlank() } ?: "QQ"
+              showMessage(msg("QQ 音乐登录成功：$nick", "QQ Music connected: $nick", "QQ音楽接続完了：$nick"))
+              refreshQqPlaylists()
+              return@launch
+            }
+            QqQrPollStatus.EXPIRED, QqQrPollStatus.ERROR -> return@launch
+            else -> Unit
+          }
+        }
+      }
+  }
+
+  fun stopQqQrPolling() {
+    qqPollJob?.cancel()
+    qqPollJob = null
+  }
+
+  fun setQqAudioQuality(quality: QqAudioQuality) {
+    viewModelScope.launch(safeHandler) {
+      qqMusicManager.updatePreferredQuality(quality)
+      val s = stringsFor(settingsState.value.appLanguage)
+      showMessage(
+        msg(
+          "QQ 音乐音质偏好：${quality.localizedLabel(s)}",
+          "QQ Music quality: ${quality.localizedLabel(s)}",
+          "QQ音楽音質：${quality.localizedLabel(s)}",
+        )
+      )
+    }
+  }
+
+  fun importQqManualCookie(cookie: String) {
+    viewModelScope.launch(safeHandler) {
+      qqMusicManager.importManualCookie(cookie).onSuccess { saved ->
+        val nick = saved.nickname.ifBlank { "QQ ${saved.uin}" }
+        showMessage(msg("QQ 音乐登录已保存：$nick", "QQ Music saved: $nick", "QQ音楽保存完了：$nick"))
+        refreshQqPlaylists()
+      }.onFailure { err ->
+        showMessage(
+          msg(
+            "Cookie 无效：${err.localizedMessage ?: "需包含 uin 与 qm_keyst"}",
+            "Invalid cookie: ${err.localizedMessage ?: "Missing uin/qm_keyst"}",
+            "無効なCookie：${err.localizedMessage ?: "uin/qm_keyst が必要です"}",
+          )
+        )
+      }
+    }
+  }
+
+  fun refreshQqPlaylists() {
+    if (_isLoadingQqPlaylists.value) return
+    viewModelScope.launch(safeHandler) {
+      _isLoadingQqPlaylists.value = true
+      try {
+        qqMusicManager.fetchUserPlaylists().onSuccess { list ->
+          _qqPlaylists.value = list
+        }.onFailure { err ->
+          showMessage(
+            msg(
+              "同步 QQ 歌单失败：${err.localizedMessage ?: "请重新登录"}",
+              "Failed to sync QQ playlists: ${err.localizedMessage ?: "Check session"}",
+              "QQプレイリスト同期失敗：${err.localizedMessage ?: "再ログインしてください"}",
+            )
+          )
+        }
+      } finally {
+        _isLoadingQqPlaylists.value = false
+      }
+    }
+  }
+
+  fun importOrPlayQqPlaylist(pl: QqPlaylistSummary, playNow: Boolean) {
+    viewModelScope.launch(safeHandler) {
+      val q = qqSession.value.preferredQuality
+      qqMusicManager.fetchPlaylistTracks(pl.disstid).onSuccess { items ->
+        if (items.isEmpty()) {
+          showMessage(msg("该 QQ 歌单暂无曲目或暂不可访问", "Playlist is empty or inaccessible", "曲が見つかりませんでした"))
+          return@onSuccess
+        }
+        val entities = items.map { it.toTrackEntity(q) }
+        withContext(Dispatchers.IO) {
+          trackDao.upsertAll(entities)
+          entities.groupBy { it.albumKey }.forEach { (albKey, albTracks) ->
+            val first = albTracks.first()
+            if (albumDao.getByKey(albKey) == null) {
+              albumDao.upsert(
+                AlbumEntity(
+                  albumKey = albKey,
+                  albumName = first.album,
+                  albumArtist = first.albumArtist,
+                  staticCoverPath = first.coverPath,
+                  trackCount = albTracks.size,
+                )
+              )
+            }
+          }
+          val pid = "qq_pl_${pl.disstid}"
+          playlistDao.upsertPlaylist(
+            PlaylistEntity(
+              id = pid,
+              name = pl.title,
+              description = "QQ Music · ${entities.size}",
+              isAiGenerated = false,
+            )
+          )
+          playlistDao.clearPlaylistTracks(pid)
+          entities.forEachIndexed { idx, t ->
+            playlistDao.addTrackToPlaylist(PlaylistTrackCrossRef(pid, t.id, idx))
+          }
+        }
+        showMessage(
+          msg(
+            "已同步歌单「${pl.title}」(${entities.size} 首)",
+            "Synced \"${pl.title}\" (${entities.size} tracks)",
+            "「${pl.title}」を取り込みました (${entities.size}曲)",
+          )
+        )
+        if (playNow) {
+          playTrackList(entities, 0)
+        }
+      }.onFailure { err ->
+        showMessage(
+          msg(
+            "拉取歌单曲目失败：${err.localizedMessage ?: "网络异常"}",
+            "Failed to load playlist tracks",
+            "プレイリスト取得に失敗しました",
+          )
+        )
+      }
+    }
+  }
+
+  fun searchQqOnline(query: String) {
+    val clean = query.trim()
+    if (clean.isEmpty()) {
+      _qqSearchResults.value = emptyList()
+      return
+    }
+    viewModelScope.launch(safeHandler) {
+      _isSearchingQq.value = true
+      try {
+        qqMusicManager.searchTracks(clean).onSuccess { list ->
+          _qqSearchResults.value = list
+        }.onFailure { err ->
+          showMessage(
+            msg(
+              "QQ 音乐搜索失败：${err.localizedMessage ?: "网络不可用"}",
+              "QQ search failed: ${err.localizedMessage ?: "Network error"}",
+              "QQ検索失敗：${err.localizedMessage ?: "通信エラー"}",
+            )
+          )
+        }
+      } finally {
+        _isSearchingQq.value = false
+      }
+    }
+  }
+
+  fun playQqTrackItems(items: List<QqTrackItem>, startIndex: Int) {
+    if (items.isEmpty()) return
+    val quality = qqSession.value.preferredQuality
+    val entities = items.map { it.toTrackEntity(quality) }
+    viewModelScope.launch(Dispatchers.IO + safeHandler) {
+      trackDao.upsertAll(entities)
+      entities.groupBy { it.albumKey }.forEach { (albKey, albTracks) ->
+        val first = albTracks.first()
+        if (albumDao.getByKey(albKey) == null) {
+          albumDao.upsert(
+            AlbumEntity(
+              albumKey = albKey,
+              albumName = first.album,
+              albumArtist = first.albumArtist,
+              staticCoverPath = first.coverPath,
+              trackCount = albTracks.size,
+            )
+          )
+        }
+      }
+    }
+    playTrackList(entities, startIndex)
+  }
+
+  fun logoutQq() {
+    qqPollJob?.cancel()
+    viewModelScope.launch(safeHandler) {
+      qqMusicManager.logout()
+      _qqPlaylists.value = emptyList()
+      _qqQrChallenge.value = null
+      _qqQrPollStatus.value = QqQrPollStatus.IDLE
+      showMessage(msg("已退出 QQ 音乐登录", "Signed out of QQ Music", "QQ音楽からログアウトしました"))
     }
   }
 
@@ -1326,6 +1705,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
 
   override fun onCleared() {
     sleepTimerJob?.cancel()
+    qqPollJob?.cancel()
     runCatching { floatingOverlay.dismiss() }
     super.onCleared()
   }
