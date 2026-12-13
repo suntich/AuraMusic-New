@@ -2,12 +2,15 @@ name: Build & Release Android APK
 
 on:
   push:
-    branches: [ main, master ]
-    tags: [ 'v*' ]
-  workflow_dispatch: # 支持在 GitHub 网页端手动点击运行
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+  workflow_dispatch: # 支持在 GitHub Actions 页面手动点击运行
 
 permissions:
-  contents: write # 授予自动创建 Release 并上传 APK 的权限
+  contents: write
 
 jobs:
   build:
@@ -24,42 +27,35 @@ jobs:
           java-version: '17'
           cache: 'gradle'
 
-      - name: 赋予 gradlew 执行权限并编译 Release APK
+      - name: 赋予 gradlew 执行权限并编译无签名 Release APK
         run: |
+          cat << 'EOF' > /tmp/disable-signing.init.gradle
+          allprojects {
+              plugins.withId('com.android.application') {
+                  def componentsExt = extensions.findByName('androidComponents')
+                  if (componentsExt != null) {
+                      componentsExt.finalizeDsl { ext ->
+                          def rel = ext.buildTypes.findByName('release')
+                          if (rel != null) {
+                              rel.signingConfig = null
+                          }
+                      }
+                  }
+              }
+          }
+          EOF
           chmod +x gradlew
-          ./gradlew assembleRelease --stacktrace
+          ./gradlew assembleRelease --init-script /tmp/disable-signing.init.gradle --stacktrace
 
-      - name: 为未签名 APK 自动签名（确保手机可直接安装）
-        run: |
-          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -n 1)
-          UNSIGNED_APK=$(find app/build/outputs/apk/release -name "*-unsigned.apk" | head -n 1)
-          
-          if [ -n "$UNSIGNED_APK" ]; then
-            keytool -genkeypair -v \
-              -keystore release.keystore \
-              -alias auramusic \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass android123 -keypass android123 \
-              -dname "CN=AuraMusic, OU=Dev, O=AuraMusic, L=City, S=State, C=CN"
-            
-            "$BUILD_TOOLS/zipalign" -v -p 4 "$UNSIGNED_APK" app-aligned.apk
-            "$BUILD_TOOLS/apksigner" sign \
-              --ks release.keystore \
-              --ks-pass pass:android123 \
-              --key-pass pass:android123 \
-              --out app/build/outputs/apk/release/AuraMusic-release.apk \
-              app-aligned.apk
-            rm -f "$UNSIGNED_APK" app-aligned.apk release.keystore
-          fi
+      - name: 上传无签名 APK 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: AuraMusic-release-unsigned
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
 
-      - name: 自动发布 APK 到 GitHub Releases
+      - name: 发布 GitHub Release（推送 v* 标签时触发）
+        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'nightly-latest' }}
-          name: ${{ startsWith(github.ref, 'refs/tags/') && format('AuraMusic {0}', github.ref_name) || 'AuraMusic 最新自动构建版' }}
-          body: |
-            触发提交: `${{ github.sha }}`
-            直接下载下方 `.apk` 文件即可在 Android 设备上安装。
-          prerelease: ${{ !startsWith(github.ref, 'refs/tags/') }}
-          files: |
-            app/build/outputs/apk/release/*.apk
+          files: app/build/outputs/apk/release/*.apk
