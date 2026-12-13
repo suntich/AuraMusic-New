@@ -5,6 +5,7 @@ import android.net.Uri
 import com.aura.lyrics.model.LyricCustomizationConfig
 import com.aura.lyrics.model.LyricSourceType
 import com.aura.lyrics.model.ParsedLyrics
+import com.aura.lyrics.parser.LrcParser
 import com.aura.lyrics.resolver.LyricRepository
 import com.aura.lyrics.resolver.LyricTrackQuery
 import kotlinx.coroutines.Dispatchers
@@ -15,20 +16,20 @@ import java.io.File
 
 enum class LyricoSaveStrategy(val displayName: String, val subtitle: String) {
   WRITE_TO_AUDIO_TAG(
-    "Write Back to Audio Tag",
-    "Uses TagLib to embed fetched lyrics & cover directly inside the audio file",
+    "写回音频文件内嵌标签",
+    "使用 TagLib 将匹配到的歌词与封面直接写入音频元数据",
   ),
   SAVE_SIDECAR_FILE(
-    "Save Sidecar File (.ttml / .lrc)",
-    "Writes matching lyric file next to the audio track in the music folder",
+    "保存同名外挂歌词 (.ttml / .lrc)",
+    "在音乐文件夹同目录下生成与歌曲对应的歌词文件",
   ),
   APP_CACHE_ONLY(
-    "App Cache Only",
-    "Stores matched lyrics & artwork inside AuraMusic private cache",
+    "仅保存至应用本地缓存",
+    "不修改原音频文件，歌词与封面缓存在 AuraMusic 私有空间",
   ),
   MANUAL_ONLY(
-    "Manual Fetch Only",
-    "Only query Lyrico plugins when you explicitly tap Auto-Match",
+    "仅手动触发匹配",
+    "播放时仅读取本地歌词，仅在手动搜词或点击匹配时联网检索",
   ),
 }
 
@@ -40,9 +41,11 @@ data class EnrichmentOutcome(
 )
 
 /**
- * Triggered automatically when a track starts playing:
- * Checks local lyric/cover availability and, if missing, queries enabled Lyrico plugins
- * in user-defined priority order and executes the configured save strategy.
+ * Triggered when a track starts playing or via manual search:
+ * - Resolves local TTML / LRC / Embedded lyrics first
+ * - Queries enabled Lyrico plugins in priority order respecting preferredFormat (TTML first by default),
+ *   minMatchScore & autoFetchCover
+ * - Supports temporary in-session application vs persistent save strategy
  */
 class AutoMetadataEnricher(
   private val context: Context,
@@ -59,6 +62,9 @@ class AutoMetadataEnricher(
     lyricConfig: LyricCustomizationConfig,
     saveStrategy: LyricoSaveStrategy,
     forcePluginFetch: Boolean = false,
+    autoFetchCover: Boolean = true,
+    minMatchScore: Int = 45,
+    preferredFormat: String = "ttml",
   ): EnrichmentOutcome =
     withContext(Dispatchers.IO) {
       if (!forcePluginFetch) {
@@ -79,35 +85,43 @@ class AutoMetadataEnricher(
       var fetchedCoverBytes: ByteArray? = null
       var coverPath: String? = null
 
+      val wantCover = autoFetchCover && !hasLocalCover
+
       for (plugin in activePlugins) {
         if (matchedLyrics == null && plugin.manifest.capabilities.contains("lyrics")) {
-          val songs = pluginManager.searchSongs(plugin, query.title, query.artist, query.album)
-          val best = pickBestMatch(songs, query.title, query.artist)
+          val songs = pluginManager.searchSongs(plugin, query.title, query.artist, query.album, preferredFormat)
+          val best = pickBestMatch(songs, query.title, query.artist, minMatchScore)
           if (best != null) {
-            val lyricRes = pluginManager.fetchLyrics(plugin, best, query.title, query.artist, query.album)
-            val raw = lyricRes?.ttml?.takeIf { it.isNotBlank() } ?: lyricRes?.lyric?.takeIf { it.isNotBlank() }
-            if (raw != null) {
-              val parsed = lyricRepository.parseRawLyrics(raw, LyricSourceType.LYRICO_PLUGIN)
-              if (parsed.lines.isNotEmpty()) {
-                matchedLyrics = parsed
-                matchedRaw = raw
-                matchedPluginName = plugin.manifest.name
-              }
+            val lyricRes =
+              pluginManager.fetchLyrics(
+                plugin = plugin,
+                match = best,
+                title = query.title,
+                artist = query.artist,
+                album = query.album,
+                preferredFormat = preferredFormat,
+              )
+            val parsedAndRaw = parsePluginLyricResult(lyricRes, preferredFormat)
+            if (parsedAndRaw != null) {
+              matchedLyrics = parsedAndRaw.first
+              matchedRaw = parsedAndRaw.second
+              matchedPluginName = plugin.manifest.name
             }
-            if (!hasLocalCover && fetchedCoverBytes == null && !lyricRes?.coverUrl.isNullOrBlank()) {
-              fetchedCoverBytes = downloadBytes(lyricRes?.coverUrl!!)
+            val coverUrl = lyricRes?.coverUrl?.takeIf { it.isNotBlank() } ?: best.coverUrl
+            if (wantCover && fetchedCoverBytes == null && !coverUrl.isNullOrBlank()) {
+              fetchedCoverBytes = downloadBytes(coverUrl)
             }
           }
         }
 
-        if (!hasLocalCover && fetchedCoverBytes == null && plugin.manifest.capabilities.contains("cover")) {
+        if (wantCover && fetchedCoverBytes == null && plugin.manifest.capabilities.contains("cover")) {
           val coverUrl = pluginManager.fetchCoverUrl(plugin, query.title, query.artist, query.album)
           if (!coverUrl.isNullOrBlank()) {
             fetchedCoverBytes = downloadBytes(coverUrl)
           }
         }
 
-        if (matchedLyrics != null && (hasLocalCover || fetchedCoverBytes != null)) {
+        if (matchedLyrics != null && (!wantCover || fetchedCoverBytes != null)) {
           break
         }
       }
@@ -121,38 +135,18 @@ class AutoMetadataEnricher(
         }
       }
 
-      var wroteTag = false
-      if (matchedRaw != null) {
-        // Always warm cache for instant subsequent display
-        lyricRepository.saveToCache(query.trackId, matchedRaw)
-        val uri = runCatching { Uri.parse(query.uriString) }.getOrNull()
-
-        when (saveStrategy) {
-          LyricoSaveStrategy.WRITE_TO_AUDIO_TAG -> {
-            if (uri != null && uri.scheme == "content") {
-              wroteTag =
-                com.aura.taglib.TagLibHelper.writeMetadataBack(
-                  context = context,
-                  uri = uri,
-                  lyrics = matchedRaw,
-                  coverBytes = fetchedCoverBytes,
-                )
-            }
-          }
-          LyricoSaveStrategy.SAVE_SIDECAR_FILE -> {
-            val treeUri = query.folderTreeUriString?.let { runCatching { Uri.parse(it) }.getOrNull() }
-            if (treeUri != null) {
-              lyricRepository.saveAsSidecar(
-                folderTreeUri = treeUri,
-                query = query,
-                rawLyrics = matchedRaw,
-                template = lyricConfig.filenameTemplates.firstOrNull() ?: "{artist} - {title}",
-              )
-            }
-          }
-          LyricoSaveStrategy.APP_CACHE_ONLY, LyricoSaveStrategy.MANUAL_ONLY -> Unit
+      val wroteTag =
+        if (matchedRaw != null) {
+          persistMatchedLyrics(
+            query = query,
+            rawLyrics = matchedRaw!!,
+            fetchedCoverBytes = fetchedCoverBytes,
+            saveStrategy = saveStrategy,
+            lyricConfig = lyricConfig,
+          )
+        } else {
+          false
         }
-      }
 
       EnrichmentOutcome(
         lyrics = matchedLyrics,
@@ -162,20 +156,214 @@ class AutoMetadataEnricher(
       )
     }
 
+  suspend fun searchManualCandidates(
+    title: String,
+    artist: String,
+    album: String,
+    onlyPluginId: String? = null,
+    preferredFormat: String = "ttml",
+  ): List<PluginCandidateMatch> =
+    pluginManager.searchAllEnabledPlugins(
+      title = title,
+      artist = artist,
+      album = album,
+      onlyPluginId = onlyPluginId,
+      preferredFormat = preferredFormat,
+    )
+
+  suspend fun applyManualCandidate(
+    query: LyricTrackQuery,
+    candidate: PluginCandidateMatch,
+    lyricConfig: LyricCustomizationConfig,
+    saveStrategy: LyricoSaveStrategy,
+    persistToLibrary: Boolean,
+    autoFetchCover: Boolean = true,
+    hasLocalCover: Boolean = true,
+    preferredFormat: String = "ttml",
+  ): EnrichmentOutcome =
+    withContext(Dispatchers.IO) {
+      val plugin =
+        pluginManager.plugins.value.firstOrNull { it.manifest.id == candidate.pluginId }
+          ?: return@withContext EnrichmentOutcome()
+
+      val lyricRes =
+        pluginManager.fetchLyrics(
+          plugin = plugin,
+          match = candidate.match,
+          title = candidate.match.title.ifBlank { query.title },
+          artist = candidate.match.artist.ifBlank { query.artist },
+          album = candidate.match.album.ifBlank { query.album },
+          preferredFormat = preferredFormat,
+        ) ?: return@withContext EnrichmentOutcome()
+
+      val (parsed, raw) = parsePluginLyricResult(lyricRes, preferredFormat) ?: return@withContext EnrichmentOutcome()
+
+      if (!persistToLibrary) {
+        return@withContext EnrichmentOutcome(
+          lyrics = parsed,
+          matchedPluginName = candidate.pluginName,
+          wroteBackToTag = false,
+        )
+      }
+
+      var coverBytes: ByteArray? = null
+      var coverPath: String? = null
+      if (autoFetchCover && !hasLocalCover) {
+        val coverUrl = lyricRes.coverUrl?.takeIf { it.isNotBlank() } ?: candidate.match.coverUrl
+        if (!coverUrl.isNullOrBlank()) {
+          coverBytes = downloadBytes(coverUrl)
+          if (coverBytes != null) {
+            val safeId = query.trackId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+            val file = File(coverCacheDir, "$safeId.jpg")
+            runCatching {
+              file.writeBytes(coverBytes)
+              coverPath = file.absolutePath
+            }
+          }
+        }
+      }
+
+      val effectiveStrategy =
+        if (saveStrategy == LyricoSaveStrategy.MANUAL_ONLY) LyricoSaveStrategy.APP_CACHE_ONLY
+        else saveStrategy
+
+      val wroteTag =
+        persistMatchedLyrics(
+          query = query,
+          rawLyrics = raw,
+          fetchedCoverBytes = coverBytes,
+          saveStrategy = effectiveStrategy,
+          lyricConfig = lyricConfig,
+        )
+
+      EnrichmentOutcome(
+        lyrics = parsed,
+        coverFilePath = coverPath,
+        matchedPluginName = candidate.pluginName,
+        wroteBackToTag = wroteTag,
+      )
+    }
+
+  private fun parsePluginLyricResult(
+    lyricRes: PluginLyricResult?,
+    preferredFormat: String,
+  ): Pair<ParsedLyrics, String>? {
+    if (lyricRes == null) return null
+    val preferTtmlFirst = preferredFormat.equals("ttml", ignoreCase = true) || preferredFormat.equals("auto", ignoreCase = true)
+
+    fun tryTtml(): Pair<ParsedLyrics, String>? {
+      val rawTtml = lyricRes.ttml?.takeIf { it.isNotBlank() } ?: return null
+      var parsed = lyricRepository.parseRawLyrics(rawTtml, LyricSourceType.LYRICO_PLUGIN)
+      if (parsed.lines.isEmpty()) return null
+      val needsTrans = parsed.lines.none { !it.translation.isNullOrBlank() } && !lyricRes.translation.isNullOrBlank()
+      val needsRoma = parsed.lines.none { !it.transliteration.isNullOrBlank() } && !lyricRes.romanization.isNullOrBlank()
+      if (needsTrans || needsRoma) {
+        parsed =
+          LrcParser.mergeWithAuxLyrics(
+            parsed = parsed,
+            translationLrc = if (needsTrans) lyricRes.translation else null,
+            romanizationLrc = if (needsRoma) lyricRes.romanization else null,
+          )
+      }
+      return parsed to rawTtml
+    }
+
+    fun tryLrcOrYrc(): Pair<ParsedLyrics, String>? {
+      val rawLrc = lyricRes.lyric?.takeIf { it.isNotBlank() } ?: return null
+      var parsed = lyricRepository.parseRawLyrics(rawLrc, LyricSourceType.LYRICO_PLUGIN)
+      if (parsed.lines.isEmpty()) return null
+      if (!lyricRes.translation.isNullOrBlank() || !lyricRes.romanization.isNullOrBlank()) {
+        parsed = LrcParser.mergeWithAuxLyrics(parsed, lyricRes.translation, lyricRes.romanization)
+      }
+      val persistableRaw =
+        if (parsed.rawFormat == "LRC" && parsed.lines.any { !it.translation.isNullOrBlank() }) {
+          buildDualTimestampLrc(parsed)
+        } else {
+          rawLrc
+        }
+      return parsed to persistableRaw
+    }
+
+    return if (preferTtmlFirst) {
+      tryTtml() ?: tryLrcOrYrc()
+    } else {
+      tryLrcOrYrc() ?: tryTtml()
+    }
+  }
+
+  private fun buildDualTimestampLrc(parsed: ParsedLyrics): String {
+    val sb = StringBuilder()
+    if (parsed.offsetMs != 0L) {
+      sb.append("[offset:").append(parsed.offsetMs).append("]\n")
+    }
+    for (line in parsed.lines) {
+      val ts = formatLrcTimestamp(line.startMs)
+      sb.append(ts).append(line.text).append('\n')
+      val trans = line.translation
+      if (!trans.isNullOrBlank()) {
+        sb.append(ts).append(trans).append('\n')
+      }
+    }
+    return sb.toString().trimEnd()
+  }
+
+  private fun formatLrcTimestamp(ms: Long): String {
+    val clamped = ms.coerceAtLeast(0L)
+    val min = clamped / 60_000L
+    val sec = (clamped % 60_000L) / 1000L
+    val cs = (clamped % 1000L) / 10L
+    return "[%02d:%02d.%02d]".format(min, sec, cs)
+  }
+
+  private suspend fun persistMatchedLyrics(
+    query: LyricTrackQuery,
+    rawLyrics: String,
+    fetchedCoverBytes: ByteArray?,
+    saveStrategy: LyricoSaveStrategy,
+    lyricConfig: LyricCustomizationConfig,
+  ): Boolean {
+    lyricRepository.saveToCache(query.trackId, rawLyrics)
+    val uri = runCatching { Uri.parse(query.uriString) }.getOrNull()
+    return when (saveStrategy) {
+      LyricoSaveStrategy.WRITE_TO_AUDIO_TAG -> {
+        if (uri != null && uri.scheme == "content") {
+          com.aura.taglib.TagLibHelper.writeMetadataBack(
+            context = context,
+            uri = uri,
+            lyrics = rawLyrics,
+            coverBytes = fetchedCoverBytes,
+          )
+        } else {
+          false
+        }
+      }
+      LyricoSaveStrategy.SAVE_SIDECAR_FILE -> {
+        val treeUri = query.folderTreeUriString?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        if (treeUri != null) {
+          lyricRepository.saveAsSidecar(
+            folderTreeUri = treeUri,
+            query = query,
+            rawLyrics = rawLyrics,
+            template = lyricConfig.filenameTemplates.firstOrNull() ?: "{artist} - {title}",
+          )
+        }
+        false
+      }
+      LyricoSaveStrategy.APP_CACHE_ONLY, LyricoSaveStrategy.MANUAL_ONLY -> false
+    }
+  }
+
   private fun pickBestMatch(
     candidates: List<PluginSongMatch>,
     title: String,
     artist: String,
+    minMatchScore: Int,
   ): PluginSongMatch? {
     if (candidates.isEmpty()) return null
-    return candidates.maxByOrNull { c ->
-      var score = 0
-      if (c.title.equals(title, ignoreCase = true)) score += 50
-      else if (c.title.contains(title, ignoreCase = true)) score += 25
-      if (c.artist.equals(artist, ignoreCase = true)) score += 40
-      else if (c.artist.contains(artist.substringBefore(" "), ignoreCase = true)) score += 20
-      score
-    }
+    val scored =
+      candidates.map { c -> c to pluginManager.scoreMatch(c, title, artist) }
+        .maxByOrNull { it.second } ?: return null
+    return if (scored.second >= minMatchScore) scored.first else null
   }
 
   private fun downloadBytes(url: String): ByteArray? =

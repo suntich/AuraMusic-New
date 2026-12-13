@@ -212,6 +212,8 @@ class AutoMixAudioProcessor : BaseAudioProcessor() {
     return AudioFormat(sampleRateHz, channels, C.ENCODING_PCM_16BIT)
   }
 
+  private var lastRmsEmitMs = 0L
+
   override fun queueInput(inputBuffer: ByteBuffer) {
     val remaining = inputBuffer.remaining()
     if (remaining == 0) return
@@ -219,8 +221,12 @@ class AutoMixAudioProcessor : BaseAudioProcessor() {
     biquad.configure(targetFilterMode, sampleRateHz, targetFilterCutoffHz)
     val inEncoding = inputAudioFormat.encoding
     val bytesPerSample = if (inEncoding == C.ENCODING_PCM_FLOAT) 4 else 2
-    val frameCount = remaining / (bytesPerSample * channels)
-    if (frameCount <= 0) return
+    val bytesPerFrame = bytesPerSample * channels
+    val frameCount = remaining / bytesPerFrame
+    if (frameCount <= 0) {
+      inputBuffer.position(inputBuffer.limit())
+      return
+    }
 
     // Fast path when tempoRatio == 1.0f (zero OLA latency)
     if (abs(tempoRatio - 1.0f) < 0.002f && ringBuffer.availableFrames == 0) {
@@ -239,8 +245,15 @@ class AutoMixAudioProcessor : BaseAudioProcessor() {
           outBuf.putShort(clamped)
         }
       }
+      if (inputBuffer.hasRemaining()) {
+        inputBuffer.position(inputBuffer.limit())
+      }
       outBuf.flip()
-      _rmsEnergy.value = sqrt(sqSum / totalSamples.coerceAtLeast(1)).toFloat().coerceIn(0f, 1f)
+      val now = System.currentTimeMillis()
+      if (now - lastRmsEmitMs >= 33L) {
+        lastRmsEmitMs = now
+        _rmsEnergy.value = sqrt(sqSum / totalSamples.coerceAtLeast(1)).toFloat().coerceIn(0f, 1f)
+      }
       return
     }
 
@@ -252,6 +265,9 @@ class AutoMixAudioProcessor : BaseAudioProcessor() {
           else inputBuffer.short / 32768f
       }
       ringBuffer.writeFrame(frameScratch)
+    }
+    if (inputBuffer.hasRemaining()) {
+      inputBuffer.position(inputBuffer.limit())
     }
 
     val halfWin = winLen / 2

@@ -54,13 +54,14 @@ import com.aura.liquidglass.liquidGlass
 import com.aura.music.data.AlbumEntity
 import com.aura.music.data.TrackEntity
 import com.aura.music.ui.components.TrackArtworkBox
+import com.aura.music.ui.i18n.LocalAuraStrings
 import kotlin.math.roundToInt
 
-enum class SearchFilterChip(val label: String) {
-  ALL("全部"),
-  LOSSLESS("无损 FLAC/ALAC/WAV"),
-  ANIMATED_COVER("已缓存动态封面"),
-  ANALYZED_BPM("已分析 BPM/和声"),
+enum class SearchFilterChip {
+  ALL,
+  LOSSLESS,
+  ANIMATED_COVER,
+  ANALYZED_BPM,
 }
 
 @Composable
@@ -74,6 +75,7 @@ fun SearchScreen(
   onPlayQueue: (List<TrackEntity>, Int) -> Unit,
   onOpenAlbum: (String) -> Unit,
 ) {
+  val s = LocalAuraStrings.current
   var query by remember { mutableStateOf("") }
   var selectedFilter by remember { mutableStateOf(SearchFilterChip.ALL) }
 
@@ -130,9 +132,9 @@ fun SearchScreen(
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
-      Text(text = "搜索曲库", style = MaterialTheme.typography.displaySmall, color = fg)
+      Text(text = s.searchTitle, style = MaterialTheme.typography.displaySmall, color = fg)
       Text(
-        text = "支持按歌名、专辑名、专辑作家、流派与音频规格快速筛选",
+        text = s.searchSubtitle,
         color = subFg,
         fontSize = 12.sp,
       )
@@ -151,11 +153,11 @@ fun SearchScreen(
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Icon(Icons.Rounded.Search, contentDescription = "搜索", tint = accent, modifier = Modifier.size(20.dp))
+        Icon(Icons.Rounded.Search, contentDescription = s.navSearch, tint = accent, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(10.dp))
         Box(modifier = Modifier.weight(1f)) {
           if (query.isEmpty()) {
-            Text("搜索歌曲、专辑库包、艺人或流派...", color = subFg, fontSize = 14.sp)
+            Text(s.searchHint, color = subFg, fontSize = 14.sp)
           }
           BasicTextField(
             value = query,
@@ -190,8 +192,15 @@ fun SearchScreen(
                 .padding(horizontal = 14.dp, vertical = 9.dp)
                 .testTag("search_chip_${chip.name}"),
           ) {
+            val chipLabel =
+              when (chip) {
+                SearchFilterChip.ALL -> s.chipAll
+                SearchFilterChip.LOSSLESS -> s.chipLossless
+                SearchFilterChip.ANIMATED_COVER -> s.chipAnimated
+                SearchFilterChip.ANALYZED_BPM -> s.chipBpm
+              }
             Text(
-              text = chip.label,
+              text = chipLabel,
               color = if (selected) accent else fg,
               fontSize = 12.sp,
               fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
@@ -204,7 +213,7 @@ fun SearchScreen(
     // 匹配的专辑库包
     if (matchedAlbums.isNotEmpty()) {
       item {
-        Text("专辑库包 (${matchedAlbums.size})", style = MaterialTheme.typography.titleMedium, color = fg)
+        Text(s.albumPackagesCount(matchedAlbums.size), style = MaterialTheme.typography.titleMedium, color = fg)
       }
       items(matchedAlbums.take(10), key = { it.albumKey }) { album ->
         val rowFg = AdaptiveLuminance.adaptiveForeground(cardTint)
@@ -244,7 +253,7 @@ fun SearchScreen(
 
     // 匹配的歌曲列表
     item {
-      Text("歌曲 (${matchedTracks.size})", style = MaterialTheme.typography.titleMedium, color = fg)
+      Text(s.playlistTracksCount(matchedTracks.size), style = MaterialTheme.typography.titleMedium, color = fg)
     }
 
     if (matchedTracks.isEmpty()) {
@@ -260,7 +269,7 @@ fun SearchScreen(
           contentAlignment = Alignment.Center,
         ) {
           Text(
-            text = if (distinctTracks.isEmpty()) "曲库暂无歌曲，请前往「首页」或「我的」扫描本机音乐" else "没有找到匹配的结果",
+            text = if (distinctTracks.isEmpty()) s.searchEmptyTracks else s.searchNoResult,
             color = subFg,
             fontSize = 13.sp,
           )

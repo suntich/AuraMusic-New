@@ -107,7 +107,7 @@ class OnnxAudioAnalyzer(
     knownDurationMs: Long = 0L,
   ): TrackAudioFeatures =
     withContext(Dispatchers.Default) {
-      val decoded = decodeMonoPcm(uri, targetSampleRate = 16_000, maxSeconds = 180)
+      val decoded = decodeMonoPcm(uri, targetSampleRate = 16_000, maxSeconds = 45)
       val samples = decoded.samples
       val sampleRate = decoded.sampleRate
       val durationMs = max(knownDurationMs, decoded.durationMs)
@@ -156,7 +156,8 @@ class OnnxAudioAnalyzer(
 
   private fun decodeMonoPcm(uri: Uri, targetSampleRate: Int, maxSeconds: Int): DecodedAudio {
     val extractor = MediaExtractor()
-    return runCatching {
+    var codec: MediaCodec? = null
+    return try {
       extractor.setDataSource(context, uri, null)
       var trackIdx = -1
       var format: MediaFormat? = null
@@ -171,14 +172,14 @@ class OnnxAudioAnalyzer(
       if (trackIdx < 0 || format == null) return DecodedAudio(FloatArray(0), targetSampleRate, 0L)
 
       extractor.selectTrack(trackIdx)
-      val mime = format.getString(MediaFormat.KEY_MIME)!!
-      val srcRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+      val mime = format.getString(MediaFormat.KEY_MIME) ?: return DecodedAudio(FloatArray(0), targetSampleRate, 0L)
+      val srcRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8000)
       val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
       val durationMs =
         if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) / 1000L
         else 0L
 
-      val codec = MediaCodec.createDecoderByType(mime)
+      codec = MediaCodec.createDecoderByType(mime)
       codec.configure(format, null, null, 0)
       codec.start()
 
@@ -191,19 +192,25 @@ class OnnxAudioAnalyzer(
       val info = MediaCodec.BufferInfo()
       var sawInputEos = false
       var sawOutputEos = false
+      var loopGuard = 0
 
-      while (!sawOutputEos && outCount < maxSamples) {
+      while (!sawOutputEos && outCount < maxSamples && loopGuard++ < 20_000) {
         if (!sawInputEos) {
           val inIdx = codec.dequeueInputBuffer(5_000)
           if (inIdx >= 0) {
-            val inBuf = codec.getInputBuffer(inIdx)!!
-            val sampleSize = extractor.readSampleData(inBuf, 0)
-            if (sampleSize < 0) {
+            val inBuf = codec.getInputBuffer(inIdx)
+            if (inBuf != null) {
+              val sampleSize = extractor.readSampleData(inBuf, 0)
+              if (sampleSize < 0) {
+                codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                sawInputEos = true
+              } else {
+                codec.queueInputBuffer(inIdx, 0, sampleSize, extractor.sampleTime, 0)
+                extractor.advance()
+              }
+            } else {
               codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
               sawInputEos = true
-            } else {
-              codec.queueInputBuffer(inIdx, 0, sampleSize, extractor.sampleTime, 0)
-              extractor.advance()
             }
           }
         }
@@ -238,12 +245,12 @@ class OnnxAudioAnalyzer(
         }
       }
 
-      codec.stop()
-      codec.release()
       DecodedAudio(outSamples.copyOf(outCount), targetSampleRate, durationMs)
-    }.getOrElse {
+    } catch (_: Throwable) {
       DecodedAudio(FloatArray(0), targetSampleRate, 0L)
-    }.also {
+    } finally {
+      runCatching { codec?.stop() }
+      runCatching { codec?.release() }
       runCatching { extractor.release() }
     }
   }

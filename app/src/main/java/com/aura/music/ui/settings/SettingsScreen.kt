@@ -28,9 +28,11 @@ import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MotionPhotosAuto
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,8 +61,11 @@ import com.aura.liquidglass.LiquidGlassPillButton
 import com.aura.liquidglass.LiquidGlassStyle
 import com.aura.liquidglass.gelPress
 import com.aura.liquidglass.liquidGlass
+import com.aura.music.data.AppLanguage
 import com.aura.music.data.AppearanceMode
 import com.aura.music.data.AuraSettingsState
+import com.aura.music.data.HalcyonCoverStyle
+import com.aura.music.ui.i18n.LocalAuraStrings
 import com.aura.plugin.LyricoSaveStrategy
 
 @Composable
@@ -74,7 +79,9 @@ fun SettingsScreen(
   animatedCacheSizeMb: Float,
   isDarkTheme: Boolean,
   listState: LazyListState,
+  onSetLanguage: (AppLanguage) -> Unit,
   onSetAppearance: (AppearanceMode) -> Unit,
+  onSetCoverStyle: (HalcyonCoverStyle) -> Unit,
   onSetAutoAnimatedArtwork: (Boolean) -> Unit,
   onSetDynamicAlbumTheme: (Boolean) -> Unit,
   onSetSaveStrategy: (LyricoSaveStrategy) -> Unit,
@@ -85,11 +92,13 @@ fun SettingsScreen(
   onBatchDetectAnimatedCovers: () -> Unit,
   onClearAnimatedCache: () -> Unit,
   onUpdateArtistRules: (List<String>, List<String>) -> Unit,
+  onOpenAiSettings: () -> Unit,
   onOpenLyricCustomization: () -> Unit,
   onOpenPluginManager: () -> Unit,
   onOpenAutoMixModels: () -> Unit,
 ) {
   val context = LocalContext.current
+  val s = LocalAuraStrings.current
   val fg = MaterialTheme.colorScheme.onBackground
   val subFg = MaterialTheme.colorScheme.onSurfaceVariant
   val cardTint = if (isDarkTheme) Color(0xAA171B26) else Color(0xDCFFFFFF)
@@ -129,9 +138,9 @@ fun SettingsScreen(
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
-      Text(text = "我的与控制中心", style = MaterialTheme.typography.displaySmall, color = fg)
+      Text(text = s.settingsTitle, style = MaterialTheme.typography.displaySmall, color = fg)
       Text(
-        text = "曲库统计 · 专辑动态封面缓存 · 个性化外观与高级音频控制台",
+        text = s.settingsSubtitle,
         color = subFg,
         fontSize = 12.sp,
       )
@@ -149,19 +158,52 @@ fun SettingsScreen(
             .padding(16.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        StatMetricBlock(value = "$totalTracksCount", label = "本机曲目", accent = accent, fg = fg)
-        StatMetricBlock(value = "$totalAlbumsCount", label = "专辑库包", accent = accent, fg = fg)
-        StatMetricBlock(value = "$cachedAnimatedAlbumsCount", label = "动态封面缓存", accent = accent, fg = fg)
-        StatMetricBlock(value = "$analyzedCount", label = "AutoMix 分析", accent = accent, fg = fg)
+        StatMetricBlock(value = "$totalTracksCount", label = s.statTracks, accent = accent, fg = fg)
+        StatMetricBlock(value = "$totalAlbumsCount", label = s.statAlbums, accent = accent, fg = fg)
+        StatMetricBlock(value = "$cachedAnimatedAlbumsCount", label = s.statAnimatedCovers, accent = accent, fg = fg)
+        StatMetricBlock(value = "$analyzedCount", label = s.statAutoMix, accent = accent, fg = fg)
+      }
+    }
+
+    // 语言切换（简体中文 / English / 日本語）
+    item {
+      GlassSettingsSection(
+        title = s.languageSectionTitle,
+        icon = Icons.Rounded.Language,
+        cardTint = cardTint,
+        isDarkTheme = isDarkTheme,
+      ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          AppLanguage.entries.forEach { lang ->
+            val selected = settings.appLanguage == lang
+            LiquidGlassPillButton(
+              text = lang.nativeName,
+              isDarkTheme = isDarkTheme,
+              highlighted = selected,
+              modifier = Modifier.weight(1f).testTag("lang_btn_${lang.code}"),
+              onClick = { onSetLanguage(lang) },
+            )
+          }
+        }
       }
     }
 
     // 高级控制台导航
     item {
+      val activeAi = settings.activeAiProfile
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SettingsNavCard(
-          title = "歌词定制中心",
-          subtitle = "TTML/LRC 优先级、自定义字体、非激活模糊景深、译音序与悬浮歌词",
+          title = s.aiHubTitle,
+          subtitle = s.aiHubSubtitle(activeAi?.name ?: "OpenAI", activeAi?.selectedModel.orEmpty()),
+          icon = Icons.Rounded.Psychology,
+          cardTint = cardTint,
+          isDarkTheme = isDarkTheme,
+          testTag = "nav_ai_settings",
+          onClick = onOpenAiSettings,
+        )
+        SettingsNavCard(
+          title = s.lyricCustomTitle,
+          subtitle = s.lyricCustomSubtitle,
           icon = Icons.Rounded.Lyrics,
           cardTint = cardTint,
           isDarkTheme = isDarkTheme,
@@ -169,8 +211,12 @@ fun SettingsScreen(
           onClick = onOpenLyricCustomization,
         )
         SettingsNavCard(
-          title = "Lyrico 插件生态",
-          subtitle = "已安装 $pluginCount 个插件 · QuickJS-ng 沙箱与外部 .js/.zip 导入",
+          title = s.pluginMgrTitle,
+          subtitle = s.pluginMgrSubtitle(
+            pluginCount,
+            settings.lyricoMinMatchScore,
+            settings.lyricoPreferredFormat.formatKey.uppercase(),
+          ),
           icon = Icons.Rounded.Extension,
           cardTint = cardTint,
           isDarkTheme = isDarkTheme,
@@ -178,8 +224,8 @@ fun SettingsScreen(
           onClick = onOpenPluginManager,
         )
         SettingsNavCard(
-          title = "Auto Mix 与 ONNX 模型中心",
-          subtitle = "已分析 $analyzedCount/$totalTracksCount 首 · 双轨节拍对齐与 Silero VAD 模型",
+          title = s.autoMixTitle,
+          subtitle = s.autoMixSubtitle(settings.backgroundAnalysisStrategy.displayName, analyzedCount),
           icon = Icons.Rounded.GraphicEq,
           cardTint = cardTint,
           isDarkTheme = isDarkTheme,
@@ -192,7 +238,7 @@ fun SettingsScreen(
     // 专辑库包 & 动态封面缓存管理
     item {
       GlassSettingsSection(
-        title = "动态专辑封面与取色",
+        title = s.animatedArtworkSection,
         icon = Icons.Rounded.MotionPhotosAuto,
         cardTint = cardTint,
         isDarkTheme = isDarkTheme,
@@ -203,8 +249,8 @@ fun SettingsScreen(
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
           Column(modifier = Modifier.weight(1f)) {
-            Text("自动探测并缓存动态专辑封面", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            Text("播放时联网检测公开库动画封面并缓存为本地 .mp4", color = subFg, fontSize = 12.sp)
+            Text(s.autoDetectAnimatedTitle, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text(s.autoDetectAnimatedDesc, color = subFg, fontSize = 12.sp)
           }
           Switch(checked = settings.autoAnimatedArtwork, onCheckedChange = onSetAutoAnimatedArtwork)
         }
@@ -215,8 +261,8 @@ fun SettingsScreen(
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
           Column(modifier = Modifier.weight(1f)) {
-            Text("全局专辑封面取色主题", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            Text("从正在播放的专辑封面提取四色主题同步至首页与控件", color = subFg, fontSize = 12.sp)
+            Text(s.dynamicThemeTitle, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text(s.dynamicThemeDesc, color = subFg, fontSize = 12.sp)
           }
           Switch(checked = settings.dynamicAlbumTheme, onCheckedChange = onSetDynamicAlbumTheme)
         }
@@ -224,7 +270,7 @@ fun SettingsScreen(
         Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           LiquidGlassPillButton(
-            text = "批量补全动态封面",
+            text = s.batchDetectCoversBtn,
             icon = Icons.Rounded.AutoAwesome,
             isDarkTheme = isDarkTheme,
             highlighted = true,
@@ -232,7 +278,7 @@ fun SettingsScreen(
             onClick = onBatchDetectAnimatedCovers,
           )
           LiquidGlassPillButton(
-            text = "清理 (${"%.1f".format(animatedCacheSizeMb)}MB)",
+            text = s.clearCacheBtn(animatedCacheSizeMb),
             icon = Icons.Rounded.CleaningServices,
             isDarkTheme = isDarkTheme,
             modifier = Modifier.weight(1f),
@@ -242,9 +288,9 @@ fun SettingsScreen(
       }
     }
 
-    // 液态玻璃外观
+    // 液态玻璃外观与封面展示
     item {
-      GlassSettingsSection(title = "液态玻璃外观", icon = Icons.Rounded.Palette, cardTint = cardTint, isDarkTheme = isDarkTheme) {
+      GlassSettingsSection(title = s.appearanceSection, icon = Icons.Rounded.Palette, cardTint = cardTint, isDarkTheme = isDarkTheme) {
         AppearanceMode.entries.forEach { mode ->
           val selected = settings.appearanceMode == mode
           Row(
@@ -261,8 +307,23 @@ fun SettingsScreen(
               Text(mode.subtitle, color = subFg, fontSize = 12.sp)
             }
             if (selected) {
-              Text("使用中", color = accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+              Text(s.inUse, color = accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             }
+          }
+        }
+
+        Spacer(Modifier.height(6.dp))
+        Text(s.coverStyleLabel, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          HalcyonCoverStyle.entries.forEach { style ->
+            val selected = settings.coverStyle == style
+            LiquidGlassPillButton(
+              text = style.displayName,
+              isDarkTheme = isDarkTheme,
+              highlighted = selected,
+              modifier = Modifier.weight(1f),
+              onClick = { onSetCoverStyle(style) },
+            )
           }
         }
       }
@@ -270,7 +331,7 @@ fun SettingsScreen(
 
     // Lyrico 歌词保存策略
     item {
-      GlassSettingsSection(title = "Lyrico 歌词保存策略", icon = Icons.Rounded.AutoAwesome, cardTint = cardTint, isDarkTheme = isDarkTheme) {
+      GlassSettingsSection(title = s.lyricoSaveSection, icon = Icons.Rounded.AutoAwesome, cardTint = cardTint, isDarkTheme = isDarkTheme) {
         LyricoSaveStrategy.entries.forEach { strat ->
           val selected = settings.lyricoSaveStrategy == strat
           Row(
@@ -287,7 +348,7 @@ fun SettingsScreen(
               Text(strat.subtitle, color = subFg, fontSize = 12.sp)
             }
             if (selected) {
-              Text("默认", color = accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+              Text(s.defaultLabel, color = accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             }
           }
         }
@@ -296,9 +357,9 @@ fun SettingsScreen(
 
     // 本机扫描与 SAF 音乐文件夹
     item {
-      GlassSettingsSection(title = "本机音乐来源与文件夹", icon = Icons.Rounded.CreateNewFolder, cardTint = cardTint, isDarkTheme = isDarkTheme) {
+      GlassSettingsSection(title = s.musicSourceSection, icon = Icons.Rounded.CreateNewFolder, cardTint = cardTint, isDarkTheme = isDarkTheme) {
         LiquidGlassPillButton(
-          text = "一键扫描设备本机音乐 (MediaStore)",
+          text = s.oneTapScanMediaStore,
           icon = Icons.Rounded.Refresh,
           isDarkTheme = isDarkTheme,
           highlighted = true,
@@ -309,7 +370,7 @@ fun SettingsScreen(
         )
         Spacer(Modifier.height(4.dp))
         if (settings.musicFolderUris.isEmpty()) {
-          Text("尚未额外指定 SAF 文件夹，可直接使用上方全盘媒体库扫描。", color = subFg, fontSize = 12.sp)
+          Text(s.noSafFoldersHint, color = subFg, fontSize = 12.sp)
         } else {
           settings.musicFolderUris.forEach { uriStr ->
             Row(
@@ -325,7 +386,7 @@ fun SettingsScreen(
                 modifier = Modifier.weight(1f),
               )
               IconButton(onClick = { onRemoveFolder(uriStr) }, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Rounded.Delete, contentDescription = "移除文件夹", tint = subFg)
+                Icon(Icons.Rounded.Delete, contentDescription = s.deletePackBtn, tint = subFg)
               }
             }
           }
@@ -333,14 +394,14 @@ fun SettingsScreen(
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           LiquidGlassPillButton(
-            text = "添加文件夹",
+            text = s.addFolderBtn,
             icon = Icons.Rounded.CreateNewFolder,
             isDarkTheme = isDarkTheme,
             modifier = Modifier.weight(1f),
             onClick = { folderPicker.launch(null) },
           )
           LiquidGlassPillButton(
-            text = "全量刷新",
+            text = s.fullRefreshBtn,
             icon = Icons.Rounded.Refresh,
             isDarkTheme = isDarkTheme,
             modifier = Modifier.weight(1f),
@@ -352,29 +413,24 @@ fun SettingsScreen(
 
     // 智能艺人分割规则
     item {
-      GlassSettingsSection(title = "智能艺人分割规则", icon = Icons.Rounded.Lyrics, cardTint = cardTint, isDarkTheme = isDarkTheme) {
-        Text(
-          "分隔符（英文逗号分隔）与白名单例外（每行一个，如 Guns N' Roses）：",
-          color = subFg,
-          fontSize = 12.sp,
-        )
+      GlassSettingsSection(title = s.artistRuleSection, icon = Icons.Rounded.Lyrics, cardTint = cardTint, isDarkTheme = isDarkTheme) {
         OutlinedTextField(
           value = delimitersInput,
           onValueChange = { delimitersInput = it },
-          label = { Text("分隔符") },
+          label = { Text(",") },
           modifier = Modifier.fillMaxWidth(),
           singleLine = true,
         )
         OutlinedTextField(
           value = whitelistInput,
           onValueChange = { whitelistInput = it },
-          label = { Text("白名单乐队 / 艺人") },
+          label = { Text("Guns N' Roses / ...") },
           modifier = Modifier.fillMaxWidth(),
           minLines = 3,
           maxLines = 5,
         )
         LiquidGlassPillButton(
-          text = "保存并应用规则",
+          text = s.saveApplyRulesBtn,
           isDarkTheme = isDarkTheme,
           highlighted = true,
           modifier = Modifier.fillMaxWidth(),

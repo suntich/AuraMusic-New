@@ -298,8 +298,8 @@ object TagLibHelper {
       } catch (_: Throwable) {
       }
 
-      // 3. Refine sampleRate / bitDepth via Android MediaExtractor
-      if (durationMs <= 0L || sampleRate == 44100) {
+      // 3. Refine sampleRate / bitDepth via Android MediaExtractor only when missing
+      if (durationMs <= 0L || sampleRate <= 0) {
         try {
           val extractor = MediaExtractor()
           try {

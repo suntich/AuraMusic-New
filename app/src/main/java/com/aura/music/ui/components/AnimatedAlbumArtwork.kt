@@ -109,7 +109,16 @@ fun AnimatedAlbumArtwork(
       if (mediaSourceUri == null) null
       else {
         runCatching {
+          val trackSelector =
+            androidx.media3.exoplayer.trackselection.DefaultTrackSelector(context).apply {
+              parameters =
+                buildUponParameters()
+                  .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                  .build()
+            }
           ExoPlayer.Builder(context)
+            .setTrackSelector(trackSelector)
+            .setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, false)
             .build()
             .apply {
               repeatMode = Player.REPEAT_MODE_ONE

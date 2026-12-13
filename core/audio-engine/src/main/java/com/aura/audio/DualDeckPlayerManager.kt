@@ -1,11 +1,12 @@
 package com.aura.audio
 
 import android.content.Context
+import android.media.AudioAttributes as PlatformAudioAttributes
 import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
-import android.os.Handler
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -31,6 +32,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.random.Random
 
 enum class TransitionMode(val displayName: String, val description: String) {
   AUTO_MIX(
@@ -45,6 +47,12 @@ enum class TransitionMode(val displayName: String, val description: String) {
     "无缝直切 (Gapless)",
     "无重叠无变速的位透明无缝衔接",
   ),
+}
+
+enum class RepeatMode(val displayName: String) {
+  ALL("列表循环"),
+  ONE("单曲循环"),
+  OFF("顺序播放"),
 }
 
 data class PlayableTrack(
@@ -94,6 +102,9 @@ data class PlayerPlaybackState(
   val transitionMode: TransitionMode = TransitionMode.AUTO_MIX,
   val crossfadeSeconds: Int = 6,
   val protectSameAlbumGapless: Boolean = true,
+  val isShuffleEnabled: Boolean = false,
+  val repeatMode: RepeatMode = RepeatMode.ALL,
+  val playbackSpeed: Float = 1.0f,
   val autoMixState: AutoMixLiveState = AutoMixLiveState(),
   val signalPath: SignalPathInfo = SignalPathInfo(),
   val playbackError: String? = null,
@@ -101,14 +112,14 @@ data class PlayerPlaybackState(
 
 /**
  * Dual-Deck ExoPlayer orchestrator:
- * - Deck A and Deck B each own an independent AutoMixAudioProcessor DSP pipeline
- * - Coordinates beat-matched Auto Mix (T-12s preload, BPM ratio check, Camelot check,
- *   vocal clash avoidance, 250Hz HPF Bass Swap at downbeat, 8s tempo recovery to 1.0x)
- * - Supports Fixed Crossfade and Same-Album Gapless protection
+ * - Centralized AudioManager AudioFocus so Deck A & Deck B never steal focus from each other
+ * - Notifies MediaSessionService when active deck swaps during transitions
+ * - Coordinates beat-matched Auto Mix, Fixed Crossfade, Gapless, Shuffle, Repeat, and Speed
  */
 class DualDeckPlayerManager(private val context: Context) {
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+  private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
   val processorA = AutoMixAudioProcessor()
   val processorB = AutoMixAudioProcessor()
@@ -119,6 +130,11 @@ class DualDeckPlayerManager(private val context: Context) {
   private var activeIsA = true
   private var transitionJob: Job? = null
   private var isTransitionScheduledForTrackId: String? = null
+  private var resumeOnFocusGain = false
+  private var hasAudioFocus = false
+  private var focusRequestObj: AudioFocusRequest? = null
+
+  var onActivePlayerChanged: ((ExoPlayer) -> Unit)? = null
 
   private val _state = MutableStateFlow(PlayerPlaybackState())
   val state: StateFlow<PlayerPlaybackState> = _state.asStateFlow()
@@ -134,6 +150,34 @@ class DualDeckPlayerManager(private val context: Context) {
 
   private val standbyProcessor: AutoMixAudioProcessor
     get() = if (activeIsA) processorB else processorA
+
+  private val focusChangeListener =
+    AudioManager.OnAudioFocusChangeListener { focusChange ->
+      when (focusChange) {
+        AudioManager.AUDIOFOCUS_LOSS -> {
+          hasAudioFocus = false
+          resumeOnFocusGain = false
+          pauseInternal()
+        }
+        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+          resumeOnFocusGain = activePlayer.isPlaying || activePlayer.playWhenReady
+          pauseInternal()
+        }
+        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+          activePlayer.volume = 0.3f
+          standbyPlayer.volume = 0.3f
+        }
+        AudioManager.AUDIOFOCUS_GAIN -> {
+          hasAudioFocus = true
+          activePlayer.volume = 1.0f
+          standbyPlayer.volume = 1.0f
+          if (resumeOnFocusGain) {
+            resumeOnFocusGain = false
+            activePlayer.play()
+          }
+        }
+      }
+    }
 
   init {
     attachDeckListeners(deckA, isDeckA = true)
@@ -161,10 +205,54 @@ class DualDeckPlayerManager(private val context: Context) {
         .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
         .build()
 
+    // handleAudioFocus = false: managed centrally by DualDeckPlayerManager so dual decks never fight each other
     return ExoPlayer.Builder(context, renderersFactory)
-      .setAudioAttributes(audioAttrs, true)
+      .setAudioAttributes(audioAttrs, false)
       .setHandleAudioBecomingNoisy(true)
+      .setWakeMode(C.WAKE_MODE_LOCAL)
       .build()
+  }
+
+  private fun ensureAudioFocus(): Boolean {
+    if (hasAudioFocus) return true
+    val am = audioManager ?: return true
+    val res =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val req =
+          focusRequestObj
+            ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+              .setAudioAttributes(
+                PlatformAudioAttributes.Builder()
+                  .setUsage(PlatformAudioAttributes.USAGE_MEDIA)
+                  .setContentType(PlatformAudioAttributes.CONTENT_TYPE_MUSIC)
+                  .build()
+              )
+              .setAcceptsDelayedFocusGain(true)
+              .setOnAudioFocusChangeListener(focusChangeListener)
+              .build()
+              .also { focusRequestObj = it }
+        am.requestAudioFocus(req)
+      } else {
+        @Suppress("DEPRECATION")
+        am.requestAudioFocus(
+          focusChangeListener,
+          AudioManager.STREAM_MUSIC,
+          AudioManager.AUDIOFOCUS_GAIN,
+        )
+      }
+    hasAudioFocus = res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    return hasAudioFocus
+  }
+
+  private fun abandonAudioFocus() {
+    hasAudioFocus = false
+    val am = audioManager ?: return
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      focusRequestObj?.let { runCatching { am.abandonAudioFocusRequest(it) } }
+    } else {
+      @Suppress("DEPRECATION")
+      runCatching { am.abandonAudioFocus(focusChangeListener) }
+    }
   }
 
   fun setTransitionMode(mode: TransitionMode) {
@@ -178,6 +266,30 @@ class DualDeckPlayerManager(private val context: Context) {
 
   fun setProtectSameAlbumGapless(enabled: Boolean) {
     _state.value = _state.value.copy(protectSameAlbumGapless = enabled)
+  }
+
+  fun toggleShuffle() {
+    _state.value = _state.value.copy(isShuffleEnabled = !_state.value.isShuffleEnabled)
+  }
+
+  fun cycleRepeatMode() {
+    val next =
+      when (_state.value.repeatMode) {
+        RepeatMode.ALL -> RepeatMode.ONE
+        RepeatMode.ONE -> RepeatMode.OFF
+        RepeatMode.OFF -> RepeatMode.ALL
+      }
+    _state.value = _state.value.copy(repeatMode = next)
+  }
+
+  fun setPlaybackSpeed(speed: Float) {
+    val clamped = speed.coerceIn(0.5f, 1.75f)
+    _state.value = _state.value.copy(playbackSpeed = clamped)
+    runCatching {
+      deckA.setPlaybackSpeed(clamped)
+      deckB.setPlaybackSpeed(clamped)
+    }
+    refreshSignalPath()
   }
 
   fun playQueue(tracks: List<PlayableTrack>, startIndex: Int = 0) {
@@ -199,17 +311,29 @@ class DualDeckPlayerManager(private val context: Context) {
 
   fun togglePlayPause() {
     val player = activePlayer
-    if (player.isPlaying) {
-      player.pause()
-      standbyPlayer.pause()
+    if (player.isPlaying || player.playWhenReady) {
+      resumeOnFocusGain = false
+      pauseInternal()
     } else {
+      ensureAudioFocus()
       if (player.playbackState == Player.STATE_IDLE && _state.value.currentTrack != null) {
         startTrackOnActiveDeck(_state.value.currentTrack!!)
       } else {
         player.play()
+        _state.value = _state.value.copy(isPlaying = true)
       }
     }
-    _state.value = _state.value.copy(isPlaying = player.isPlaying)
+  }
+
+  fun pausePlayback() {
+    resumeOnFocusGain = false
+    pauseInternal()
+  }
+
+  private fun pauseInternal() {
+    activePlayer.pause()
+    standbyPlayer.pause()
+    _state.value = _state.value.copy(isPlaying = false, audioEnergy = 0f)
   }
 
   fun seekTo(positionMs: Long) {
@@ -218,11 +342,32 @@ class DualDeckPlayerManager(private val context: Context) {
     _state.value = _state.value.copy(positionMs = clamped)
   }
 
-  fun skipNext() {
+  fun skipNext(fromAutoEnd: Boolean = false) {
     val st = _state.value
     if (st.queue.isEmpty()) return
-    val nextIdx = (st.currentIndex + 1) % st.queue.size
+    if (fromAutoEnd && st.repeatMode == RepeatMode.ONE) {
+      seekTo(0L)
+      activePlayer.play()
+      return
+    }
+    if (fromAutoEnd && st.repeatMode == RepeatMode.OFF && !st.isShuffleEnabled && st.currentIndex >= st.queue.lastIndex) {
+      pauseInternal()
+      return
+    }
+    val nextIdx = computeNextIndex(st)
     playQueue(st.queue, nextIdx)
+  }
+
+  private fun computeNextIndex(st: PlayerPlaybackState): Int {
+    if (st.queue.size <= 1) return 0
+    if (st.isShuffleEnabled) {
+      var pick = Random.nextInt(st.queue.size)
+      if (pick == st.currentIndex) {
+        pick = (pick + 1) % st.queue.size
+      }
+      return pick
+    }
+    return (st.currentIndex + 1) % st.queue.size
   }
 
   fun skipPrevious() {
@@ -243,11 +388,14 @@ class DualDeckPlayerManager(private val context: Context) {
   }
 
   private fun startTrackOnActiveDeck(track: PlayableTrack) {
+    ensureAudioFocus()
     isTransitionScheduledForTrackId = null
     activeProcessor.gain = 1.0f
     activeProcessor.tempoRatio = 1.0f
     activeProcessor.setFilter(BiquadMode.BYPASS)
     activeProcessor.setReplayGainDb(track.replayGainDb)
+    activePlayer.volume = 1.0f
+    runCatching { activePlayer.setPlaybackSpeed(_state.value.playbackSpeed) }
 
     val prepared =
       runCatching {
@@ -280,6 +428,7 @@ class DualDeckPlayerManager(private val context: Context) {
       return
     }
 
+    onActivePlayerChanged?.invoke(activePlayer)
     _state.value =
       _state.value.copy(
         currentTrack = track,
@@ -301,7 +450,7 @@ class DualDeckPlayerManager(private val context: Context) {
 
         override fun onPlaybackStateChanged(playbackState: Int) {
           if (isDeckA == activeIsA && playbackState == Player.STATE_ENDED && transitionJob == null) {
-            skipNext()
+            skipNext(fromAutoEnd = true)
           }
         }
 
@@ -327,20 +476,28 @@ class DualDeckPlayerManager(private val context: Context) {
     scope.launch {
       while (isActive) {
         val player = activePlayer
+        val playing = player.isPlaying
         val pos = player.currentPosition.coerceAtLeast(0L)
         val dur = player.duration.takeIf { it > 0L } ?: _state.value.currentTrack?.durationMs ?: 0L
-        val rms = activeProcessor.rmsEnergy.value
+        val rms = if (playing) activeProcessor.rmsEnergy.value else 0f
 
-        _state.value =
-          _state.value.copy(
-            positionMs = pos,
-            durationMs = dur,
-            audioEnergy = if (player.isPlaying) rms else 0f,
-            isPlaying = player.isPlaying,
-          )
+        val cur = _state.value
+        if (cur.positionMs != pos || cur.durationMs != dur || cur.isPlaying != playing || abs(cur.audioEnergy - rms) > 0.005f) {
+          _state.value =
+            cur.copy(
+              positionMs = pos,
+              durationMs = dur,
+              audioEnergy = rms,
+              isPlaying = playing,
+            )
+        }
 
-        maybeTriggerDeckTransition(pos, dur)
-        delay(80L)
+        if (playing) {
+          maybeTriggerDeckTransition(pos, dur)
+          delay(100L)
+        } else {
+          delay(400L)
+        }
       }
     }
   }

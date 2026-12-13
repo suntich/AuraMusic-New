@@ -10,6 +10,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 import java.security.MessageDigest
 
@@ -62,6 +64,7 @@ data class TrackEntity(
   val coverPath: String?,
   val lyricOffsetMs: Long = 0L,
   val addedAtMs: Long = System.currentTimeMillis(),
+  val isFavorite: Boolean = false,
 )
 
 /**
@@ -87,6 +90,8 @@ data class AlbumEntity(
 data class PlaylistEntity(
   @PrimaryKey val id: String,
   val name: String,
+  val description: String = "",
+  val isAiGenerated: Boolean = false,
   val createdAtMs: Long = System.currentTimeMillis(),
 )
 
@@ -117,6 +122,9 @@ interface TrackDao {
   @Query("UPDATE tracks SET lyricOffsetMs = :offsetMs WHERE id = :trackId")
   suspend fun updateLyricOffset(trackId: String, offsetMs: Long)
 
+  @Query("UPDATE tracks SET isFavorite = :favorite WHERE id = :trackId")
+  suspend fun updateFavorite(trackId: String, favorite: Boolean)
+
   @Query("UPDATE tracks SET coverPath = :coverPath WHERE id = :trackId")
   suspend fun updateCoverPath(trackId: String, coverPath: String)
 
@@ -125,6 +133,32 @@ interface TrackDao {
 
   @Query("UPDATE tracks SET embeddedLyrics = :lyrics WHERE id = :trackId")
   suspend fun updateEmbeddedLyrics(trackId: String, lyrics: String)
+
+  @Query(
+    """
+    UPDATE tracks
+    SET bpm = COALESCE(:bpm, bpm),
+        initialKey = COALESCE(:initialKey, initialKey),
+        replayGainDb = COALESCE(:replayGainDb, replayGainDb),
+        embeddedLyrics = COALESCE(:embeddedLyrics, embeddedLyrics),
+        sampleRateHz = CASE WHEN :sampleRateHz > 0 THEN :sampleRateHz ELSE sampleRateHz END,
+        bitrateKbps = CASE WHEN :bitrateKbps > 0 THEN :bitrateKbps ELSE bitrateKbps END,
+        bitDepth = CASE WHEN :bitDepth > 0 THEN :bitDepth ELSE bitDepth END,
+        codecName = CASE WHEN :codecName != '' THEN :codecName ELSE codecName END
+    WHERE id = :trackId
+    """
+  )
+  suspend fun updateEnrichedTags(
+    trackId: String,
+    bpm: Double?,
+    initialKey: String?,
+    replayGainDb: Double?,
+    embeddedLyrics: String?,
+    sampleRateHz: Int,
+    bitrateKbps: Int,
+    bitDepth: Int,
+    codecName: String,
+  )
 
   @Query("DELETE FROM tracks WHERE folderTreeUri = :treeUri")
   suspend fun deleteByFolder(treeUri: String)
@@ -189,11 +223,28 @@ interface PlaylistDao {
 
   @Query("SELECT t.* FROM tracks t INNER JOIN playlist_tracks p ON t.id = p.trackId WHERE p.playlistId = :playlistId ORDER BY p.position ASC")
   fun observeTracksInPlaylist(playlistId: String): Flow<List<TrackEntity>>
+
+  @Query("SELECT t.* FROM tracks t INNER JOIN playlist_tracks p ON t.id = p.trackId WHERE p.playlistId = :playlistId ORDER BY p.position ASC")
+  suspend fun getTracksInPlaylist(playlistId: String): List<TrackEntity>
+
+  @Query("SELECT playlistId, COUNT(*) as count FROM playlist_tracks GROUP BY playlistId")
+  fun observePlaylistTrackCounts(): Flow<List<PlaylistTrackCount>>
+
+  @Query("DELETE FROM playlist_tracks WHERE playlistId = :playlistId")
+  suspend fun clearPlaylistTracks(playlistId: String)
+
+  @Query("DELETE FROM playlists WHERE id = :playlistId")
+  suspend fun deletePlaylist(playlistId: String)
 }
+
+data class PlaylistTrackCount(
+  val playlistId: String,
+  val count: Int,
+)
 
 @Database(
   entities = [TrackEntity::class, AlbumEntity::class, PlaylistEntity::class, PlaylistTrackCrossRef::class],
-  version = 2,
+  version = 4,
   exportSchema = false,
 )
 abstract class AuraDatabase : RoomDatabase() {
@@ -205,6 +256,14 @@ abstract class AuraDatabase : RoomDatabase() {
     @Volatile
     private var INSTANCE: AuraDatabase? = null
 
+    private val MIGRATION_3_4 =
+      object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL("ALTER TABLE playlists ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+          db.execSQL("ALTER TABLE playlists ADD COLUMN isAiGenerated INTEGER NOT NULL DEFAULT 0")
+        }
+      }
+
     fun getInstance(context: Context): AuraDatabase {
       return INSTANCE ?: synchronized(this) {
         INSTANCE ?: Room.databaseBuilder(
@@ -212,6 +271,7 @@ abstract class AuraDatabase : RoomDatabase() {
           AuraDatabase::class.java,
           "aura_music.db",
         )
+          .addMigrations(MIGRATION_3_4)
           .fallbackToDestructiveMigration(true)
           .build()
           .also { INSTANCE = it }

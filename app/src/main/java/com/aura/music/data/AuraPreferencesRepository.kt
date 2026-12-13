@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.aura.audio.TransitionMode
+import com.aura.automix.BackgroundAnalysisStrategy
 import com.aura.lyrics.model.LyricCustomizationConfig
 import com.aura.plugin.LyricoSaveStrategy
 import com.aura.taglib.SmartArtistSplitter
@@ -20,48 +21,203 @@ import kotlinx.serialization.json.Json
 
 private val Context.auraDataStore: DataStore<Preferences> by preferencesDataStore(name = "aura_prefs")
 
+enum class AppLanguage(val code: String, val nativeName: String) {
+  ZH_CN("zh", "简体中文"),
+  EN("en", "English"),
+  JA("ja", "日本語"),
+}
+
 enum class AppearanceMode(val displayName: String, val subtitle: String) {
   OBSIDIAN_DARK("黑曜石深色玻璃", "深邃 OLED 暗场搭配高光折射边框"),
   FOLLOW_SYSTEM("跟随系统外观", "自动在深色与浅色液态玻璃间切换"),
   FROSTED_LIGHT("冰霜日光浅色", "通透浅色磨砂玻璃搭配深色高对比排版"),
 }
 
+enum class HalcyonCoverStyle(val displayName: String) {
+  ROUNDED_SQUARE("经典圆角封面"),
+  IMMERSIVE_LARGE("iOS 27 沉浸大图"),
+}
+
+enum class PreferredLyricFormat(val formatKey: String, val displayName: String, val subtitle: String) {
+  TTML("ttml", "TTML 逐字歌词 (默认首选)", "优先检索 AMLL TTML 逐字精准时间轴，缺失时回退 YRC / LRC"),
+  YRC_ELRC("yrc", "YRC / ELRC 逐字卡拉OK", "优先匹配网易云 YRC 或增强 ELRC 逐字歌词"),
+  LRC("lrc", "标准 LRC 逐行歌词", "通用轻量逐行歌词，兼容性最高"),
+  AUTO("auto", "插件智能自动排序", "按启用插件的默认顺序返回最佳歌词"),
+}
+
+enum class AiProtocol(val displayName: String) {
+  OPENAI_COMPATIBLE("OpenAI 兼容协议 (/v1/chat/completions)"),
+  ANTHROPIC("Anthropic Claude (/v1/messages)"),
+  GEMINI("Google Gemini (/v1beta/models)"),
+}
+
+enum class AiPresetType(
+  val id: String,
+  val displayName: String,
+  val defaultBaseUrl: String,
+  val defaultModel: String,
+  val protocol: AiProtocol,
+) {
+  OPENAI(
+    id = "preset_openai",
+    displayName = "OpenAI",
+    defaultBaseUrl = "https://api.openai.com/v1",
+    defaultModel = "gpt-4o-mini",
+    protocol = AiProtocol.OPENAI_COMPATIBLE,
+  ),
+  CLAUDE(
+    id = "preset_claude",
+    displayName = "Claude",
+    defaultBaseUrl = "https://api.anthropic.com/v1",
+    defaultModel = "claude-3-5-haiku-latest",
+    protocol = AiProtocol.ANTHROPIC,
+  ),
+  GEMINI(
+    id = "preset_gemini",
+    displayName = "Gemini",
+    defaultBaseUrl = "https://generativelanguage.googleapis.com/v1beta",
+    defaultModel = "gemini-2.5-flash",
+    protocol = AiProtocol.GEMINI,
+  ),
+  DEEPSEEK(
+    id = "preset_deepseek",
+    displayName = "DeepSeek",
+    defaultBaseUrl = "https://api.deepseek.com/v1",
+    defaultModel = "deepseek-chat",
+    protocol = AiProtocol.OPENAI_COMPATIBLE,
+  ),
+  CUSTOM(
+    id = "preset_custom",
+    displayName = "自定义 OpenAI 兼容",
+    defaultBaseUrl = "https://api.openai.com/v1",
+    defaultModel = "",
+    protocol = AiProtocol.OPENAI_COMPATIBLE,
+  ),
+}
+
+enum class TranslationStrategy(val displayName: String, val subtitle: String) {
+  AI_FIRST_FALLBACK_LOCAL("AI 大模型优先 · 离线机翻兜底", "优先调用已配置 AI 接口精准意译，未配置或离线时自动切换本地离线翻译包"),
+  LOCAL_ONLY("仅本地离线机翻", "完全离线运行已下载的端侧翻译包，不消耗 API 额度"),
+}
+
+@Serializable
+data class AiProviderProfile(
+  val id: String,
+  val name: String,
+  val presetType: AiPresetType = AiPresetType.CUSTOM,
+  val protocol: AiProtocol = AiProtocol.OPENAI_COMPATIBLE,
+  val baseUrl: String,
+  val apiKey: String = "",
+  val selectedModel: String = "",
+  val fetchedModels: List<String> = emptyList(),
+)
+
+object DefaultAiPresets {
+  fun createDefaultProfiles(): List<AiProviderProfile> =
+    listOf(
+      AiProviderProfile(
+        id = AiPresetType.OPENAI.id,
+        name = "OpenAI",
+        presetType = AiPresetType.OPENAI,
+        protocol = AiProtocol.OPENAI_COMPATIBLE,
+        baseUrl = AiPresetType.OPENAI.defaultBaseUrl,
+        selectedModel = AiPresetType.OPENAI.defaultModel,
+        fetchedModels = listOf("gpt-4o-mini", "gpt-4o", "gpt-4.1-mini"),
+      ),
+      AiProviderProfile(
+        id = AiPresetType.CLAUDE.id,
+        name = "Claude (Anthropic)",
+        presetType = AiPresetType.CLAUDE,
+        protocol = AiProtocol.ANTHROPIC,
+        baseUrl = AiPresetType.CLAUDE.defaultBaseUrl,
+        selectedModel = AiPresetType.CLAUDE.defaultModel,
+        fetchedModels = listOf("claude-3-5-haiku-latest", "claude-sonnet-4-20250514", "claude-3-7-sonnet-latest"),
+      ),
+      AiProviderProfile(
+        id = AiPresetType.GEMINI.id,
+        name = "Gemini",
+        presetType = AiPresetType.GEMINI,
+        protocol = AiProtocol.GEMINI,
+        baseUrl = AiPresetType.GEMINI.defaultBaseUrl,
+        selectedModel = AiPresetType.GEMINI.defaultModel,
+        fetchedModels = listOf("gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"),
+      ),
+      AiProviderProfile(
+        id = AiPresetType.DEEPSEEK.id,
+        name = "DeepSeek",
+        presetType = AiPresetType.DEEPSEEK,
+        protocol = AiProtocol.OPENAI_COMPATIBLE,
+        baseUrl = AiPresetType.DEEPSEEK.defaultBaseUrl,
+        selectedModel = AiPresetType.DEEPSEEK.defaultModel,
+        fetchedModels = listOf("deepseek-chat", "deepseek-reasoner"),
+      ),
+    )
+}
+
 @Serializable
 data class AuraSettingsState(
   val onboardingCompleted: Boolean = false,
+  val appLanguage: AppLanguage = AppLanguage.ZH_CN,
   val appearanceMode: AppearanceMode = AppearanceMode.OBSIDIAN_DARK,
   val musicFolderUris: List<String> = emptyList(),
   val artistDelimiters: List<String> = SmartArtistSplitter.defaultDelimiters,
   val artistWhitelist: List<String> = SmartArtistSplitter.defaultWhitelist.toList(),
   val lyricoSaveStrategy: LyricoSaveStrategy = LyricoSaveStrategy.WRITE_TO_AUDIO_TAG,
+  val lyricoPreferredFormat: PreferredLyricFormat = PreferredLyricFormat.TTML,
+  val lyricoAutoFetchCover: Boolean = true,
+  val lyricoMinMatchScore: Int = 45,
   val transitionMode: TransitionMode = TransitionMode.AUTO_MIX,
   val crossfadeSeconds: Int = 6,
   val protectSameAlbumGapless: Boolean = true,
+  val backgroundAnalysisStrategy: BackgroundAnalysisStrategy = BackgroundAnalysisStrategy.QUEUE_PRIORITY,
+  val coverStyle: HalcyonCoverStyle = HalcyonCoverStyle.IMMERSIVE_LARGE,
   val autoAnimatedArtwork: Boolean = true,
   val dynamicAlbumTheme: Boolean = true,
   val lyricConfig: LyricCustomizationConfig = LyricCustomizationConfig(),
-)
+  val aiProfiles: List<AiProviderProfile> = DefaultAiPresets.createDefaultProfiles(),
+  val activeAiProfileId: String = AiPresetType.DEEPSEEK.id,
+  val translationStrategy: TranslationStrategy = TranslationStrategy.AI_FIRST_FALLBACK_LOCAL,
+  val translationTargetLanguage: AppLanguage = AppLanguage.ZH_CN,
+) {
+  val activeAiProfile: AiProviderProfile?
+    get() = aiProfiles.firstOrNull { it.id == activeAiProfileId } ?: aiProfiles.firstOrNull()
+}
 
 class AuraPreferencesRepository(private val context: Context) {
   private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
   private object Keys {
     val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+    val APP_LANGUAGE = stringPreferencesKey("app_language")
     val APPEARANCE_MODE = stringPreferencesKey("appearance_mode")
     val FOLDER_URIS_JSON = stringPreferencesKey("folder_uris_json")
     val ARTIST_DELIMITERS_JSON = stringPreferencesKey("artist_delimiters_json")
     val ARTIST_WHITELIST_JSON = stringPreferencesKey("artist_whitelist_json")
     val LYRICO_SAVE_STRATEGY = stringPreferencesKey("lyrico_save_strategy")
+    val LYRICO_PREFERRED_FORMAT = stringPreferencesKey("lyrico_preferred_format")
+    val LYRICO_AUTO_COVER = booleanPreferencesKey("lyrico_auto_cover")
+    val LYRICO_MIN_SCORE = intPreferencesKey("lyrico_min_score")
     val TRANSITION_MODE = stringPreferencesKey("transition_mode")
     val CROSSFADE_SECONDS = intPreferencesKey("crossfade_seconds")
     val PROTECT_SAME_ALBUM = booleanPreferencesKey("protect_same_album")
+    val ANALYSIS_STRATEGY = stringPreferencesKey("background_analysis_strategy")
+    val COVER_STYLE = stringPreferencesKey("halcyon_cover_style")
     val AUTO_ANIMATED_ARTWORK = booleanPreferencesKey("auto_animated_artwork")
     val DYNAMIC_ALBUM_THEME = booleanPreferencesKey("dynamic_album_theme")
     val LYRIC_CONFIG_JSON = stringPreferencesKey("lyric_config_json")
+    val AI_PROFILES_JSON = stringPreferencesKey("ai_profiles_json")
+    val ACTIVE_AI_PROFILE_ID = stringPreferencesKey("active_ai_profile_id")
+    val TRANSLATION_STRATEGY = stringPreferencesKey("translation_strategy")
+    val TRANSLATION_TARGET_LANG = stringPreferencesKey("translation_target_lang")
   }
 
   val settingsFlow: Flow<AuraSettingsState> =
     context.auraDataStore.data.map { prefs ->
+      val appLanguage =
+        runCatching {
+          AppLanguage.valueOf(prefs[Keys.APP_LANGUAGE] ?: AppLanguage.ZH_CN.name)
+        }.getOrDefault(AppLanguage.ZH_CN)
+
       val appearance =
         runCatching {
           AppearanceMode.valueOf(prefs[Keys.APPEARANCE_MODE] ?: AppearanceMode.OBSIDIAN_DARK.name)
@@ -89,29 +245,86 @@ class AuraPreferencesRepository(private val context: Context) {
           )
         }.getOrDefault(LyricoSaveStrategy.WRITE_TO_AUDIO_TAG)
 
+      val preferredFormat =
+        runCatching {
+          PreferredLyricFormat.valueOf(
+            prefs[Keys.LYRICO_PREFERRED_FORMAT] ?: PreferredLyricFormat.TTML.name
+          )
+        }.getOrDefault(PreferredLyricFormat.TTML)
+
       val transitionMode =
         runCatching {
           TransitionMode.valueOf(prefs[Keys.TRANSITION_MODE] ?: TransitionMode.AUTO_MIX.name)
         }.getOrDefault(TransitionMode.AUTO_MIX)
+
+      val analysisStrategy =
+        runCatching {
+          BackgroundAnalysisStrategy.valueOf(
+            prefs[Keys.ANALYSIS_STRATEGY] ?: BackgroundAnalysisStrategy.QUEUE_PRIORITY.name
+          )
+        }.getOrDefault(BackgroundAnalysisStrategy.QUEUE_PRIORITY)
+
+      val coverStyle =
+        runCatching {
+          HalcyonCoverStyle.valueOf(prefs[Keys.COVER_STYLE] ?: HalcyonCoverStyle.IMMERSIVE_LARGE.name)
+        }.getOrDefault(HalcyonCoverStyle.IMMERSIVE_LARGE)
 
       val lyricConfig =
         prefs[Keys.LYRIC_CONFIG_JSON]?.let {
           runCatching { json.decodeFromString<LyricCustomizationConfig>(it) }.getOrNull()
         } ?: LyricCustomizationConfig()
 
+      val storedProfiles =
+        prefs[Keys.AI_PROFILES_JSON]?.let {
+          runCatching { json.decodeFromString<List<AiProviderProfile>>(it) }.getOrNull()
+        }
+      val aiProfiles =
+        if (storedProfiles.isNullOrEmpty()) {
+          DefaultAiPresets.createDefaultProfiles()
+        } else {
+          // Ensure all 4 built-in presets always exist while keeping user edits and custom profiles
+          val existingIds = storedProfiles.map { it.id }.toSet()
+          val defaults = DefaultAiPresets.createDefaultProfiles().filterNot { it.id in existingIds }
+          storedProfiles + defaults
+        }
+
+      val activeAiId = prefs[Keys.ACTIVE_AI_PROFILE_ID] ?: AiPresetType.DEEPSEEK.id
+
+      val translationStrategy =
+        runCatching {
+          TranslationStrategy.valueOf(
+            prefs[Keys.TRANSLATION_STRATEGY] ?: TranslationStrategy.AI_FIRST_FALLBACK_LOCAL.name
+          )
+        }.getOrDefault(TranslationStrategy.AI_FIRST_FALLBACK_LOCAL)
+
+      val translationTarget =
+        runCatching {
+          AppLanguage.valueOf(prefs[Keys.TRANSLATION_TARGET_LANG] ?: appLanguage.name)
+        }.getOrDefault(appLanguage)
+
       AuraSettingsState(
         onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
+        appLanguage = appLanguage,
         appearanceMode = appearance,
         musicFolderUris = folders,
         artistDelimiters = delims,
         artistWhitelist = whitelist,
         lyricoSaveStrategy = saveStrategy,
+        lyricoPreferredFormat = preferredFormat,
+        lyricoAutoFetchCover = prefs[Keys.LYRICO_AUTO_COVER] ?: true,
+        lyricoMinMatchScore = prefs[Keys.LYRICO_MIN_SCORE] ?: 45,
         transitionMode = transitionMode,
         crossfadeSeconds = prefs[Keys.CROSSFADE_SECONDS] ?: 6,
         protectSameAlbumGapless = prefs[Keys.PROTECT_SAME_ALBUM] ?: true,
+        backgroundAnalysisStrategy = analysisStrategy,
+        coverStyle = coverStyle,
         autoAnimatedArtwork = prefs[Keys.AUTO_ANIMATED_ARTWORK] ?: true,
         dynamicAlbumTheme = prefs[Keys.DYNAMIC_ALBUM_THEME] ?: true,
         lyricConfig = lyricConfig,
+        aiProfiles = aiProfiles,
+        activeAiProfileId = activeAiId,
+        translationStrategy = translationStrategy,
+        translationTargetLanguage = translationTarget,
       )
     }
 
@@ -119,12 +332,22 @@ class AuraPreferencesRepository(private val context: Context) {
     appearanceMode: AppearanceMode,
     saveStrategy: LyricoSaveStrategy,
     transitionMode: TransitionMode,
+    appLanguage: AppLanguage = AppLanguage.ZH_CN,
   ) {
     context.auraDataStore.edit { prefs ->
+      prefs[Keys.APP_LANGUAGE] = appLanguage.name
+      prefs[Keys.TRANSLATION_TARGET_LANG] = appLanguage.name
       prefs[Keys.APPEARANCE_MODE] = appearanceMode.name
       prefs[Keys.LYRICO_SAVE_STRATEGY] = saveStrategy.name
       prefs[Keys.TRANSITION_MODE] = transitionMode.name
       prefs[Keys.ONBOARDING_COMPLETED] = true
+    }
+  }
+
+  suspend fun setAppLanguage(language: AppLanguage) {
+    context.auraDataStore.edit { prefs ->
+      prefs[Keys.APP_LANGUAGE] = language.name
+      prefs[Keys.TRANSLATION_TARGET_LANG] = language.name
     }
   }
 
@@ -165,12 +388,31 @@ class AuraPreferencesRepository(private val context: Context) {
     context.auraDataStore.edit { it[Keys.LYRICO_SAVE_STRATEGY] = strategy.name }
   }
 
+  suspend fun setPreferredLyricFormat(format: PreferredLyricFormat) {
+    context.auraDataStore.edit { it[Keys.LYRICO_PREFERRED_FORMAT] = format.name }
+  }
+
+  suspend fun setLyricoMatchPreferences(autoFetchCover: Boolean, minMatchScore: Int) {
+    context.auraDataStore.edit { prefs ->
+      prefs[Keys.LYRICO_AUTO_COVER] = autoFetchCover
+      prefs[Keys.LYRICO_MIN_SCORE] = minMatchScore.coerceIn(0, 90)
+    }
+  }
+
   suspend fun setTransitionSettings(mode: TransitionMode, crossfadeSeconds: Int, protectSameAlbum: Boolean) {
     context.auraDataStore.edit { prefs ->
       prefs[Keys.TRANSITION_MODE] = mode.name
       prefs[Keys.CROSSFADE_SECONDS] = crossfadeSeconds.coerceIn(1, 12)
       prefs[Keys.PROTECT_SAME_ALBUM] = protectSameAlbum
     }
+  }
+
+  suspend fun setBackgroundAnalysisStrategy(strategy: BackgroundAnalysisStrategy) {
+    context.auraDataStore.edit { it[Keys.ANALYSIS_STRATEGY] = strategy.name }
+  }
+
+  suspend fun setCoverStyle(style: HalcyonCoverStyle) {
+    context.auraDataStore.edit { it[Keys.COVER_STYLE] = style.name }
   }
 
   suspend fun updateLyricConfig(config: LyricCustomizationConfig) {
@@ -185,5 +427,49 @@ class AuraPreferencesRepository(private val context: Context) {
 
   suspend fun setDynamicAlbumTheme(enabled: Boolean) {
     context.auraDataStore.edit { it[Keys.DYNAMIC_ALBUM_THEME] = enabled }
+  }
+
+  suspend fun upsertAiProfile(profile: AiProviderProfile, setActive: Boolean = true) {
+    context.auraDataStore.edit { prefs ->
+      val current =
+        prefs[Keys.AI_PROFILES_JSON]?.let {
+          runCatching { json.decodeFromString<List<AiProviderProfile>>(it) }.getOrNull()
+        } ?: DefaultAiPresets.createDefaultProfiles()
+      val next =
+        if (current.any { it.id == profile.id }) {
+          current.map { if (it.id == profile.id) profile else it }
+        } else {
+          current + profile
+        }
+      prefs[Keys.AI_PROFILES_JSON] = json.encodeToString(next)
+      if (setActive) {
+        prefs[Keys.ACTIVE_AI_PROFILE_ID] = profile.id
+      }
+    }
+  }
+
+  suspend fun setActiveAiProfile(profileId: String) {
+    context.auraDataStore.edit { it[Keys.ACTIVE_AI_PROFILE_ID] = profileId }
+  }
+
+  suspend fun deleteCustomAiProfile(profileId: String) {
+    context.auraDataStore.edit { prefs ->
+      val current =
+        prefs[Keys.AI_PROFILES_JSON]?.let {
+          runCatching { json.decodeFromString<List<AiProviderProfile>>(it) }.getOrNull()
+        } ?: DefaultAiPresets.createDefaultProfiles()
+      val next = current.filterNot { it.id == profileId && it.presetType == AiPresetType.CUSTOM }
+      prefs[Keys.AI_PROFILES_JSON] = json.encodeToString(next)
+      if (prefs[Keys.ACTIVE_AI_PROFILE_ID] == profileId) {
+        prefs[Keys.ACTIVE_AI_PROFILE_ID] = next.firstOrNull()?.id ?: AiPresetType.DEEPSEEK.id
+      }
+    }
+  }
+
+  suspend fun setTranslationPreferences(strategy: TranslationStrategy, targetLanguage: AppLanguage) {
+    context.auraDataStore.edit { prefs ->
+      prefs[Keys.TRANSLATION_STRATEGY] = strategy.name
+      prefs[Keys.TRANSLATION_TARGET_LANG] = targetLanguage.name
+    }
   }
 }

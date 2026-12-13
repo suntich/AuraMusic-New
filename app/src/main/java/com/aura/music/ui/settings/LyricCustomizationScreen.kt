@@ -53,6 +53,7 @@ import com.aura.liquidglass.gelPress
 import com.aura.lyrics.model.LyricCharsetMode
 import com.aura.lyrics.model.LyricCustomizationConfig
 import com.aura.lyrics.model.LyricTextOrder
+import com.aura.music.ui.i18n.LocalAuraStrings
 import kotlin.math.roundToInt
 
 @Composable
@@ -65,6 +66,7 @@ fun LyricCustomizationScreen(
   onBack: () -> Unit,
 ) {
   val context = LocalContext.current
+  val s = LocalAuraStrings.current
   val fg = MaterialTheme.colorScheme.onBackground
   val subFg = MaterialTheme.colorScheme.onSurfaceVariant
   val cardTint = if (isDarkTheme) Color(0xAA171B26) else Color(0xDCFFFFFF)
@@ -95,10 +97,10 @@ fun LyricCustomizationScreen(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       IconButton(onClick = onBack, modifier = Modifier.size(48.dp).testTag("lyric_settings_back")) {
-        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = fg)
+        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = s.back, tint = fg)
       }
       Spacer(Modifier.width(8.dp))
-      Text("Lyric Customization", style = MaterialTheme.typography.headlineMedium, color = fg)
+      Text(s.lyricCustomTitle, style = MaterialTheme.typography.headlineMedium, color = fg)
     }
 
     LazyColumn(
@@ -108,8 +110,8 @@ fun LyricCustomizationScreen(
     ) {
       // 1. Source Priority Ordering
       item {
-        GlassSettingsSection(title = "Lyric Source Priority", icon = Icons.Rounded.Lyrics, cardTint = cardTint, isDarkTheme = isDarkTheme) {
-          Text("Higher items are checked first when resolving track lyrics.", color = subFg, fontSize = 12.sp)
+        GlassSettingsSection(title = s.lyricSourcePriority, icon = Icons.Rounded.Lyrics, cardTint = cardTint, isDarkTheme = isDarkTheme) {
+          Text(s.lyricSourcePriorityHint, color = subFg, fontSize = 12.sp)
           config.sourcePriority.forEachIndexed { idx, source ->
             Row(
               modifier = Modifier.fillMaxWidth(),
@@ -128,7 +130,7 @@ fun LyricCustomizationScreen(
                 enabled = idx > 0,
                 modifier = Modifier.size(48.dp),
               ) {
-                Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move Up", tint = fg)
+                Icon(Icons.Rounded.ArrowUpward, contentDescription = null, tint = fg)
               }
               IconButton(
                 onClick = {
@@ -142,7 +144,7 @@ fun LyricCustomizationScreen(
                 enabled = idx < config.sourcePriority.lastIndex,
                 modifier = Modifier.size(48.dp),
               ) {
-                Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move Down", tint = fg)
+                Icon(Icons.Rounded.ArrowDownward, contentDescription = null, tint = fg)
               }
             }
           }
@@ -151,9 +153,9 @@ fun LyricCustomizationScreen(
 
       // 2. Sidecar Directories, Filename Templates & Encoding
       item {
-        GlassSettingsSection(title = "Sidecar Matching & Encoding", icon = Icons.Rounded.CreateNewFolder, cardTint = cardTint, isDarkTheme = isDarkTheme) {
+        GlassSettingsSection(title = s.sidecarMatchingTitle, icon = Icons.Rounded.CreateNewFolder, cardTint = cardTint, isDarkTheme = isDarkTheme) {
           LiquidGlassPillButton(
-            text = "Add Extra Lyric Folder (${config.extraLyricFolderUris.size})",
+            text = s.addExtraLyricFolder(config.extraLyricFolderUris.size),
             icon = Icons.Rounded.CreateNewFolder,
             isDarkTheme = isDarkTheme,
             modifier = Modifier.fillMaxWidth(),
@@ -165,7 +167,7 @@ fun LyricCustomizationScreen(
               IconButton(onClick = {
                 onUpdateConfig(config.copy(extraLyricFolderUris = config.extraLyricFolderUris.filterNot { it == uriStr }))
               }) {
-                Icon(Icons.Rounded.Delete, contentDescription = "Remove", tint = subFg)
+                Icon(Icons.Rounded.Delete, contentDescription = s.deletePackBtn, tint = subFg)
               }
             }
           }
@@ -176,11 +178,11 @@ fun LyricCustomizationScreen(
               val list = it.lines().map { line -> line.trim() }.filter { line -> line.isNotEmpty() }
               if (list.isNotEmpty()) onUpdateConfig(config.copy(filenameTemplates = list))
             },
-            label = { Text("Filename Templates ({artist} - {title})") },
+            label = { Text("{artist} - {title}") },
             modifier = Modifier.fillMaxWidth(),
             minLines = 2,
           )
-          Text("Charset Encoding", color = subFg, fontSize = 12.sp)
+          Text(s.charsetEncoding, color = subFg, fontSize = 12.sp)
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LyricCharsetMode.entries.forEach { mode ->
               val selected = config.charsetMode == mode
@@ -201,34 +203,34 @@ fun LyricCustomizationScreen(
 
       // 3. Typography & Animation Physics
       item {
-        GlassSettingsSection(title = "Typography & Physics", icon = Icons.Rounded.FormatSize, cardTint = cardTint, isDarkTheme = isDarkTheme) {
+        GlassSettingsSection(title = s.typographyPhysicsTitle, icon = Icons.Rounded.FormatSize, cardTint = cardTint, isDarkTheme = isDarkTheme) {
           LiquidGlassPillButton(
-            text = if (config.customFontPath == null) "Import Local .ttf / .otf Font" else "Replace Custom Font",
+            text = if (config.customFontPath == null) s.importFontBtn else s.replaceFontBtn,
             icon = Icons.Rounded.FontDownload,
             isDarkTheme = isDarkTheme,
             modifier = Modifier.fillMaxWidth(),
             onClick = { fontPicker.launch(arrayOf("font/*", "*/*")) },
           )
 
-          SliderRow("Font Size: ${config.fontSizeSp.roundToInt()} sp", config.fontSizeSp, 18f..38f) {
+          SliderRow(s.fontSizeLabel(config.fontSizeSp.roundToInt()), config.fontSizeSp, 18f..38f) {
             onUpdateConfig(config.copy(fontSizeSp = it))
           }
-          SliderRow("Font Weight: ${config.fontWeightValue}", config.fontWeightValue.toFloat(), 400f..900f) {
+          SliderRow(s.fontWeightLabel(config.fontWeightValue), config.fontWeightValue.toFloat(), 400f..900f) {
             onUpdateConfig(config.copy(fontWeightValue = (it / 100f).roundToInt() * 100))
           }
-          SliderRow("Line Spacing: ${config.lineSpacingDp.roundToInt()} dp", config.lineSpacingDp, 10f..36f) {
+          SliderRow(s.lineSpacingLabel(config.lineSpacingDp.roundToInt()), config.lineSpacingDp, 10f..36f) {
             onUpdateConfig(config.copy(lineSpacingDp = it))
           }
-          SliderRow("Inactive Depth Blur: ${"%.1f".format(config.maxBlurDp)} dp", config.maxBlurDp, 0f..12f) {
+          SliderRow(s.inactiveBlurLabel(config.maxBlurDp), config.maxBlurDp, 0f..12f) {
             onUpdateConfig(config.copy(maxBlurDp = it))
           }
-          SliderRow("Syllable Spring Damping: ${"%.2f".format(config.syllableSpringDamping)}", config.syllableSpringDamping, 0.45f..0.95f) {
+          SliderRow(s.springDampingLabel(config.syllableSpringDamping), config.syllableSpringDamping, 0.45f..0.95f) {
             onUpdateConfig(config.copy(syllableSpringDamping = it))
           }
-          SliderRow("Active Scale Boost: ${"%.2f".format(config.syllableScaleBoost)}x", config.syllableScaleBoost, 1.0f..1.18f) {
+          SliderRow(s.activeScaleLabel(config.syllableScaleBoost), config.syllableScaleBoost, 1.0f..1.18f) {
             onUpdateConfig(config.copy(syllableScaleBoost = it))
           }
-          SwitchRow("Background Audio-Reactive Breathing", config.backgroundBreathingSync) {
+          SwitchRow(s.bgBreathingLabel, config.backgroundBreathingSync) {
             onUpdateConfig(config.copy(backgroundBreathingSync = it))
           }
         }
@@ -236,14 +238,14 @@ fun LyricCustomizationScreen(
 
       // 4. Multi-Language & Display Order
       item {
-        GlassSettingsSection(title = "Translation & Romanization", icon = Icons.Rounded.Translate, cardTint = cardTint, isDarkTheme = isDarkTheme) {
-          SwitchRow("Show Translation Line", config.showTranslation) {
+        GlassSettingsSection(title = s.translationRomanTitle, icon = Icons.Rounded.Translate, cardTint = cardTint, isDarkTheme = isDarkTheme) {
+          SwitchRow(s.showTranslationLabel, config.showTranslation) {
             onUpdateConfig(config.copy(showTranslation = it))
           }
-          SwitchRow("Show Transliteration / Romanization", config.showTransliteration) {
+          SwitchRow(s.showTranslitLabel, config.showTransliteration) {
             onUpdateConfig(config.copy(showTransliteration = it))
           }
-          SliderRow("Sub-line Scale: ${(config.subLineScale * 100).roundToInt()}%", config.subLineScale, 0.5f..0.9f) {
+          SliderRow(s.subLineScaleLabel((config.subLineScale * 100).roundToInt()), config.subLineScale, 0.5f..0.9f) {
             onUpdateConfig(config.copy(subLineScale = it))
           }
           LyricTextOrder.entries.forEach { order ->
@@ -258,10 +260,10 @@ fun LyricCustomizationScreen(
         }
       }
 
-      // 5. System Extensions (Floating Glass Lyrics & Status Bar Broadcast)
+      // 5. System Extensions
       item {
-        GlassSettingsSection(title = "System Lyric Extensions", icon = Icons.Rounded.PictureInPictureAlt, cardTint = cardTint, isDarkTheme = isDarkTheme) {
-          SwitchRow("Floating Liquid Glass Lyrics Window", config.floatingLyricsEnabled) { wantEnable ->
+        GlassSettingsSection(title = s.systemExtTitle, icon = Icons.Rounded.PictureInPictureAlt, cardTint = cardTint, isDarkTheme = isDarkTheme) {
+          SwitchRow(s.floatingLyricsLabel, config.floatingLyricsEnabled) { wantEnable ->
             if (wantEnable && !Settings.canDrawOverlays(context)) {
               onRequestOverlayPermission()
             } else {
@@ -269,11 +271,11 @@ fun LyricCustomizationScreen(
             }
           }
           if (config.floatingLyricsEnabled) {
-            SwitchRow("Lock Floating Window (Anti-Misstouch)", config.floatingLyricsLocked) {
+            SwitchRow(s.lockFloatingLabel, config.floatingLyricsLocked) {
               onUpdateConfig(config.copy(floatingLyricsLocked = it))
             }
           }
-          SwitchRow("Status Bar Lyrics (ColorOS Fluid Cloud / Flyme)", config.statusBarLyricsEnabled) {
+          SwitchRow(s.statusBarLyricsLabel, config.statusBarLyricsEnabled) {
             onUpdateConfig(config.copy(statusBarLyricsEnabled = it))
           }
         }

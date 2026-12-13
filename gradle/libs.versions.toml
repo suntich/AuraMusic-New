@@ -49,6 +49,7 @@ onnxruntime = "1.20.0"
 kuickjs = "0.1.0"
 taglib = "1.0.5"
 savedstate = "1.2.1"
+mlkitTranslate = "17.0.3"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -114,6 +115,7 @@ onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime
 kuickjs-android = { group = "io.github.peacefulprogram", name = "kuickjs-android", version.ref = "kuickjs" }
 kyant-taglib = { group = "io.github.kyant0", name = "taglib", version.ref = "taglib" }
 androidx-savedstate-ktx = { group = "androidx.savedstate", name = "savedstate-ktx", version.ref = "savedstate" }
+mlkit-translate = { group = "com.google.mlkit", name = "translate", version.ref = "mlkitTranslate" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

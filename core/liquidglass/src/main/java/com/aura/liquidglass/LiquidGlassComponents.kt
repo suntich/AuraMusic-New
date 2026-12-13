@@ -159,12 +159,13 @@ fun LiquidMergingBottomDock(
       label = "dockCollapse",
     )
 
-  val capsuleGap by
+  val capsuleGapRaw by
     animateDpAsState(
       targetValue = if (isScrolledDown) 4.dp else 10.dp,
       animationSpec = spring(dampingRatio = 0.65f, stiffness = 380f),
       label = "capsuleGap",
     )
+  val capsuleGap = capsuleGapRaw.coerceAtLeast(0.dp)
 
   val tintColor =
     if (isDarkTheme) Color(0xD4181B25) else Color(0xDCF7F9FE)
@@ -354,18 +355,20 @@ fun LiquidMergingBottomDock(
         }
       }
 
-      val navHeight by
+      val navHeightRaw by
         animateDpAsState(
           targetValue = if (isScrolledDown) 52.dp else 62.dp,
           animationSpec = spring(dampingRatio = 0.65f, stiffness = 380f),
           label = "navCapsuleHeight",
         )
-      val navHorizontalPadding by
+      val navHeight = navHeightRaw.coerceAtLeast(48.dp)
+      val navHorizontalPaddingRaw by
         animateDpAsState(
           targetValue = if (isScrolledDown) 36.dp else 0.dp,
-          animationSpec = spring(dampingRatio = 0.68f, stiffness = 360f),
+          animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 360f),
           label = "navHorizontalShrink",
         )
+      val navHorizontalPadding = navHorizontalPaddingRaw.coerceAtLeast(0.dp)
 
       Row(
         modifier =
@@ -417,7 +420,7 @@ private fun RowScope.LiquidNavPillItem(
         .weight(1f)
         .height(48.dp)
         .clip(RoundedCornerShape(24.dp))
-        .background(accentColor.copy(alpha = bgAlpha))
+        .background(accentColor.copy(alpha = bgAlpha.coerceIn(0f, 1f)))
         .gelPress(onClick = onClick)
         .testTag(item.testTag),
     horizontalAlignment = Alignment.CenterHorizontally,
@@ -469,7 +472,7 @@ fun AnimatedWaveformBars(
     val barW = size.width / 5f
     val values = listOf(bar0.value, bar1.value, bar2.value)
     values.forEachIndexed { idx, v ->
-      val barH = size.height * v
+      val barH = size.height * v.coerceIn(0f, 1f)
       val x = idx * barW * 2f
       drawRoundRect(
         color = color,
@@ -497,12 +500,13 @@ fun GelProgressSlider(
   val displayed = if (isDragging) dragProgress else progress.coerceIn(0f, 1f)
   val haptic = LocalHapticFeedback.current
 
-  val trackHeight by
+  val trackHeightRaw by
     animateDpAsState(
       targetValue = if (isDragging) 10.dp else 5.dp,
       animationSpec = spring(dampingRatio = 0.62f, stiffness = 360f),
       label = "sliderHeight",
     )
+  val trackHeight = trackHeightRaw.coerceAtLeast(1.dp)
 
   Box(
     modifier =

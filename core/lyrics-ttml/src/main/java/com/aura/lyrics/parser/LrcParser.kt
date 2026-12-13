@@ -4,19 +4,38 @@ import com.aura.lyrics.model.LyricLine
 import com.aura.lyrics.model.LyricSourceType
 import com.aura.lyrics.model.LyricSyllable
 import com.aura.lyrics.model.ParsedLyrics
+import kotlin.math.abs
 
 /**
- * Supports standard LRC, multi-timestamp LRC, Enhanced LRC (ELRC <mm:ss.xx>word),
- * inline translation merging (duplicate timestamps), and [offset:+/-ms].
+ * Supports:
+ * - Standard LRC & multi-timestamp LRC
+ * - Enhanced LRC (ELRC <mm:ss.xx>word)
+ * - NetEase YRC word-by-word lyrics: [lineStartMs,lineDurMs](wordStartMs,wordDurMs,0)char
+ * - Inline translation merging (duplicate timestamps) & separate tlyric/romalrc track merging
+ * - [offset:+/-ms]
  */
 object LrcParser {
   private val lineTagRegex = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]""")
   private val wordTagRegex = Regex("""<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>""")
+  private val yrcLineRegex = Regex("""^\[(\d+),(\d+)](.*)$""")
+  private val yrcWordRegex = Regex("""\((\d+),(\d+),\d+\)""")
   private val offsetRegex = Regex("""\[offset:\s*([+-]?\d+)\s*]""", RegexOption.IGNORE_CASE)
 
   fun parse(rawLrc: String, sourceType: LyricSourceType = LyricSourceType.SIDECAR_LRC): ParsedLyrics {
     val offsetMatch = offsetRegex.find(rawLrc)
     val globalOffsetMs = offsetMatch?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
+
+    // Detect NetEase YRC lines first: [startMs,durationMs](wStart,wDur,0)text
+    val yrcLines = parseYrcLines(rawLrc, globalOffsetMs)
+    if (yrcLines.isNotEmpty()) {
+      return ParsedLyrics(
+        lines = yrcLines,
+        sourceType = sourceType,
+        rawFormat = "YRC",
+        rawContent = rawLrc,
+        offsetMs = globalOffsetMs,
+      )
+    }
 
     val rawEntries = mutableListOf<Pair<Long, String>>()
     val unsyncedLines = mutableListOf<String>()
@@ -24,6 +43,9 @@ object LrcParser {
     for (line in rawLrc.lines()) {
       val trimmed = line.trim()
       if (trimmed.isEmpty()) continue
+      // Skip JSON metadata lines occasionally embedded in YRC/KRC headers
+      if (trimmed.startsWith("{") && trimmed.endsWith("}")) continue
+
       val matches = lineTagRegex.findAll(trimmed).toList()
       if (matches.isEmpty()) {
         if (!trimmed.startsWith("[")) {
@@ -94,6 +116,107 @@ object LrcParser {
       rawContent = rawLrc,
       offsetMs = globalOffsetMs,
     )
+  }
+
+  /**
+   * Merges separate translation (tlyric) and romanization (romalrc) LRC tracks into parsed primary lines.
+   */
+  fun mergeWithAuxLyrics(
+    parsed: ParsedLyrics,
+    translationLrc: String?,
+    romanizationLrc: String?,
+  ): ParsedLyrics {
+    if (parsed.lines.isEmpty()) return parsed
+    val transLines =
+      translationLrc?.takeIf { it.isNotBlank() }?.let { parse(it, parsed.sourceType).lines }.orEmpty()
+    val romaLines =
+      romanizationLrc?.takeIf { it.isNotBlank() }?.let { parse(it, parsed.sourceType).lines }.orEmpty()
+
+    if (transLines.isEmpty() && romaLines.isEmpty()) return parsed
+
+    val merged =
+      parsed.lines.map { line ->
+        val matchedTrans =
+          line.translation ?: findNearestLineText(transLines, line.startMs)
+        val matchedRoma =
+          line.transliteration ?: findNearestLineText(romaLines, line.startMs)
+        line.copy(
+          translation = matchedTrans?.takeIf { it.isNotBlank() },
+          transliteration = matchedRoma?.takeIf { it.isNotBlank() },
+        )
+      }
+    return parsed.copy(lines = merged)
+  }
+
+  private fun findNearestLineText(auxLines: List<LyricLine>, targetStartMs: Long): String? {
+    if (auxLines.isEmpty()) return null
+    val best = auxLines.minByOrNull { abs(it.startMs - targetStartMs) } ?: return null
+    return if (abs(best.startMs - targetStartMs) <= 450L) best.text else null
+  }
+
+  private fun parseYrcLines(raw: String, globalOffsetMs: Long): List<LyricLine> {
+    val results = mutableListOf<LyricLine>()
+    var idx = 0
+    for (line in raw.lines()) {
+      val trimmed = line.trim()
+      if (trimmed.isEmpty() || trimmed.startsWith("{")) continue
+      val m = yrcLineRegex.find(trimmed) ?: continue
+      val lineStart = (m.groupValues[1].toLongOrNull() ?: 0L) + globalOffsetMs
+      val lineDur = m.groupValues[2].toLongOrNull() ?: 3000L
+      val lineEnd = (lineStart + lineDur).coerceAtLeast(lineStart + 250L)
+      val body = m.groupValues[3]
+
+      val wordMatches = yrcWordRegex.findAll(body).toList()
+      if (wordMatches.isEmpty()) {
+        val clean = body.trim()
+        if (clean.isNotEmpty()) {
+          results.add(
+            LyricLine(
+              id = "yrc-${idx++}",
+              startMs = lineStart.coerceAtLeast(0L),
+              endMs = lineEnd,
+              text = clean,
+            )
+          )
+        }
+        continue
+      }
+
+      val syllables = mutableListOf<LyricSyllable>()
+      val textBuilder = StringBuilder()
+      for (i in wordMatches.indices) {
+        val wm = wordMatches[i]
+        val wStart = (wm.groupValues[1].toLongOrNull() ?: lineStart) + globalOffsetMs
+        val wDur = (wm.groupValues[2].toLongOrNull() ?: 120L).coerceAtLeast(50L)
+        val txtStart = wm.range.last + 1
+        val txtEnd = wordMatches.getOrNull(i + 1)?.range?.first ?: body.length
+        val chunk = body.substring(txtStart, txtEnd)
+        if (chunk.isNotEmpty()) {
+          textBuilder.append(chunk)
+          syllables.add(
+            LyricSyllable(
+              text = chunk,
+              startMs = wStart.coerceAtLeast(0L),
+              endMs = (wStart + wDur).coerceAtLeast(wStart + 60L),
+            )
+          )
+        }
+      }
+
+      val fullText = textBuilder.toString().trim()
+      if (fullText.isNotEmpty()) {
+        results.add(
+          LyricLine(
+            id = "yrc-${idx++}",
+            startMs = lineStart.coerceAtLeast(0L),
+            endMs = lineEnd,
+            text = fullText,
+            syllables = syllables,
+          )
+        )
+      }
+    }
+    return results
   }
 
   private fun parseEnhancedSyllables(

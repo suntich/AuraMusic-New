@@ -17,6 +17,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -42,10 +43,13 @@ import com.aura.liquidglass.MiniPlayerDockState
 import com.aura.music.AuraMusicViewModel
 import com.aura.music.ui.components.TrackArtworkBox
 import com.aura.music.ui.home.HomeScreen
+import com.aura.music.ui.i18n.LocalAuraStrings
+import com.aura.music.ui.i18n.stringsFor
 import com.aura.music.ui.library.LibraryScreen
 import com.aura.music.ui.nowplaying.NowPlayingScreen
 import com.aura.music.ui.onboarding.OnboardingWizardScreen
 import com.aura.music.ui.search.SearchScreen
+import com.aura.music.ui.settings.AiSettingsScreen
 import com.aura.music.ui.settings.AutoMixModelScreen
 import com.aura.music.ui.settings.LyricCustomizationScreen
 import com.aura.music.ui.settings.PluginManagerScreen
@@ -58,6 +62,7 @@ import kotlinx.serialization.Serializable
 @Serializable object LibraryRoute
 @Serializable object SearchRoute
 @Serializable object MeRoute
+@Serializable object AiSettingsRoute
 @Serializable object LyricCustomizationRoute
 @Serializable object PluginManagerRoute
 @Serializable object AutoMixModelRoute
@@ -69,6 +74,8 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
   val albums by viewModel.albums.collectAsStateWithLifecycle()
   val activeAlbum by viewModel.activeAlbumEntity.collectAsStateWithLifecycle()
   val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+  val playlistTrackCounts by viewModel.playlistTrackCounts.collectAsStateWithLifecycle()
+  val activePlaylistTracks by viewModel.activePlaylistTracks.collectAsStateWithLifecycle()
   val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
   val activeLyrics by viewModel.activeLyrics.collectAsStateWithLifecycle()
   val meshPalette by viewModel.meshPalette.collectAsStateWithLifecycle()
@@ -80,10 +87,20 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
   val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
   val scanDetail by viewModel.scanDetail.collectAsStateWithLifecycle()
   val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
+  val manualSearchResults by viewModel.manualSearchResults.collectAsStateWithLifecycle()
+  val isSearchingManualLyrics by viewModel.isSearchingManualLyrics.collectAsStateWithLifecycle()
+  val sleepTimerRemainingMs by viewModel.sleepTimerRemainingMs.collectAsStateWithLifecycle()
+  val sleepAtEndOfTrack by viewModel.sleepAtEndOfTrack.collectAsStateWithLifecycle()
+  val offlinePacks by viewModel.offlinePacks.collectAsStateWithLifecycle()
+  val downloadingPackCode by viewModel.downloadingPackCode.collectAsStateWithLifecycle()
+  val isFetchingModels by viewModel.isFetchingModels.collectAsStateWithLifecycle()
+  val isTranslatingLyrics by viewModel.isTranslatingLyrics.collectAsStateWithLifecycle()
+  val isGeneratingPlaylist by viewModel.isGeneratingPlaylist.collectAsStateWithLifecycle()
 
   val isDark = resolveIsDarkTheme(settings.appearanceMode)
   val context = LocalContext.current
   val snackbarHostState = remember { SnackbarHostState() }
+  val auraStrings = remember(settings.appLanguage) { stringsFor(settings.appLanguage) }
 
   LaunchedEffect(statusMessage) {
     val msg = statusMessage
@@ -93,355 +110,437 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
     }
   }
 
-  AuraMusicTheme(
-    appearanceMode = settings.appearanceMode,
-    albumPalette = meshPalette,
-    dynamicAlbumTheme = settings.dynamicAlbumTheme,
-  ) {
-    if (!settings.onboardingCompleted) {
-      OnboardingWizardScreen(
-        initialAppearance = settings.appearanceMode,
-        initialSaveStrategy = settings.lyricoSaveStrategy,
-        initialTransitionMode = settings.transitionMode,
-        addedFolders = settings.musicFolderUris,
-        indexedTrackCount = tracks.size,
-        isScanning = isScanning,
-        scanDetail = scanDetail,
-        onPreviewAppearance = viewModel::setAppearanceMode,
-        onScanMediaStore = viewModel::scanDeviceMediaStore,
-        onAddFolder = viewModel::addMusicFolder,
-        onSeedDemos = viewModel::seedSampleDemoTracks,
-        onImportPlugin = viewModel::importLyricoPlugin,
-        onFinishOnboarding = viewModel::completeOnboarding,
-      )
-      return@AuraMusicTheme
-    }
-
-    val navController = rememberNavController()
-    val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route.orEmpty()
-
-    var showNowPlaying by remember { mutableStateOf(false) }
-    var pendingAlbumKeyForLibrary by remember { mutableStateOf<String?>(null) }
-
-    val homeListState = rememberLazyListState()
-    val libraryListState = rememberLazyListState()
-    val searchListState = rememberLazyListState()
-    val meListState = rememberLazyListState()
-
-    val activeScrollState =
-      when {
-        currentRoute.contains("LibraryRoute") -> libraryListState
-        currentRoute.contains("SearchRoute") -> searchListState
-        currentRoute.contains("MeRoute") -> meListState
-        else -> homeListState
-      }
-
-    var isScrolledDown by remember { mutableStateOf(false) }
-    var lastIndex by remember { mutableIntStateOf(0) }
-    var lastOffset by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(activeScrollState) {
-      snapshotFlow { activeScrollState.firstVisibleItemIndex to activeScrollState.firstVisibleItemScrollOffset }
-        .collect { (idx, off) ->
-          if (idx == 0 && off < 40) {
-            isScrolledDown = false
-          } else if (idx > lastIndex || (idx == lastIndex && off > lastOffset + 12)) {
-            isScrolledDown = true
-          } else if (idx < lastIndex || off < lastOffset - 12) {
-            isScrolledDown = false
-          }
-          lastIndex = idx
-          lastOffset = off
-        }
-    }
-
-    val scrollOffsetPx by
-      remember(activeScrollState) {
-        derivedStateOf {
-          activeScrollState.firstVisibleItemIndex * 180f + activeScrollState.firstVisibleItemScrollOffset
-        }
-      }
-
-    val showBottomDock =
-      !showNowPlaying &&
-        !currentRoute.contains("LyricCustomizationRoute") &&
-        !currentRoute.contains("PluginManagerRoute") &&
-        !currentRoute.contains("AutoMixModelRoute")
-
-    val selectedNavId =
-      when {
-        currentRoute.contains("LibraryRoute") -> "library"
-        currentRoute.contains("SearchRoute") -> "search"
-        currentRoute.contains("MeRoute") -> "me"
-        else -> "home"
-      }
-
-    val navItems =
-      remember {
-        listOf(
-          DockNavItem("home", "首页", Icons.Rounded.Home, "nav_home"),
-          DockNavItem("library", "歌曲库", Icons.Rounded.LibraryMusic, "nav_library"),
-          DockNavItem("search", "搜索", Icons.Rounded.Search, "nav_search"),
-          DockNavItem("me", "我的", Icons.Rounded.Person, "nav_me"),
+  CompositionLocalProvider(LocalAuraStrings provides auraStrings) {
+    AuraMusicTheme(
+      appearanceMode = settings.appearanceMode,
+      albumPalette = meshPalette,
+      dynamicAlbumTheme = settings.dynamicAlbumTheme,
+    ) {
+      if (!settings.onboardingCompleted) {
+        OnboardingWizardScreen(
+          initialLanguage = settings.appLanguage,
+          initialAppearance = settings.appearanceMode,
+          initialSaveStrategy = settings.lyricoSaveStrategy,
+          initialTransitionMode = settings.transitionMode,
+          addedFolders = settings.musicFolderUris,
+          indexedTrackCount = tracks.size,
+          isScanning = isScanning,
+          scanDetail = scanDetail,
+          onSelectLanguage = viewModel::setAppLanguage,
+          onPreviewAppearance = viewModel::setAppearanceMode,
+          onScanMediaStore = viewModel::scanDeviceMediaStore,
+          onAddFolder = viewModel::addMusicFolder,
+          onSeedDemos = viewModel::seedSampleDemoTracks,
+          onImportPlugin = viewModel::importLyricoPlugin,
+          onFinishOnboarding = viewModel::completeOnboarding,
         )
+        return@AuraMusicTheme
       }
 
-    fun openAlbumInLibrary(albumKey: String) {
-      pendingAlbumKeyForLibrary = albumKey
-      navController.navigate(LibraryRoute) {
-        popUpTo(HomeRoute) { saveState = true }
-        launchSingleTop = true
-        restoreState = true
-      }
-    }
+      val s = LocalAuraStrings.current
+      val navController = rememberNavController()
+      val backStackEntry by navController.currentBackStackEntryAsState()
+      val currentRoute = backStackEntry?.destination?.route.orEmpty()
 
-    Box(modifier = Modifier.fillMaxSize()) {
-      // 全局基于当前专辑封面取色的动态流光背景
-      MeshGradientBackground(
-        palette = meshPalette,
-        audioEnergy = if (playbackState.isPlaying) playbackState.audioEnergy else 0.08f,
-        isDarkTheme = isDark,
-        intensity = if (settings.dynamicAlbumTheme) 0.56f else 0.14f,
-        modifier = Modifier.fillMaxSize(),
-      ) {
-        Scaffold(
-          containerColor = Color.Transparent,
-          snackbarHost = { SnackbarHost(snackbarHostState) },
-        ) { _ ->
-          NavHost(
-            navController = navController,
-            startDestination = HomeRoute,
-            modifier = Modifier.fillMaxSize(),
-          ) {
-            composable<HomeRoute> {
-              HomeScreen(
-                tracks = tracks,
-                albums = albums,
-                features = audioFeatures,
-                playbackState = playbackState,
-                activeAlbum = activeAlbum,
-                meshPalette = meshPalette,
-                isDarkTheme = isDark,
-                isScanning = isScanning,
-                scanDetail = scanDetail,
-                listState = homeListState,
-                onPlayQueue = viewModel::playTrackList,
-                onTogglePlayPause = viewModel::togglePlayPause,
-                onOpenNowPlaying = { showNowPlaying = true },
-                onScanMediaStore = viewModel::scanDeviceMediaStore,
-                onAddFolder = viewModel::addMusicFolder,
-                onSeedDemos = viewModel::seedSampleDemoTracks,
-                onOpenAlbumInLibrary = ::openAlbumInLibrary,
-                onRunAnalysis = viewModel::runLibraryAnalysisNow,
-              )
+      var showNowPlaying by remember { mutableStateOf(false) }
+      var pendingAlbumKeyForLibrary by remember { mutableStateOf<String?>(null) }
+
+      val homeListState = rememberLazyListState()
+      val libraryListState = rememberLazyListState()
+      val searchListState = rememberLazyListState()
+      val meListState = rememberLazyListState()
+
+      val activeScrollState =
+        when {
+          currentRoute.contains("LibraryRoute") -> libraryListState
+          currentRoute.contains("SearchRoute") -> searchListState
+          currentRoute.contains("MeRoute") -> meListState
+          else -> homeListState
+        }
+
+      var isScrolledDown by remember { mutableStateOf(false) }
+      var lastIndex by remember { mutableIntStateOf(0) }
+      var lastOffset by remember { mutableIntStateOf(0) }
+
+      LaunchedEffect(activeScrollState) {
+        snapshotFlow { activeScrollState.firstVisibleItemIndex to activeScrollState.firstVisibleItemScrollOffset }
+          .collect { (idx, off) ->
+            if (idx == 0 && off < 40) {
+              isScrolledDown = false
+            } else if (idx > lastIndex || (idx == lastIndex && off > lastOffset + 12)) {
+              isScrolledDown = true
+            } else if (idx < lastIndex || off < lastOffset - 12) {
+              isScrolledDown = false
             }
+            lastIndex = idx
+            lastOffset = off
+          }
+      }
 
-            composable<LibraryRoute> {
-              LibraryScreen(
-                tracks = tracks,
-                albums = albums,
-                playlists = playlists,
-                features = audioFeatures,
-                activeTrackId = playbackState.currentTrack?.id,
+      val scrollOffsetPx by
+        remember(activeScrollState) {
+          derivedStateOf {
+            activeScrollState.firstVisibleItemIndex * 180f + activeScrollState.firstVisibleItemScrollOffset
+          }
+        }
+
+      val showBottomDock =
+        !showNowPlaying &&
+          !currentRoute.contains("AiSettingsRoute") &&
+          !currentRoute.contains("LyricCustomizationRoute") &&
+          !currentRoute.contains("PluginManagerRoute") &&
+          !currentRoute.contains("AutoMixModelRoute")
+
+      val selectedNavId =
+        when {
+          currentRoute.contains("LibraryRoute") -> "library"
+          currentRoute.contains("SearchRoute") -> "search"
+          currentRoute.contains("MeRoute") -> "me"
+          else -> "home"
+        }
+
+      val navItems =
+        remember(settings.appLanguage) {
+          listOf(
+            DockNavItem("home", s.navHome, Icons.Rounded.Home, "nav_home"),
+            DockNavItem("library", s.navLibrary, Icons.Rounded.LibraryMusic, "nav_library"),
+            DockNavItem("search", s.navSearch, Icons.Rounded.Search, "nav_search"),
+            DockNavItem("me", s.navMe, Icons.Rounded.Person, "nav_me"),
+          )
+        }
+
+      fun openAlbumInLibrary(albumKey: String) {
+        pendingAlbumKeyForLibrary = albumKey
+        navController.navigate(LibraryRoute) {
+          popUpTo(HomeRoute) { saveState = true }
+          launchSingleTop = true
+          restoreState = true
+        }
+      }
+
+      val activeAiLabel =
+        settings.activeAiProfile?.let { p ->
+          val ready = p.apiKey.isNotBlank() && p.selectedModel.isNotBlank()
+          if (ready) "${p.name} · ${p.selectedModel}" else null
+        }
+
+      Box(modifier = Modifier.fillMaxSize()) {
+        // 全局基于当前专辑封面取色的动态流光背景
+        MeshGradientBackground(
+          palette = meshPalette,
+          audioEnergy = if (playbackState.isPlaying) playbackState.audioEnergy else 0.08f,
+          isDarkTheme = isDark,
+          intensity = if (settings.dynamicAlbumTheme) 0.56f else 0.14f,
+          modifier = Modifier.fillMaxSize(),
+        ) {
+          Scaffold(
+            containerColor = Color.Transparent,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+          ) { _ ->
+            NavHost(
+              navController = navController,
+              startDestination = HomeRoute,
+              modifier = Modifier.fillMaxSize(),
+            ) {
+              composable<HomeRoute> {
+                HomeScreen(
+                  tracks = tracks,
+                  albums = albums,
+                  features = audioFeatures,
+                  playbackState = playbackState,
+                  activeAlbum = activeAlbum,
+                  meshPalette = meshPalette,
+                  isDarkTheme = isDark,
+                  isScanning = isScanning,
+                  scanDetail = scanDetail,
+                  listState = homeListState,
+                  onPlayQueue = viewModel::playTrackList,
+                  onTogglePlayPause = viewModel::togglePlayPause,
+                  onOpenNowPlaying = { showNowPlaying = true },
+                  onScanMediaStore = viewModel::scanDeviceMediaStore,
+                  onAddFolder = viewModel::addMusicFolder,
+                  onSeedDemos = viewModel::seedSampleDemoTracks,
+                  onOpenAlbumInLibrary = ::openAlbumInLibrary,
+                  onRunAnalysis = viewModel::runLibraryAnalysisNow,
+                )
+              }
+
+              composable<LibraryRoute> {
+                LibraryScreen(
+                  tracks = tracks,
+                  albums = albums,
+                  playlists = playlists,
+                  playlistTrackCounts = playlistTrackCounts,
+                  activePlaylistTracks = activePlaylistTracks,
+                  features = audioFeatures,
+                  activeTrackId = playbackState.currentTrack?.id,
+                  isPlaying = playbackState.isPlaying,
+                  activeAiLabel = activeAiLabel,
+                  isGeneratingPlaylist = isGeneratingPlaylist,
+                  initialSelectedAlbumKey = pendingAlbumKeyForLibrary,
+                  onConsumeInitialAlbumKey = { pendingAlbumKeyForLibrary = null },
+                  isDarkTheme = isDark,
+                  isScanning = isScanning,
+                  scanDetail = scanDetail,
+                  listState = libraryListState,
+                  onPlayQueue = viewModel::playTrackList,
+                  onScanMediaStore = viewModel::scanDeviceMediaStore,
+                  onAddFolder = viewModel::addMusicFolder,
+                  onSeedDemos = viewModel::seedSampleDemoTracks,
+                  onCreatePlaylist = viewModel::createPlaylist,
+                  onGenerateAiPlaylist = viewModel::generateAndSaveAiPlaylist,
+                  onSelectPlaylist = viewModel::loadPlaylistTracks,
+                  onDeletePlaylist = viewModel::deletePlaylist,
+                  onRefreshAlbumAnimatedCover = viewModel::refreshAnimatedCoverForAlbum,
+                  onImportAlbumAnimatedMp4 = viewModel::importLocalAnimatedCoverForAlbum,
+                )
+              }
+
+              composable<SearchRoute> {
+                SearchScreen(
+                  tracks = tracks,
+                  albums = albums,
+                  features = audioFeatures,
+                  activeTrackId = playbackState.currentTrack?.id,
+                  isDarkTheme = isDark,
+                  listState = searchListState,
+                  onPlayQueue = viewModel::playTrackList,
+                  onOpenAlbum = ::openAlbumInLibrary,
+                )
+              }
+
+              composable<MeRoute> {
+                SettingsScreen(
+                  settings = settings,
+                  pluginCount = plugins.size,
+                  analyzedCount = audioFeatures.size,
+                  totalTracksCount = tracks.size,
+                  totalAlbumsCount = albums.size,
+                  cachedAnimatedAlbumsCount = albums.count { !it.animatedCoverPath.isNullOrBlank() },
+                  animatedCacheSizeMb = viewModel.getAnimatedCacheSizeMb(),
+                  isDarkTheme = isDark,
+                  listState = meListState,
+                  onSetLanguage = viewModel::setAppLanguage,
+                  onSetAppearance = viewModel::setAppearanceMode,
+                  onSetCoverStyle = viewModel::setCoverStyle,
+                  onSetAutoAnimatedArtwork = viewModel::setAutoAnimatedArtwork,
+                  onSetDynamicAlbumTheme = viewModel::setDynamicAlbumTheme,
+                  onSetSaveStrategy = viewModel::setLyricoSaveStrategy,
+                  onScanMediaStore = viewModel::scanDeviceMediaStore,
+                  onAddFolder = viewModel::addMusicFolder,
+                  onRemoveFolder = viewModel::removeMusicFolder,
+                  onRescanLibrary = viewModel::rescanAllSources,
+                  onBatchDetectAnimatedCovers = viewModel::batchDetectMissingAnimatedCovers,
+                  onClearAnimatedCache = viewModel::clearAnimatedCoverCache,
+                  onUpdateArtistRules = viewModel::updateArtistRules,
+                  onOpenAiSettings = { navController.navigate(AiSettingsRoute) },
+                  onOpenLyricCustomization = { navController.navigate(LyricCustomizationRoute) },
+                  onOpenPluginManager = { navController.navigate(PluginManagerRoute) },
+                  onOpenAutoMixModels = { navController.navigate(AutoMixModelRoute) },
+                )
+              }
+
+              composable<AiSettingsRoute> {
+                AiSettingsScreen(
+                  settings = settings,
+                  offlinePacks = offlinePacks,
+                  downloadingPackCode = downloadingPackCode,
+                  isFetchingModels = isFetchingModels,
+                  isDarkTheme = isDark,
+                  onSelectProfile = viewModel::selectAiProfile,
+                  onSaveProfile = viewModel::saveAiProfile,
+                  onDeleteCustomProfile = viewModel::deleteCustomAiProfile,
+                  onFetchModels = viewModel::fetchModelsForProfile,
+                  onSetTranslationPreferences = viewModel::setTranslationPreferences,
+                  onRefreshOfflinePacks = viewModel::refreshOfflinePacks,
+                  onDownloadOfflinePack = viewModel::downloadOfflinePack,
+                  onDeleteOfflinePack = viewModel::deleteOfflinePack,
+                  onBack = { navController.popBackStack() },
+                )
+              }
+
+              composable<LyricCustomizationRoute> {
+                LyricCustomizationScreen(
+                  config = settings.lyricConfig,
+                  isDarkTheme = isDark,
+                  onUpdateConfig = viewModel::updateLyricConfig,
+                  onImportFont = viewModel::importCustomLyricFont,
+                  onRequestOverlayPermission = {
+                    val intent = viewModel.floatingOverlay.createOverlayPermissionIntent()
+                    runCatching { context.startActivity(intent) }
+                  },
+                  onBack = { navController.popBackStack() },
+                )
+              }
+
+              composable<PluginManagerRoute> {
+                PluginManagerScreen(
+                  plugins = plugins,
+                  settings = settings,
+                  isDarkTheme = isDark,
+                  onImportPlugin = viewModel::importLyricoPlugin,
+                  onToggleEnabled = viewModel::togglePluginEnabled,
+                  onMovePriority = viewModel::movePluginPriority,
+                  onUpdateConfig = viewModel::updatePluginConfig,
+                  onRemovePlugin = viewModel::removePlugin,
+                  onResetBuiltins = viewModel::resetBuiltinPlugins,
+                  onSetPreferredFormat = viewModel::setPreferredLyricFormat,
+                  onSetSaveStrategy = viewModel::setLyricoSaveStrategy,
+                  onSetMatchPreferences = viewModel::setLyricoMatchPreferences,
+                  onTestPlugin = viewModel::testPluginSearch,
+                  onBack = { navController.popBackStack() },
+                )
+              }
+
+              composable<AutoMixModelRoute> {
+                AutoMixModelScreen(
+                  settings = settings,
+                  modelStatuses = modelStatuses,
+                  analyzedFeatures = audioFeatures,
+                  isAnalyzing = isAnalyzing,
+                  analysisProgress = analysisProgress,
+                  isDarkTheme = isDark,
+                  onDownloadModel = viewModel::downloadAutoMixModel,
+                  onPauseDownload = viewModel::pauseAutoMixDownload,
+                  onImportOnnx = viewModel::importLocalOnnxModel,
+                  onDeleteModel = viewModel::deleteAutoMixModel,
+                  onRunAnalysis = viewModel::runLibraryAnalysisNow,
+                  onSetBackgroundStrategy = viewModel::setBackgroundAnalysisStrategy,
+                  onUpdateTransitionSettings = viewModel::setTransitionSettings,
+                  onBack = { navController.popBackStack() },
+                )
+              }
+            }
+          }
+        }
+
+        if (showBottomDock) {
+          val curTrack = playbackState.currentTrack
+          val miniState =
+            curTrack?.let { t ->
+              val dur = playbackState.durationMs.coerceAtLeast(1L)
+              MiniPlayerDockState(
+                title = t.title,
+                artist = t.artist,
                 isPlaying = playbackState.isPlaying,
-                initialSelectedAlbumKey = pendingAlbumKeyForLibrary,
-                onConsumeInitialAlbumKey = { pendingAlbumKeyForLibrary = null },
-                isDarkTheme = isDark,
-                isScanning = isScanning,
-                scanDetail = scanDetail,
-                listState = libraryListState,
-                onPlayQueue = viewModel::playTrackList,
-                onScanMediaStore = viewModel::scanDeviceMediaStore,
-                onAddFolder = viewModel::addMusicFolder,
-                onSeedDemos = viewModel::seedSampleDemoTracks,
-                onCreatePlaylist = viewModel::createPlaylist,
-                onRefreshAlbumAnimatedCover = viewModel::refreshAnimatedCoverForAlbum,
-                onImportAlbumAnimatedMp4 = viewModel::importLocalAnimatedCoverForAlbum,
+                progress = (playbackState.positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f),
+                audioEnergy = playbackState.audioEnergy,
+                autoMixActiveLabel = playbackState.autoMixState.statusLabel,
               )
             }
 
-            composable<SearchRoute> {
-              SearchScreen(
-                tracks = tracks,
-                albums = albums,
-                features = audioFeatures,
-                activeTrackId = playbackState.currentTrack?.id,
-                isDarkTheme = isDark,
-                listState = searchListState,
-                onPlayQueue = viewModel::playTrackList,
-                onOpenAlbum = ::openAlbumInLibrary,
-              )
-            }
-
-            composable<MeRoute> {
-              SettingsScreen(
-                settings = settings,
-                pluginCount = plugins.size,
-                analyzedCount = audioFeatures.size,
-                totalTracksCount = tracks.size,
-                totalAlbumsCount = albums.size,
-                cachedAnimatedAlbumsCount = albums.count { !it.animatedCoverPath.isNullOrBlank() },
-                animatedCacheSizeMb = viewModel.getAnimatedCacheSizeMb(),
-                isDarkTheme = isDark,
-                listState = meListState,
-                onSetAppearance = viewModel::setAppearanceMode,
-                onSetAutoAnimatedArtwork = viewModel::setAutoAnimatedArtwork,
-                onSetDynamicAlbumTheme = viewModel::setDynamicAlbumTheme,
-                onSetSaveStrategy = viewModel::setLyricoSaveStrategy,
-                onScanMediaStore = viewModel::scanDeviceMediaStore,
-                onAddFolder = viewModel::addMusicFolder,
-                onRemoveFolder = viewModel::removeMusicFolder,
-                onRescanLibrary = viewModel::rescanAllSources,
-                onBatchDetectAnimatedCovers = viewModel::batchDetectMissingAnimatedCovers,
-                onClearAnimatedCache = viewModel::clearAnimatedCoverCache,
-                onUpdateArtistRules = viewModel::updateArtistRules,
-                onOpenLyricCustomization = { navController.navigate(LyricCustomizationRoute) },
-                onOpenPluginManager = { navController.navigate(PluginManagerRoute) },
-                onOpenAutoMixModels = { navController.navigate(AutoMixModelRoute) },
-              )
-            }
-
-            composable<LyricCustomizationRoute> {
-              LyricCustomizationScreen(
-                config = settings.lyricConfig,
-                isDarkTheme = isDark,
-                onUpdateConfig = viewModel::updateLyricConfig,
-                onImportFont = viewModel::importCustomLyricFont,
-                onRequestOverlayPermission = {
-                  val intent = viewModel.floatingOverlay.createOverlayPermissionIntent()
-                  runCatching { context.startActivity(intent) }
-                },
-                onBack = { navController.popBackStack() },
-              )
-            }
-
-            composable<PluginManagerRoute> {
-              PluginManagerScreen(
-                plugins = plugins,
-                isDarkTheme = isDark,
-                onImportPlugin = viewModel::importLyricoPlugin,
-                onToggleEnabled = viewModel::togglePluginEnabled,
-                onMovePriority = viewModel::movePluginPriority,
-                onUpdateConfig = viewModel::updatePluginConfig,
-                onRemovePlugin = viewModel::removePlugin,
-                onBack = { navController.popBackStack() },
-              )
-            }
-
-            composable<AutoMixModelRoute> {
-              AutoMixModelScreen(
-                settings = settings,
-                modelStatuses = modelStatuses,
-                analyzedFeatures = audioFeatures,
-                isAnalyzing = isAnalyzing,
-                analysisProgress = analysisProgress,
-                isDarkTheme = isDark,
-                onDownloadModel = viewModel::downloadAutoMixModel,
-                onPauseDownload = viewModel::pauseAutoMixDownload,
-                onImportOnnx = viewModel::importLocalOnnxModel,
-                onDeleteModel = viewModel::deleteAutoMixModel,
-                onRunAnalysis = viewModel::runLibraryAnalysisNow,
-                onUpdateTransitionSettings = viewModel::setTransitionSettings,
-                onBack = { navController.popBackStack() },
-              )
-            }
-          }
+          LiquidMergingBottomDock(
+            navItems = navItems,
+            selectedNavId = selectedNavId,
+            onSelectNav = { id ->
+              val route: Any =
+                when (id) {
+                  "library" -> LibraryRoute
+                  "search" -> SearchRoute
+                  "me" -> MeRoute
+                  else -> HomeRoute
+                }
+              navController.navigate(route) {
+                popUpTo(HomeRoute) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+              }
+            },
+            miniPlayer = miniState,
+            isScrolledDown = isScrolledDown,
+            scrollOffsetPx = scrollOffsetPx,
+            isDarkTheme = isDark,
+            onOpenNowPlaying = { showNowPlaying = true },
+            onTogglePlayPause = viewModel::togglePlayPause,
+            onSkipNext = viewModel::skipNext,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            artworkContent = {
+              TrackArtworkBox(coverPath = curTrack?.coverPath, modifier = Modifier.fillMaxSize())
+            },
+          )
         }
-      }
 
-      if (showBottomDock) {
-        val curTrack = playbackState.currentTrack
-        val miniState =
-          curTrack?.let { t ->
-            val dur = playbackState.durationMs.coerceAtLeast(1L)
-            MiniPlayerDockState(
-              title = t.title,
-              artist = t.artist,
-              isPlaying = playbackState.isPlaying,
-              progress = (playbackState.positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f),
-              audioEnergy = playbackState.audioEnergy,
-              autoMixActiveLabel = playbackState.autoMixState.statusLabel,
-            )
-          }
-
-        LiquidMergingBottomDock(
-          navItems = navItems,
-          selectedNavId = selectedNavId,
-          onSelectNav = { id ->
-            val route: Any =
-              when (id) {
-                "library" -> LibraryRoute
-                "search" -> SearchRoute
-                "me" -> MeRoute
-                else -> HomeRoute
+        AnimatedVisibility(
+          visible = showNowPlaying,
+          enter = slideInVertically(spring(dampingRatio = 0.82f, stiffness = 320f)) { it },
+          exit = slideOutVertically(spring(dampingRatio = 0.85f, stiffness = 360f)) { it },
+        ) {
+          BackHandler { showNowPlaying = false }
+          val activeEntity = tracks.firstOrNull { it.id == playbackState.currentTrack?.id }
+          NowPlayingScreen(
+            playbackState = playbackState,
+            activeAlbum = activeAlbum,
+            activeLyrics = activeLyrics,
+            trackOffsetMs = activeEntity?.lyricOffsetMs ?: 0L,
+            isCurrentTrackFavorite = activeEntity?.isFavorite ?: false,
+            isTranslatingLyrics = isTranslatingLyrics,
+            coverStyle = settings.coverStyle,
+            lyricConfig = settings.lyricConfig,
+            meshPalette = meshPalette,
+            isDarkTheme = isDark,
+            plugins = plugins,
+            manualSearchResults = manualSearchResults,
+            isSearchingManualLyrics = isSearchingManualLyrics,
+            sleepTimerRemainingMs = sleepTimerRemainingMs,
+            sleepAtEndOfTrack = sleepAtEndOfTrack,
+            onDismiss = { showNowPlaying = false },
+            onTogglePlayPause = viewModel::togglePlayPause,
+            onSeekToMs = viewModel::seekTo,
+            onSkipNext = viewModel::skipNext,
+            onSkipPrevious = viewModel::skipPrevious,
+            onToggleShuffle = viewModel::toggleShuffle,
+            onCycleRepeatMode = viewModel::cycleRepeatMode,
+            onToggleFavorite = viewModel::toggleTrackFavorite,
+            onToggleCoverStyle = {
+              val next =
+                if (settings.coverStyle == com.aura.music.data.HalcyonCoverStyle.ROUNDED_SQUARE) {
+                  com.aura.music.data.HalcyonCoverStyle.IMMERSIVE_LARGE
+                } else {
+                  com.aura.music.data.HalcyonCoverStyle.ROUNDED_SQUARE
+                }
+              viewModel.setCoverStyle(next)
+            },
+            onSetPlaybackSpeed = viewModel::setPlaybackSpeed,
+            onCycleTransitionMode = {
+              val next =
+                when (settings.transitionMode) {
+                  TransitionMode.AUTO_MIX -> TransitionMode.FIXED_CROSSFADE
+                  TransitionMode.FIXED_CROSSFADE -> TransitionMode.GAPLESS_CUT
+                  TransitionMode.GAPLESS_CUT -> TransitionMode.AUTO_MIX
+                }
+              viewModel.setTransitionMode(next)
+            },
+            onAdjustLyricOffset = { delta ->
+              activeEntity?.let { viewModel.adjustTrackLyricOffset(it.id, delta) }
+            },
+            onResetLyricOffset = {
+              activeEntity?.let { viewModel.resetTrackLyricOffset(it.id) }
+            },
+            onFetchLyricsWithLyrico = viewModel::forceFetchLyricsWithLyrico,
+            onSearchLyricsManually = viewModel::searchLyricsManually,
+            onApplyManualLyricCandidate = viewModel::applyManualLyricCandidate,
+            onTranslateOrToggleLyrics = viewModel::translateOrToggleActiveLyrics,
+            onRefreshAnimatedCover = viewModel::refreshAnimatedCoverForAlbum,
+            onPlayQueueIndex = { idx ->
+              val queueTracks =
+                playbackState.queue.mapNotNull { q -> tracks.firstOrNull { it.id == q.id } }
+              if (queueTracks.isNotEmpty()) {
+                viewModel.playTrackList(queueTracks, idx)
               }
-            navController.navigate(route) {
-              popUpTo(HomeRoute) { saveState = true }
-              launchSingleTop = true
-              restoreState = true
-            }
-          },
-          miniPlayer = miniState,
-          isScrolledDown = isScrolledDown,
-          scrollOffsetPx = scrollOffsetPx,
-          isDarkTheme = isDark,
-          onOpenNowPlaying = { showNowPlaying = true },
-          onTogglePlayPause = viewModel::togglePlayPause,
-          onSkipNext = viewModel::skipNext,
-          modifier = Modifier.align(Alignment.BottomCenter),
-          artworkContent = {
-            TrackArtworkBox(coverPath = curTrack?.coverPath, modifier = Modifier.fillMaxSize())
-          },
-        )
-      }
-
-      AnimatedVisibility(
-        visible = showNowPlaying,
-        enter = slideInVertically(spring(dampingRatio = 0.82f, stiffness = 320f)) { it },
-        exit = slideOutVertically(spring(dampingRatio = 0.85f, stiffness = 360f)) { it },
-      ) {
-        BackHandler { showNowPlaying = false }
-        val activeEntity = tracks.firstOrNull { it.id == playbackState.currentTrack?.id }
-        NowPlayingScreen(
-          playbackState = playbackState,
-          activeAlbum = activeAlbum,
-          activeLyrics = activeLyrics,
-          trackOffsetMs = activeEntity?.lyricOffsetMs ?: 0L,
-          lyricConfig = settings.lyricConfig,
-          meshPalette = meshPalette,
-          isDarkTheme = isDark,
-          allTracks = tracks,
-          onDismiss = { showNowPlaying = false },
-          onTogglePlayPause = viewModel::togglePlayPause,
-          onSeekToMs = viewModel::seekTo,
-          onSkipNext = viewModel::skipNext,
-          onSkipPrevious = viewModel::skipPrevious,
-          onCycleTransitionMode = {
-            val next =
-              when (settings.transitionMode) {
-                TransitionMode.AUTO_MIX -> TransitionMode.FIXED_CROSSFADE
-                TransitionMode.FIXED_CROSSFADE -> TransitionMode.GAPLESS_CUT
-                TransitionMode.GAPLESS_CUT -> TransitionMode.AUTO_MIX
-              }
-            viewModel.setTransitionMode(next)
-          },
-          onAdjustLyricOffset = { delta ->
-            activeEntity?.let { viewModel.adjustTrackLyricOffset(it.id, delta) }
-          },
-          onResetLyricOffset = {
-            activeEntity?.let { viewModel.resetTrackLyricOffset(it.id) }
-          },
-          onFetchLyricsWithLyrico = viewModel::forceFetchLyricsWithLyrico,
-          onRefreshAnimatedCover = viewModel::refreshAnimatedCoverForAlbum,
-          onPlayQueueIndex = { idx ->
-            val queueTracks =
-              playbackState.queue.mapNotNull { q -> tracks.firstOrNull { it.id == q.id } }
-            if (queueTracks.isNotEmpty()) {
-              viewModel.playTrackList(queueTracks, idx)
-            }
-          },
-        )
+            },
+            onStartSleepTimerMinutes = viewModel::startSleepTimerMinutes,
+            onSleepAtEndOfTrack = viewModel::setSleepAtEndOfTrack,
+            onCancelSleepTimer = viewModel::cancelSleepTimer,
+            onOpenAiSettings = {
+              showNowPlaying = false
+              navController.navigate(AiSettingsRoute)
+            },
+            onOpenAlbumInLibrary = { albumKey ->
+              showNowPlaying = false
+              openAlbumInLibrary(albumKey)
+            },
+          )
+        }
       }
     }
   }

@@ -2,11 +2,16 @@ package com.aura.audio
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
 
 /**
  * Broadcasts synchronized active lyric lines for system status bar lyric protocols
@@ -53,6 +58,9 @@ object AudioEngineLocator {
   var playerManager: DualDeckPlayerManager? = null
     private set
 
+  @Volatile
+  private var controllerFuture: ListenableFuture<MediaController>? = null
+
   fun getOrCreate(context: Context): DualDeckPlayerManager {
     return playerManager ?: synchronized(this) {
       playerManager ?: DualDeckPlayerManager(context.applicationContext).also {
@@ -60,17 +68,51 @@ object AudioEngineLocator {
       }
     }
   }
+
+  /**
+   * Connects a MediaController to PlaybackService via SessionToken so Media3 automatically
+   * binds the MediaSessionService and promotes it to foreground while playing.
+   */
+  fun ensureSessionConnected(context: Context) {
+    val appCtx = context.applicationContext
+    if (controllerFuture != null) return
+    synchronized(this) {
+      if (controllerFuture != null) return
+      runCatching {
+        val token = SessionToken(appCtx, ComponentName(appCtx, PlaybackService::class.java))
+        controllerFuture = MediaController.Builder(appCtx, token).buildAsync()
+      }
+    }
+  }
 }
 
 class PlaybackService : MediaSessionService() {
   private var mediaSession: MediaSession? = null
+  private var managerRef: DualDeckPlayerManager? = null
 
   override fun onCreate() {
     super.onCreate()
     createPlaybackChannel()
     runCatching {
       val manager = AudioEngineLocator.getOrCreate(this)
-      mediaSession = MediaSession.Builder(this, manager.activePlayer).build()
+      managerRef = manager
+      val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+      val builder = MediaSession.Builder(this, manager.activePlayer)
+      if (launchIntent != null) {
+        val pi =
+          PendingIntent.getActivity(
+            this,
+            1001,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+          )
+        builder.setSessionActivity(pi)
+      }
+      val session = builder.build()
+      mediaSession = session
+      manager.onActivePlayerChanged = { newPlayer ->
+        runCatching { session.player = newPlayer }
+      }
     }
   }
 
@@ -78,7 +120,15 @@ class PlaybackService : MediaSessionService() {
     return mediaSession
   }
 
+  override fun onTaskRemoved(rootIntent: Intent?) {
+    val player = mediaSession?.player
+    if (player == null || !player.playWhenReady || player.playbackState == androidx.media3.common.Player.STATE_ENDED) {
+      stopSelf()
+    }
+  }
+
   override fun onDestroy() {
+    managerRef?.onActivePlayerChanged = null
     runCatching {
       mediaSession?.release()
     }

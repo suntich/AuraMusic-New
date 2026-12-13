@@ -69,6 +69,7 @@ import com.aura.music.data.AlbumEntity
 import com.aura.music.data.TrackEntity
 import com.aura.music.ui.components.AnimatedAlbumArtwork
 import com.aura.music.ui.components.TrackArtworkBox
+import com.aura.music.ui.i18n.LocalAuraStrings
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -94,6 +95,7 @@ fun HomeScreen(
   onRunAnalysis: () -> Unit,
 ) {
   val context = LocalContext.current
+  val s = LocalAuraStrings.current
   val fg = MaterialTheme.colorScheme.onBackground
   val subFg = MaterialTheme.colorScheme.onSurfaceVariant
   val accent = MaterialTheme.colorScheme.primary
@@ -171,7 +173,7 @@ fun HomeScreen(
         Column(modifier = Modifier.weight(1f)) {
           Text(text = "AuraMusic", style = MaterialTheme.typography.displaySmall, color = fg)
           Text(
-            text = "本地无损直放 · 专辑取色主题 · 动态封面库包",
+            text = s.homeSubtitle,
             color = subFg,
             fontSize = 12.sp,
           )
@@ -253,14 +255,14 @@ fun HomeScreen(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
               Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                  text = if (playbackState.isPlaying) "正在播放" else "已暂停",
+                  text = if (playbackState.isPlaying) s.nowPlayingBadge else s.pausedBadge,
                   color = accent,
                   fontSize = 11.sp,
                   fontWeight = FontWeight.Bold,
                 )
                 if (!activeAlbum?.animatedCoverPath.isNullOrBlank() || !activeAlbum?.animatedCoverUrl.isNullOrBlank()) {
                   Text(
-                    text = if (!activeAlbum?.animatedCoverPath.isNullOrBlank()) "· 动态封面已缓存" else "· 动态封面串流",
+                    text = if (!activeAlbum?.animatedCoverPath.isNullOrBlank()) s.animatedCachedTag else s.animatedStreamTag,
                     color = MaterialTheme.colorScheme.tertiary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -314,7 +316,7 @@ fun HomeScreen(
             )
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-              Text("一键直接播放本机音乐", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+              Text(s.oneTapPlayLocal, color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
               Text(
                 featuredTrack.title,
                 color = cardFg,
@@ -324,7 +326,7 @@ fun HomeScreen(
                 overflow = TextOverflow.Ellipsis,
               )
               Text(
-                "${featuredTrack.artist} · 共 ${distinctTracks.size} 首本地曲目",
+                "${featuredTrack.artist} · ${s.playlistTracksCount(distinctTracks.size)}",
                 color = cardFg.copy(alpha = 0.72f),
                 fontSize = 12.sp,
                 maxLines = 1,
@@ -356,9 +358,9 @@ fun HomeScreen(
               Icon(Icons.Rounded.LibraryMusic, contentDescription = null, tint = accent, modifier = Modifier.size(26.dp))
               Spacer(Modifier.width(10.dp))
               Column {
-                Text("直接扫描播放本机歌曲", color = cardFg, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(s.scanLocalMusicTitle, color = cardFg, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                 Text(
-                  "授权读取本机音频文件即可自动入库、识别专辑封面与逐字歌词。",
+                  s.scanLocalMusicDesc,
                   color = cardFg.copy(alpha = 0.72f),
                   fontSize = 12.sp,
                 )
@@ -366,7 +368,7 @@ fun HomeScreen(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
               LiquidGlassPillButton(
-                text = "扫描本机音乐",
+                text = s.scanLocalBtn,
                 icon = Icons.Rounded.Refresh,
                 isDarkTheme = isDarkTheme,
                 highlighted = true,
@@ -374,7 +376,7 @@ fun HomeScreen(
                 onClick = { triggerMediaStoreScan() },
               )
               LiquidGlassPillButton(
-                text = "选择文件夹",
+                text = s.chooseFolderBtn,
                 icon = Icons.Rounded.CreateNewFolder,
                 isDarkTheme = isDarkTheme,
                 modifier = Modifier.weight(1f),
@@ -382,7 +384,7 @@ fun HomeScreen(
               )
             }
             LiquidGlassPillButton(
-              text = "加载无损 TTML 演示音轨体验",
+              text = s.seedDemoBtn,
               icon = Icons.Rounded.GraphicEq,
               isDarkTheme = isDarkTheme,
               modifier = Modifier.fillMaxWidth().testTag("home_seed_demos"),
@@ -398,7 +400,7 @@ fun HomeScreen(
       item {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
           LiquidGlassPillButton(
-            text = "和声 Auto Mix",
+            text = s.harmonicAutoMixBtn,
             icon = Icons.Rounded.GraphicEq,
             isDarkTheme = isDarkTheme,
             highlighted = true,
@@ -411,7 +413,7 @@ fun HomeScreen(
             },
           )
           LiquidGlassPillButton(
-            text = "扫描新歌",
+            text = s.scanNewTracksBtn,
             icon = Icons.Rounded.FolderOpen,
             isDarkTheme = isDarkTheme,
             modifier = Modifier.weight(1f),
@@ -429,9 +431,9 @@ fun HomeScreen(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-          Text("专辑库包 (${albums.size})", style = MaterialTheme.typography.titleLarge, color = fg)
+          Text(s.albumPackagesCount(albums.size), style = MaterialTheme.typography.titleLarge, color = fg)
           Text(
-            text = "${albums.count { !it.animatedCoverPath.isNullOrBlank() }} 张动态封面已缓存",
+            text = s.animatedCoversCachedCount(albums.count { !it.animatedCoverPath.isNullOrBlank() }),
             color = accent,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
@@ -514,7 +516,7 @@ fun HomeScreen(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-          Text("直接播放本机歌曲", style = MaterialTheme.typography.titleLarge, color = fg)
+          Text(s.playLocalTracksHeading, style = MaterialTheme.typography.titleLarge, color = fg)
           Row(
             modifier =
               Modifier
@@ -526,7 +528,7 @@ fun HomeScreen(
           ) {
             Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = accent, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(4.dp))
-            Text("分析 BPM/和声", color = accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Text(s.analyzeBpmKeyBtn, color = accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
           }
         }
       }

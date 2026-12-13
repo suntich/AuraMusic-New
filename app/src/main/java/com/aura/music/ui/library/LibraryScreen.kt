@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -80,15 +81,16 @@ import com.aura.music.data.PlaylistEntity
 import com.aura.music.data.TrackEntity
 import com.aura.music.ui.components.AnimatedAlbumArtwork
 import com.aura.music.ui.components.TrackArtworkBox
+import com.aura.music.ui.i18n.LocalAuraStrings
 import kotlin.math.roundToInt
 
-enum class LibraryCategory(val label: String, val icon: ImageVector) {
-  ALL("全部歌曲", Icons.Rounded.MusicNote),
-  ALBUMS("专辑库包", Icons.Rounded.Album),
-  ARTISTS("艺人", Icons.Rounded.Person),
-  GENRES("流派", Icons.Rounded.Category),
-  PLAYLISTS("播放列表", Icons.AutoMirrored.Rounded.QueueMusic),
-  FOLDERS("文件夹", Icons.Rounded.Folder),
+enum class LibraryCategory(val icon: ImageVector) {
+  ALL(Icons.Rounded.MusicNote),
+  ALBUMS(Icons.Rounded.Album),
+  ARTISTS(Icons.Rounded.Person),
+  GENRES(Icons.Rounded.Category),
+  PLAYLISTS(Icons.AutoMirrored.Rounded.QueueMusic),
+  FOLDERS(Icons.Rounded.Folder),
 }
 
 @Composable
@@ -96,9 +98,13 @@ fun LibraryScreen(
   tracks: List<TrackEntity>,
   albums: List<AlbumEntity>,
   playlists: List<PlaylistEntity>,
+  playlistTrackCounts: Map<String, Int>,
+  activePlaylistTracks: List<TrackEntity>,
   features: Map<String, TrackAudioFeatures>,
   activeTrackId: String?,
   isPlaying: Boolean,
+  activeAiLabel: String?,
+  isGeneratingPlaylist: Boolean,
   initialSelectedAlbumKey: String?,
   onConsumeInitialAlbumKey: () -> Unit,
   isDarkTheme: Boolean,
@@ -110,19 +116,26 @@ fun LibraryScreen(
   onAddFolder: (Uri) -> Unit,
   onSeedDemos: () -> Unit,
   onCreatePlaylist: (String, List<String>) -> Unit,
+  onGenerateAiPlaylist: (String, Int, () -> Unit) -> Unit,
+  onSelectPlaylist: (String?) -> Unit,
+  onDeletePlaylist: (String) -> Unit,
   onRefreshAlbumAnimatedCover: (AlbumEntity) -> Unit,
   onImportAlbumAnimatedMp4: (String, Uri) -> Unit,
 ) {
   val context = LocalContext.current
+  val s = LocalAuraStrings.current
   var searchQuery by remember { mutableStateOf("") }
   var selectedCategory by remember { mutableStateOf(LibraryCategory.ALL) }
   var selectedFilterValue by remember { mutableStateOf<String?>(null) }
   var selectedAlbumKey by remember { mutableStateOf<String?>(null) }
+  var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
+  var showCreatePlaylistSheet by remember { mutableStateOf(false) }
 
   LaunchedEffect(initialSelectedAlbumKey) {
     if (!initialSelectedAlbumKey.isNullOrBlank()) {
       selectedCategory = LibraryCategory.ALBUMS
       selectedFilterValue = null
+      selectedPlaylistId = null
       selectedAlbumKey = initialSelectedAlbumKey
       onConsumeInitialAlbumKey()
     }
@@ -174,9 +187,20 @@ fun LibraryScreen(
       albums.firstOrNull { it.albumKey == selectedAlbumKey }
     }
 
+  val selectedPlaylist =
+    remember(playlists, selectedPlaylistId) {
+      playlists.firstOrNull { it.id == selectedPlaylistId }
+    }
+
   val filteredTracks =
-    remember(distinctTracks, searchQuery, selectedCategory, selectedFilterValue, selectedAlbumKey) {
-      distinctTracks.filter { track ->
+    remember(distinctTracks, searchQuery, selectedCategory, selectedFilterValue, selectedAlbumKey, selectedPlaylistId, activePlaylistTracks) {
+      val source =
+        if (selectedCategory == LibraryCategory.PLAYLISTS && selectedPlaylistId != null) {
+          activePlaylistTracks
+        } else {
+          distinctTracks
+        }
+      source.filter { track ->
         val matchesQuery =
           searchQuery.isBlank() ||
             track.title.contains(searchQuery, true) ||
@@ -186,6 +210,8 @@ fun LibraryScreen(
           when {
             selectedCategory == LibraryCategory.ALBUMS && selectedAlbumKey != null ->
               track.albumKey == selectedAlbumKey
+            selectedCategory == LibraryCategory.PLAYLISTS && selectedPlaylistId != null ->
+              true
             selectedFilterValue == null -> true
             selectedCategory == LibraryCategory.ARTISTS ->
               track.splitArtistsPipe.contains("|${selectedFilterValue}|", ignoreCase = true) ||
@@ -199,13 +225,13 @@ fun LibraryScreen(
       }.sortedWith(
         compareBy<TrackEntity>(
           { if (selectedAlbumKey != null) it.trackNumber else 0 },
-          { it.title },
+          { if (selectedPlaylistId != null) "" else it.title },
         )
       )
     }
 
   val distinctBuckets: List<Pair<String, Int>> =
-    remember(distinctTracks, playlists, selectedCategory) {
+    remember(distinctTracks, selectedCategory) {
       when (selectedCategory) {
         LibraryCategory.ARTISTS -> {
           val map = linkedMapOf<String, Int>()
@@ -222,9 +248,7 @@ fun LibraryScreen(
           distinctTracks.groupBy { it.folderTreeUri ?: "Demo Storage" }.entries.map {
             it.key to it.value.size
           }
-        LibraryCategory.PLAYLISTS ->
-          playlists.map { it.name to 0 }
-        LibraryCategory.ALL, LibraryCategory.ALBUMS -> emptyList()
+        LibraryCategory.ALL, LibraryCategory.ALBUMS, LibraryCategory.PLAYLISTS -> emptyList()
       }
     }
 
@@ -243,12 +267,12 @@ fun LibraryScreen(
       ) {
         Column {
           Text(
-            text = "歌曲库",
+            text = s.libraryTitle,
             style = MaterialTheme.typography.displaySmall,
             color = fg,
           )
           Text(
-            text = "${distinctTracks.size} 首歌曲 · ${albums.size} 个专辑库包",
+            text = s.libraryStats(distinctTracks.size, albums.size),
             color = subFg,
             fontSize = 12.sp,
           )
@@ -262,13 +286,13 @@ fun LibraryScreen(
             },
             modifier = Modifier.size(48.dp).testTag("library_scan_mediastore_btn"),
           ) {
-            Icon(Icons.Rounded.Refresh, contentDescription = "扫描本机歌曲", tint = accent)
+            Icon(Icons.Rounded.Refresh, contentDescription = s.scanLocalBtn, tint = accent)
           }
           IconButton(
             onClick = { folderPicker.launch(null) },
             modifier = Modifier.size(48.dp).testTag("library_add_folder_btn"),
           ) {
-            Icon(Icons.Rounded.CreateNewFolder, contentDescription = "添加音乐文件夹", tint = accent)
+            Icon(Icons.Rounded.CreateNewFolder, contentDescription = s.chooseFolderBtn, tint = accent)
           }
         }
       }
@@ -291,7 +315,7 @@ fun LibraryScreen(
         Spacer(Modifier.width(10.dp))
         Box(modifier = Modifier.weight(1f)) {
           if (searchQuery.isEmpty()) {
-            Text("在当前库中筛选歌名、专辑或艺人...", color = subFg, fontSize = 14.sp)
+            Text(s.librarySearchHint, color = subFg, fontSize = 14.sp)
           }
           BasicTextField(
             value = searchQuery,
@@ -326,6 +350,15 @@ fun LibraryScreen(
             pair.forEach { cat ->
               val selected = selectedCategory == cat
               val tileTint = if (selected) accent.copy(alpha = 0.24f) else cardTint
+              val catLabel =
+                when (cat) {
+                  LibraryCategory.ALL -> s.catAll
+                  LibraryCategory.ALBUMS -> s.catAlbums
+                  LibraryCategory.ARTISTS -> s.catArtists
+                  LibraryCategory.GENRES -> s.catGenres
+                  LibraryCategory.PLAYLISTS -> s.catPlaylists
+                  LibraryCategory.FOLDERS -> s.catFolders
+                }
               Row(
                 modifier =
                   Modifier
@@ -338,6 +371,8 @@ fun LibraryScreen(
                       selectedCategory = cat
                       selectedFilterValue = null
                       selectedAlbumKey = null
+                      selectedPlaylistId = null
+                      onSelectPlaylist(null)
                     }
                     .padding(horizontal = 14.dp)
                     .testTag("category_${cat.name}"),
@@ -345,13 +380,13 @@ fun LibraryScreen(
               ) {
                 Icon(
                   imageVector = cat.icon,
-                  contentDescription = cat.label,
+                  contentDescription = catLabel,
                   tint = if (selected) accent else fg.copy(alpha = 0.85f),
                   modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
-                  text = cat.label,
+                  text = catLabel,
                   color = fg,
                   fontSize = 14.sp,
                   fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
@@ -364,7 +399,7 @@ fun LibraryScreen(
       }
     }
 
-    // 专辑库包列表视图（记住专辑名称、专辑作家及动态封面缓存状态）
+    // 专辑库包列表视图
     if (selectedCategory == LibraryCategory.ALBUMS && selectedAlbumKey == null) {
       if (filteredAlbums.isEmpty()) {
         item {
@@ -375,7 +410,7 @@ fun LibraryScreen(
                 .liquidGlass(style = LiquidGlassStyle(cornerRadius = 22.dp, tintColor = cardTint, isDarkBehind = isDarkTheme))
                 .padding(20.dp),
           ) {
-            Text("暂无专辑记录，扫描歌曲后将按「专辑名称 + 专辑作家」自动建包。", color = subFg, fontSize = 13.sp)
+            Text(s.searchEmptyTracks, color = subFg, fontSize = 13.sp)
           }
         }
       } else {
@@ -414,16 +449,9 @@ fun LibraryScreen(
                     ) {
                       Icon(
                         Icons.Rounded.MotionPhotosAuto,
-                        contentDescription = "动态封面",
+                        contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(12.dp),
-                      )
-                      Spacer(Modifier.width(3.dp))
-                      Text(
-                        text = if (hasCachedMotion) "已缓存" else "在线",
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
                       )
                     }
                   }
@@ -445,7 +473,7 @@ fun LibraryScreen(
                   overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                  text = "${album.trackCount} 首 · ${if (hasCachedMotion) "本地动态封面" else "待检测"}",
+                  text = s.playlistTracksCount(album.trackCount),
                   color = if (hasCachedMotion) accent else subFg,
                   fontSize = 11.sp,
                   maxLines = 1,
@@ -458,7 +486,7 @@ fun LibraryScreen(
       }
     }
 
-    // 单个专辑库包详情视图（展示动态专辑封面实时预览 + 联网探测 + 手动导入 MP4）
+    // 单个专辑库包详情视图
     if (selectedCategory == LibraryCategory.ALBUMS && selectedAlbum != null) {
       item {
         val alb = selectedAlbum
@@ -477,10 +505,10 @@ fun LibraryScreen(
               onClick = { selectedAlbumKey = null },
               modifier = Modifier.size(40.dp),
             ) {
-              Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回专辑列表", tint = fg)
+              Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = s.back, tint = fg)
             }
             Spacer(Modifier.width(6.dp))
-            Text("专辑库包详情", color = accent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(s.albumDetailTitle, color = accent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
           }
 
           Row(verticalAlignment = Alignment.CenterVertically) {
@@ -496,20 +524,13 @@ fun LibraryScreen(
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
               Text(alb.albumName, color = fg, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 2)
-              Text("专辑作者：${alb.albumArtist}", color = subFg, fontSize = 13.sp, maxLines = 1)
-              val statusLabel =
-                when {
-                  !alb.animatedCoverPath.isNullOrBlank() -> "动态封面：已永久缓存至本地"
-                  !alb.animatedCoverUrl.isNullOrBlank() -> "动态封面：在线流地址已记忆"
-                  else -> "动态封面：暂未匹配（支持自动或手动探测）"
-                }
-              Text(statusLabel, color = accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+              Text(alb.albumArtist, color = subFg, fontSize = 13.sp, maxLines = 1)
             }
           }
 
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LiquidGlassPillButton(
-              text = "播放整张专辑",
+              text = s.playAlbumBtn,
               icon = Icons.Rounded.PlayArrow,
               isDarkTheme = isDarkTheme,
               highlighted = true,
@@ -519,7 +540,7 @@ fun LibraryScreen(
               },
             )
             LiquidGlassPillButton(
-              text = "探测动态封面",
+              text = s.detectAnimatedCoverBtn,
               icon = Icons.Rounded.AutoAwesome,
               isDarkTheme = isDarkTheme,
               modifier = Modifier.weight(1f),
@@ -528,7 +549,7 @@ fun LibraryScreen(
           }
 
           LiquidGlassPillButton(
-            text = "从本地导入动态封面视频 (.mp4) 并记住此专辑",
+            text = s.importMp4CoverBtn,
             icon = Icons.Rounded.VideoLibrary,
             isDarkTheme = isDarkTheme,
             modifier = Modifier.fillMaxWidth(),
@@ -538,25 +559,129 @@ fun LibraryScreen(
       }
     }
 
-    // 艺人 / 流派 / 文件夹 / 播放列表 分组列表
-    if (selectedCategory != LibraryCategory.ALL &&
-      selectedCategory != LibraryCategory.ALBUMS &&
-      selectedFilterValue == null
-    ) {
-      if (selectedCategory == LibraryCategory.PLAYLISTS && distinctTracks.isNotEmpty()) {
+    // 播放列表管理视图（含「创建歌单 · 手动 / AI 智能生成歌单」）
+    if (selectedCategory == LibraryCategory.PLAYLISTS) {
+      if (selectedPlaylist == null) {
+        if (distinctTracks.isNotEmpty()) {
+          item {
+            LiquidGlassPillButton(
+              text = s.createPlaylistBtn,
+              icon = Icons.Rounded.AutoAwesome,
+              isDarkTheme = isDarkTheme,
+              highlighted = true,
+              modifier = Modifier.fillMaxWidth().testTag("open_create_playlist_sheet_btn"),
+              onClick = { showCreatePlaylistSheet = true },
+            )
+          }
+        }
+        itemsIndexed(playlists, key = { _, pl -> "pl_${pl.id}" }) { _, pl ->
+          val count = playlistTrackCounts[pl.id] ?: 0
+          Row(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .liquidGlass(
+                  style = LiquidGlassStyle(cornerRadius = 18.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
+                )
+                .gelPress {
+                  selectedPlaylistId = pl.id
+                  onSelectPlaylist(pl.id)
+                }
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .testTag("playlist_row_${pl.id}"),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(
+              imageVector = if (pl.isAiGenerated) Icons.Rounded.AutoAwesome else Icons.AutoMirrored.Rounded.QueueMusic,
+              contentDescription = null,
+              tint = accent,
+              modifier = Modifier.size(22.dp),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                  text = pl.name,
+                  color = fg,
+                  fontWeight = FontWeight.SemiBold,
+                  fontSize = 15.sp,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                if (pl.isAiGenerated) {
+                  Text(
+                    text = s.aiGeneratedBadge,
+                    color = accent,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier =
+                      Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(accent.copy(alpha = 0.16f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                  )
+                }
+              }
+              if (pl.description.isNotBlank()) {
+                Text(pl.description, color = subFg, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+              }
+              Text(s.playlistTracksCount(count), color = subFg, fontSize = 12.sp)
+            }
+            IconButton(
+              onClick = { onDeletePlaylist(pl.id) },
+              modifier = Modifier.size(44.dp),
+            ) {
+              Icon(Icons.Rounded.Delete, contentDescription = s.deletePackBtn, tint = subFg)
+            }
+          }
+        }
+      } else {
         item {
-          LiquidGlassPillButton(
-            text = "新建快捷混音播放列表",
-            icon = Icons.AutoMirrored.Rounded.QueueMusic,
-            isDarkTheme = isDarkTheme,
-            highlighted = true,
-            modifier = Modifier.fillMaxWidth(),
-            onClick = {
-              onCreatePlaylist("Aura 精选混音 #${playlists.size + 1}", distinctTracks.take(8).map { it.id })
-            },
-          )
+          Row(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .liquidGlass(
+                  style = LiquidGlassStyle(cornerRadius = 20.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
+                )
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            IconButton(
+              onClick = {
+                selectedPlaylistId = null
+                onSelectPlaylist(null)
+              },
+              modifier = Modifier.size(44.dp),
+            ) {
+              Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = s.back, tint = fg)
+            }
+            Column(modifier = Modifier.weight(1f)) {
+              Text(selectedPlaylist.name, color = fg, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+              if (selectedPlaylist.description.isNotBlank()) {
+                Text(selectedPlaylist.description, color = subFg, fontSize = 12.sp, maxLines = 2)
+              }
+            }
+            if (filteredTracks.isNotEmpty()) {
+              LiquidGlassPillButton(
+                text = s.playAlbumBtn,
+                icon = Icons.Rounded.PlayArrow,
+                isDarkTheme = isDarkTheme,
+                highlighted = true,
+                onClick = { onPlayQueue(filteredTracks, 0) },
+              )
+            }
+          }
         }
       }
+    }
+
+    // 艺人 / 流派 / 文件夹 分组列表
+    if (selectedCategory != LibraryCategory.ALL &&
+      selectedCategory != LibraryCategory.ALBUMS &&
+      selectedCategory != LibraryCategory.PLAYLISTS &&
+      selectedFilterValue == null
+    ) {
       itemsIndexed(distinctBuckets, key = { idx, pair -> "${selectedCategory.name}_${idx}_${pair.first}" }) { _, (rawKey, count) ->
         val displayLabel =
           if (selectedCategory == LibraryCategory.FOLDERS) {
@@ -576,7 +701,7 @@ fun LibraryScreen(
         ) {
           Text(text = displayLabel, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
           if (count > 0) {
-            Text(text = "$count 首", color = subFg, fontSize = 12.sp)
+            Text(text = s.playlistTracksCount(count), color = subFg, fontSize = 12.sp)
           }
         }
       }
@@ -584,24 +709,25 @@ fun LibraryScreen(
 
     if (selectedFilterValue != null) {
       item {
-        val labelDisplay =
+        val currentFilter = selectedFilterValue.orEmpty()
+        val labelDisplay: String =
           if (selectedCategory == LibraryCategory.FOLDERS) {
-            runCatching { Uri.parse(selectedFilterValue).lastPathSegment ?: selectedFilterValue }.getOrDefault(selectedFilterValue.orEmpty())
-          } else selectedFilterValue.orEmpty()
+            runCatching { Uri.parse(currentFilter).lastPathSegment ?: currentFilter }.getOrDefault(currentFilter)
+          } else currentFilter
         Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
           Text(
-            text = "${selectedCategory.label}：$labelDisplay",
+            text = labelDisplay,
             color = accent,
             fontWeight = FontWeight.SemiBold,
             fontSize = 14.sp,
             modifier = Modifier.weight(1f),
           )
           LiquidGlassPillButton(
-            text = "清除筛选",
+            text = s.clearFilter,
             isDarkTheme = isDarkTheme,
             onClick = { selectedFilterValue = null },
           )
@@ -629,14 +755,14 @@ fun LibraryScreen(
             tint = accent,
             modifier = Modifier.size(44.dp),
           )
-          Text("曲库暂无本地歌曲", color = fg, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+          Text(s.scanLocalMusicTitle, color = fg, fontWeight = FontWeight.Bold, fontSize = 18.sp)
           Text(
-            "直接扫描本机音频库或选择特定音乐文件夹，支持 FLAC / ALAC / WAV / MP3 / CUE 无损格式直放。",
+            s.scanLocalMusicDesc,
             color = subFg,
             fontSize = 13.sp,
           )
           LiquidGlassPillButton(
-            text = "一键扫描本机音乐",
+            text = s.scanLocalBtn,
             icon = Icons.Rounded.Refresh,
             isDarkTheme = isDarkTheme,
             highlighted = true,
@@ -648,14 +774,14 @@ fun LibraryScreen(
             },
           )
           LiquidGlassPillButton(
-            text = "选择本地文件夹 (SAF)",
+            text = s.chooseFolderBtn,
             icon = Icons.Rounded.CreateNewFolder,
             isDarkTheme = isDarkTheme,
             modifier = Modifier.fillMaxWidth(),
             onClick = { folderPicker.launch(null) },
           )
           LiquidGlassPillButton(
-            text = "加载无损演示曲目",
+            text = s.seedDemoBtn,
             icon = Icons.Rounded.GraphicEq,
             isDarkTheme = isDarkTheme,
             modifier = Modifier.fillMaxWidth(),
@@ -664,10 +790,9 @@ fun LibraryScreen(
         }
       }
     } else if (selectedCategory == LibraryCategory.ALL && selectedFilterValue == null && searchQuery.isBlank()) {
-      // 最近添加大封面双列网格
       item {
         Text(
-          text = "最近入库",
+          text = s.oneTapPlayLocal,
           style = MaterialTheme.typography.titleLarge,
           color = fg,
           modifier = Modifier.padding(top = 4.dp),
@@ -716,7 +841,7 @@ fun LibraryScreen(
 
       item {
         Text(
-          text = "全部歌曲 (${filteredTracks.size})",
+          text = "${s.catAll} (${filteredTracks.size})",
           style = MaterialTheme.typography.titleLarge,
           color = fg,
           modifier = Modifier.padding(top = 8.dp),
@@ -728,6 +853,7 @@ fun LibraryScreen(
     if (selectedCategory == LibraryCategory.ALL ||
       selectedFilterValue != null ||
       selectedAlbumKey != null ||
+      selectedPlaylistId != null ||
       searchQuery.isNotBlank()
     ) {
       itemsIndexed(filteredTracks, key = { _, t -> "track_${t.id}" }) { idx, track ->
@@ -788,5 +914,21 @@ fun LibraryScreen(
         }
       }
     }
+  }
+
+  if (showCreatePlaylistSheet) {
+    AiPlaylistCreatorSheet(
+      tracks = distinctTracks,
+      activeAiLabel = activeAiLabel,
+      isGenerating = isGeneratingPlaylist,
+      isDarkTheme = isDarkTheme,
+      onCreateManualPlaylist = onCreatePlaylist,
+      onGenerateAiPlaylist = { prompt, count ->
+        onGenerateAiPlaylist(prompt, count) {
+          showCreatePlaylistSheet = false
+        }
+      },
+      onDismiss = { showCreatePlaylistSheet = false },
+    )
   }
 }

@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
@@ -46,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aura.audio.TransitionMode
+import com.aura.automix.BackgroundAnalysisStrategy
 import com.aura.automix.ModelDownloadState
 import com.aura.automix.ModelItemStatus
 import com.aura.automix.TrackAudioFeatures
@@ -55,6 +57,7 @@ import com.aura.liquidglass.LiquidGlassStyle
 import com.aura.liquidglass.gelPress
 import com.aura.liquidglass.liquidGlass
 import com.aura.music.data.AuraSettingsState
+import com.aura.music.ui.i18n.LocalAuraStrings
 import kotlin.math.roundToInt
 
 @Composable
@@ -70,9 +73,11 @@ fun AutoMixModelScreen(
   onImportOnnx: (String, Uri) -> Unit,
   onDeleteModel: (String) -> Unit,
   onRunAnalysis: () -> Unit,
+  onSetBackgroundStrategy: (BackgroundAnalysisStrategy) -> Unit,
   onUpdateTransitionSettings: (TransitionMode, Int, Boolean) -> Unit,
   onBack: () -> Unit,
 ) {
+  val s = LocalAuraStrings.current
   val fg = MaterialTheme.colorScheme.onBackground
   val subFg = MaterialTheme.colorScheme.onSurfaceVariant
   val cardTint = if (isDarkTheme) Color(0xAA171B26) else Color(0xDCFFFFFF)
@@ -95,10 +100,10 @@ fun AutoMixModelScreen(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       IconButton(onClick = onBack, modifier = Modifier.size(48.dp).testTag("automix_models_back")) {
-        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = fg)
+        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = s.back, tint = fg)
       }
       Spacer(Modifier.width(8.dp))
-      Text("Auto Mix & AI Models", style = MaterialTheme.typography.headlineMedium, color = fg)
+      Text(s.autoMixTitle, style = MaterialTheme.typography.headlineMedium, color = fg)
     }
 
     LazyColumn(
@@ -108,7 +113,7 @@ fun AutoMixModelScreen(
     ) {
       // Transition Rules
       item {
-        GlassSettingsSection(title = "Dual-Deck Transition Rules", icon = Icons.Rounded.GraphicEq, cardTint = cardTint, isDarkTheme = isDarkTheme) {
+        GlassSettingsSection(title = s.transitionRulesSection, icon = Icons.Rounded.GraphicEq, cardTint = cardTint, isDarkTheme = isDarkTheme) {
           TransitionMode.entries.forEach { mode ->
             val selected = settings.transitionMode == mode
             Row(
@@ -126,11 +131,11 @@ fun AutoMixModelScreen(
                 Text(mode.displayName, color = if (selected) accent else fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Text(mode.description, color = subFg, fontSize = 12.sp)
               }
-              if (selected) Text("Active", color = accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+              if (selected) Text(s.inUse, color = accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             }
           }
 
-          Text("Crossfade Duration: ${settings.crossfadeSeconds}s", color = fg, fontSize = 13.sp)
+          Text(s.crossfadeDurationLabel(settings.crossfadeSeconds), color = fg, fontSize = 13.sp)
           Slider(
             value = settings.crossfadeSeconds.toFloat(),
             onValueChange = {
@@ -146,8 +151,8 @@ fun AutoMixModelScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
           ) {
             Column(modifier = Modifier.weight(1f)) {
-              Text("Same-Album Gapless Protection", color = fg, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-              Text("Preserves original gapless flow when playing sequential tracks on one album", color = subFg, fontSize = 11.sp)
+              Text(s.sameAlbumGaplessTitle, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+              Text(s.sameAlbumGaplessDesc, color = subFg, fontSize = 11.sp)
             }
             Switch(
               checked = settings.protectSameAlbumGapless,
@@ -159,11 +164,40 @@ fun AutoMixModelScreen(
         }
       }
 
+      // Background Analysis Strategy
+      item {
+        GlassSettingsSection(
+          title = s.bgStrategySection,
+          icon = Icons.Rounded.BatteryChargingFull,
+          cardTint = cardTint,
+          isDarkTheme = isDarkTheme,
+        ) {
+          BackgroundAnalysisStrategy.entries.forEach { strat ->
+            val selected = settings.backgroundAnalysisStrategy == strat
+            Row(
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .gelPress { onSetBackgroundStrategy(strat) }
+                  .padding(vertical = 6.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(strat.displayName, color = if (selected) accent else fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text(strat.subtitle, color = subFg, fontSize = 11.sp, lineHeight = 15.sp)
+              }
+              if (selected) Text(s.selectedLabel, color = accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+          }
+        }
+      }
+
       // WorkManager Background Library Analysis
       item {
-        GlassSettingsSection(title = "Library Beat & Camelot Analyzer", icon = Icons.Rounded.AutoAwesome, cardTint = cardTint, isDarkTheme = isDarkTheme) {
+        GlassSettingsSection(title = s.libraryAnalysisSection, icon = Icons.Rounded.AutoAwesome, cardTint = cardTint, isDarkTheme = isDarkTheme) {
           Text(
-            text = "Extracted features (${analyzedFeatures.size} tracks cached): BPM, 4/4 Downbeats, Camelot Wheel (1A–12B), Intro/Outro Cues, and Vocal Masks.",
+            text = "${analyzedFeatures.size} · BPM / Camelot",
             color = subFg,
             fontSize = 12.sp,
           )
@@ -171,10 +205,10 @@ fun AutoMixModelScreen(
             val (done, total) = analysisProgress
             val pct = if (total > 0) done.toFloat() / total.toFloat() else 0f
             LinearProgressIndicator(progress = { pct }, modifier = Modifier.fillMaxWidth())
-            Text("Analyzing $done / $total tracks in background...", color = accent, fontSize = 12.sp)
+            Text("$done / $total", color = accent, fontSize = 12.sp)
           }
           LiquidGlassPillButton(
-            text = if (isAnalyzing) "Analyzing Library..." else "Run Background Analysis Now",
+            text = if (isAnalyzing) s.analyzingBtn else s.analyzeNowBtn,
             icon = Icons.Rounded.GraphicEq,
             isDarkTheme = isDarkTheme,
             highlighted = true,
@@ -203,7 +237,7 @@ fun AutoMixModelScreen(
               Text(status.descriptor.description, color = cardFg.copy(alpha = 0.68f), fontSize = 12.sp)
             }
             if (status.state == ModelDownloadState.READY) {
-              Icon(Icons.Rounded.CheckCircle, contentDescription = "Ready", tint = Color(0xFF10B981))
+              Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF10B981))
             }
           }
 
@@ -211,7 +245,7 @@ fun AutoMixModelScreen(
             LinearProgressIndicator(progress = { status.progress }, modifier = Modifier.fillMaxWidth())
             Text(
               text =
-                if (status.state == ModelDownloadState.VERIFYING) "Verifying SHA-256..."
+                if (status.state == ModelDownloadState.VERIFYING) s.verifyingSha
                 else "${(status.progress * 100).roundToInt()}% (${status.downloadedBytes / 1024} KB)",
               color = accent,
               fontSize = 12.sp,
@@ -226,7 +260,7 @@ fun AutoMixModelScreen(
             when (status.state) {
               ModelDownloadState.DOWNLOADING -> {
                 LiquidGlassPillButton(
-                  text = "Pause",
+                  text = s.pauseDownloadBtn,
                   icon = Icons.Rounded.Pause,
                   isDarkTheme = isDarkTheme,
                   modifier = Modifier.weight(1f),
@@ -235,19 +269,19 @@ fun AutoMixModelScreen(
               }
               ModelDownloadState.READY -> {
                 LiquidGlassPillButton(
-                  text = "Ready (${status.downloadedBytes / 1024} KB)",
+                  text = s.modelReadyBtn(status.downloadedBytes / 1024),
                   icon = Icons.Rounded.CheckCircle,
                   isDarkTheme = isDarkTheme,
                   modifier = Modifier.weight(1f),
                   onClick = {},
                 )
                 IconButton(onClick = { onDeleteModel(status.descriptor.id) }, modifier = Modifier.size(48.dp)) {
-                  Icon(Icons.Rounded.Delete, contentDescription = "Delete model", tint = subFg)
+                  Icon(Icons.Rounded.Delete, contentDescription = s.deletePackBtn, tint = subFg)
                 }
               }
               else -> {
                 LiquidGlassPillButton(
-                  text = "Download (~${status.descriptor.approxSizeMb} MB)",
+                  text = s.downloadModelBtn(status.descriptor.approxSizeMb.toInt()),
                   icon = Icons.Rounded.Download,
                   isDarkTheme = isDarkTheme,
                   highlighted = true,
@@ -261,7 +295,7 @@ fun AutoMixModelScreen(
                   },
                   modifier = Modifier.size(48.dp),
                 ) {
-                  Icon(Icons.Rounded.FileOpen, contentDescription = "Import local .onnx", tint = cardFg)
+                  Icon(Icons.Rounded.FileOpen, contentDescription = null, tint = cardFg)
                 }
               }
             }

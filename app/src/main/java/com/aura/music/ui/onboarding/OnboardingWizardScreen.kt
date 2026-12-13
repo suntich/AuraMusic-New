@@ -75,13 +75,16 @@ import com.aura.liquidglass.LiquidGlassStyle
 import com.aura.liquidglass.MeshGradientBackground
 import com.aura.liquidglass.gelPress
 import com.aura.liquidglass.liquidGlass
+import com.aura.music.data.AppLanguage
 import com.aura.music.data.AppearanceMode
+import com.aura.music.ui.i18n.LocalAuraStrings
 import com.aura.music.ui.theme.resolveIsDarkTheme
 import com.aura.plugin.LyricoSaveStrategy
 import com.example.R
 
 @Composable
 fun OnboardingWizardScreen(
+  initialLanguage: AppLanguage,
   initialAppearance: AppearanceMode,
   initialSaveStrategy: LyricoSaveStrategy,
   initialTransitionMode: TransitionMode,
@@ -89,15 +92,18 @@ fun OnboardingWizardScreen(
   indexedTrackCount: Int,
   isScanning: Boolean,
   scanDetail: String,
+  onSelectLanguage: (AppLanguage) -> Unit,
   onPreviewAppearance: (AppearanceMode) -> Unit,
   onScanMediaStore: () -> Unit,
   onAddFolder: (Uri) -> Unit,
   onSeedDemos: () -> Unit,
   onImportPlugin: (Uri) -> Unit,
-  onFinishOnboarding: (AppearanceMode, LyricoSaveStrategy, TransitionMode) -> Unit,
+  onFinishOnboarding: (AppearanceMode, LyricoSaveStrategy, TransitionMode, AppLanguage) -> Unit,
 ) {
   val context = LocalContext.current
+  val s = LocalAuraStrings.current
   var step by remember { mutableIntStateOf(0) }
+  var selectedLanguage by remember { mutableStateOf(initialLanguage) }
   var selectedAppearance by remember { mutableStateOf(initialAppearance) }
   var selectedSaveStrategy by remember { mutableStateOf(initialSaveStrategy) }
   var selectedTransition by remember { mutableStateOf(initialTransitionMode) }
@@ -155,7 +161,7 @@ fun OnboardingWizardScreen(
             onClick = { step-- },
             modifier = Modifier.size(48.dp).testTag("onboarding_back"),
           ) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "上一步", tint = fg)
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = s.back, tint = fg)
           }
         } else {
           Spacer(Modifier.size(48.dp))
@@ -177,10 +183,12 @@ fun OnboardingWizardScreen(
         }
 
         TextButton(
-          onClick = { onFinishOnboarding(selectedAppearance, selectedSaveStrategy, selectedTransition) },
+          onClick = {
+            onFinishOnboarding(selectedAppearance, selectedSaveStrategy, selectedTransition, selectedLanguage)
+          },
           modifier = Modifier.testTag("onboarding_skip"),
         ) {
-          Text("跳过", color = subFg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+          Text(s.onboardingSkip, color = subFg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
       }
 
@@ -207,8 +215,25 @@ fun OnboardingWizardScreen(
                 )
                 Spacer(Modifier.width(14.dp))
                 Column {
-                  Text("欢迎使用 AuraMusic", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                  Text("首次启动设置 · 选择默认液态玻璃质感", color = subFg, fontSize = 13.sp)
+                  Text(s.onboardingWelcome, color = fg, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                  Text(s.onboardingStep1Sub, color = subFg, fontSize = 13.sp)
+                }
+              }
+
+              Text(s.onboardingLangLabel, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppLanguage.entries.forEach { lang ->
+                  val chosen = selectedLanguage == lang
+                  LiquidGlassPillButton(
+                    text = lang.nativeName,
+                    isDarkTheme = isDark,
+                    highlighted = chosen,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                      selectedLanguage = lang
+                      onSelectLanguage(lang)
+                    },
+                  )
                 }
               }
 
@@ -230,16 +255,16 @@ fun OnboardingWizardScreen(
             }
 
             1 -> {
-              Text("扫描并直接播放本机音乐", color = fg, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+              Text(s.scanLocalMusicTitle, color = fg, fontSize = 24.sp, fontWeight = FontWeight.Bold)
               Text(
-                "AuraMusic 直接读取本机音频文件进行无损解码播放，并按「专辑名 + 专辑作家」自动建立专辑库包、记住动态封面与提取全局配色。",
+                s.scanLocalMusicDesc,
                 color = subFg,
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
               )
 
               LiquidGlassPillButton(
-                text = if (isScanning) "正在安全扫描中..." else "一键扫描本机歌曲库 (推荐)",
+                text = if (isScanning) scanDetail.ifBlank { "..." } else s.scanLocalBtn,
                 icon = Icons.Rounded.Refresh,
                 isDarkTheme = isDark,
                 highlighted = true,
@@ -255,7 +280,7 @@ fun OnboardingWizardScreen(
               )
 
               LiquidGlassPillButton(
-                text = "添加特定音乐文件夹 (SAF)",
+                text = s.chooseFolderBtn,
                 icon = Icons.Rounded.CreateNewFolder,
                 isDarkTheme = isDark,
                 modifier = Modifier.fillMaxWidth().testTag("onboarding_add_folder"),
@@ -263,7 +288,7 @@ fun OnboardingWizardScreen(
               )
 
               LiquidGlassPillButton(
-                text = "加载无损 + TTML 逐字歌词演示音轨",
+                text = s.seedDemoBtn,
                 icon = Icons.Rounded.LibraryMusic,
                 isDarkTheme = isDark,
                 modifier = Modifier.fillMaxWidth().testTag("onboarding_seed_demos"),
@@ -286,15 +311,13 @@ fun OnboardingWizardScreen(
               ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                   Text(
-                    text = "已入库歌曲：$indexedTrackCount 首",
+                    text = s.libraryStats(indexedTrackCount, 0),
                     color = fg,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 15.sp,
                   )
                   Text(
-                    text =
-                      if (addedFolders.isEmpty()) "您也可以随时跳过并在「首页」或「我的」页面补充扫描。"
-                      else "已关联 ${addedFolders.size} 个外部授权文件夹。",
+                    text = "${addedFolders.size} SAF",
                     color = subFg,
                     fontSize = 12.sp,
                   )
@@ -303,9 +326,9 @@ fun OnboardingWizardScreen(
             }
 
             2 -> {
-              Text("Lyrico 歌词与封面匹配", color = fg, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+              Text(s.lyricoSaveSection, color = fg, fontSize = 24.sp, fontWeight = FontWeight.Bold)
               Text(
-                "播放本地歌曲时，如果内嵌无歌词，将自动运行 QuickJS-ng 插件并同步检测动态专辑封面。请选择默认保存策略：",
+                s.pluginMgrHeaderSub,
                 color = subFg,
                 fontSize = 13.sp,
               )
@@ -324,7 +347,7 @@ fun OnboardingWizardScreen(
               }
 
               LiquidGlassPillButton(
-                text = "导入外部 .js / .zip 插件",
+                text = s.importPluginBtn,
                 icon = Icons.Rounded.Extension,
                 isDarkTheme = isDark,
                 modifier = Modifier.fillMaxWidth().testTag("onboarding_import_plugin"),
@@ -333,9 +356,9 @@ fun OnboardingWizardScreen(
             }
 
             3 -> {
-              Text("AI Auto Mix 混音引擎", color = fg, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+              Text(s.transitionRulesSection, color = fg, fontSize = 24.sp, fontWeight = FontWeight.Bold)
               Text(
-                "选择双轨协同切歌模式，进入后可在播放页随时实时切换：",
+                s.autoMixTitle,
                 color = subFg,
                 fontSize = 13.sp,
               )
@@ -362,7 +385,7 @@ fun OnboardingWizardScreen(
       Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         if (step < 3) {
           LiquidGlassPillButton(
-            text = "下一步",
+            text = s.onboardingNext,
             icon = Icons.AutoMirrored.Rounded.ArrowForward,
             isDarkTheme = isDark,
             highlighted = true,
@@ -371,13 +394,13 @@ fun OnboardingWizardScreen(
           )
         } else {
           LiquidGlassPillButton(
-            text = "进入 AuraMusic",
+            text = s.onboardingFinish,
             icon = Icons.Rounded.CheckCircle,
             isDarkTheme = isDark,
             highlighted = true,
             modifier = Modifier.fillMaxWidth().testTag("onboarding_finish"),
             onClick = {
-              onFinishOnboarding(selectedAppearance, selectedSaveStrategy, selectedTransition)
+              onFinishOnboarding(selectedAppearance, selectedSaveStrategy, selectedTransition, selectedLanguage)
             },
           )
         }
@@ -429,7 +452,7 @@ private fun WizardOptionCard(
     if (selected) {
       Icon(
         imageVector = Icons.Rounded.CheckCircle,
-        contentDescription = "已选择",
+        contentDescription = null,
         tint = accent,
         modifier = Modifier.size(22.dp),
       )

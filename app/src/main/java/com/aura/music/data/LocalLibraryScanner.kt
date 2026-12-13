@@ -12,6 +12,8 @@ import androidx.documentfile.provider.DocumentFile
 import com.aura.taglib.SmartArtistSplitter
 import com.aura.taglib.TagLibHelper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -33,8 +35,10 @@ class LocalLibraryScanner(
     get() = File(context.filesDir, "demo_tracks").apply { if (!exists()) mkdirs() }
 
   /**
-   * 直接扫描设备 MediaStore.Audio.Media 本机音乐文件（支持 FLAC / ALAC / WAV / MP3 / AAC / OGG），
-   * 按（专辑名称 + 专辑作者）自动构建专辑库包并缓存高清静态封面。
+   * 高速扫描设备 MediaStore.Audio.Media 本机音乐文件：
+   * - 直接读取系统媒体库游标字段（毫秒级索引上千首歌曲，避免逐首开启 TagLib/MMR 阻塞）
+   * - 按 albumKey 去重提取并缓存高清静态封面（同一专辑只解码保存一次）
+   * - 每 80 首分批提交数据库，UI 实时刷新；精细 TagLib 标签（BPM/Key/ReplayGain/内嵌歌词）在播放时懒加载补全
    */
   suspend fun scanMediaStore(
     delimiters: List<String>,
@@ -42,9 +46,12 @@ class LocalLibraryScanner(
     onProgress: (scannedCount: Int, currentName: String) -> Unit = { _, _ -> },
   ): Int =
     withContext(Dispatchers.IO) {
+      val existingTracks = trackDao.getAllSnapshot().associateBy { it.id }
       val existingAlbums = albumDao.getAllSnapshot().associateBy { it.albumKey }.toMutableMap()
-      val results = mutableListOf<TrackEntity>()
+      val batchBuffer = ArrayList<TrackEntity>(80)
+      val allScannedIds = HashSet<String>()
       val albumAggregates = linkedMapOf<String, MutableList<TrackEntity>>()
+      val resolvedCoversByAlbum = HashMap<String, String?>()
 
       val projection =
         buildList {
@@ -58,8 +65,11 @@ class LocalLibraryScanner(
           add(MediaStore.Audio.Media.TRACK)
           add(MediaStore.Audio.Media.YEAR)
           add(MediaStore.Audio.Media.IS_MUSIC)
+          add(MediaStore.Audio.Media.MIME_TYPE)
+          add(MediaStore.Audio.Media.SIZE)
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             add("album_artist")
+            add("bitrate")
           }
         }.toTypedArray()
 
@@ -83,7 +93,10 @@ class LocalLibraryScanner(
           val colDuration = cursor.getColumnIndex(MediaStore.Audio.Media.DURATION)
           val colTrack = cursor.getColumnIndex(MediaStore.Audio.Media.TRACK)
           val colYear = cursor.getColumnIndex(MediaStore.Audio.Media.YEAR)
+          val colMime = cursor.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
+          val colSize = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
           val colAlbumArtist = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) cursor.getColumnIndex("album_artist") else -1
+          val colBitrate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) cursor.getColumnIndex("bitrate") else -1
 
           var count = 0
           while (cursor.moveToNext() && count < 5000) {
@@ -98,41 +111,52 @@ class LocalLibraryScanner(
               val msDuration = if (colDuration >= 0) cursor.getLong(colDuration) else 0L
               val msTrack = if (colTrack >= 0) cursor.getInt(colTrack) % 1000 else 0
               val msYear = if (colYear >= 0) cursor.getInt(colYear) else 0
+              val mimeType = if (colMime >= 0) cursor.getString(colMime).orEmpty() else ""
+              val sizeBytes = if (colSize >= 0) cursor.getLong(colSize) else 0L
               val rawAlbumArtist = if (colAlbumArtist >= 0) cursor.getString(colAlbumArtist).orEmpty() else ""
+              val rawBitrateBps = if (colBitrate >= 0) cursor.getInt(colBitrate) else 0
 
               // Skip tiny system clips
               if (msDuration in 1L..4999L) return@runCatching
 
-              count++
-              onProgress(count, rawTitle.ifBlank { displayName.ifBlank { "曲目 #$count" } })
+              val title = rawTitle.takeIf { it.isNotBlank() && it != "<unknown>" }
+                ?: displayName.substringBeforeLast('.').ifBlank { "未知曲目" }
+              val artist = rawArtist.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "未知艺人"
+              val album = rawAlbum.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "未知专辑"
+              val albumArtist = rawAlbumArtist.takeIf { it.isNotBlank() && it != "<unknown>" } ?: artist
 
-              // Fast metadata pass without heavy image allocation first
-              val meta = TagLibHelper.readMetadata(context, uri, readPictures = false)
-              val title = meta?.title?.takeIf { it.isNotBlank() && it != "未知曲目" }
-                ?: rawTitle.ifBlank { displayName.substringBeforeLast('.').ifBlank { "未知曲目" } }
-              val artist = meta?.artist?.takeIf { it.isNotBlank() && it != "未知艺人" && it != "<unknown>" }
-                ?: rawArtist.takeIf { it.isNotBlank() && it != "<unknown>" }
-                ?: "未知艺人"
-              val album = meta?.album?.takeIf { it.isNotBlank() && it != "未知专辑" && it != "<unknown>" }
-                ?: rawAlbum.takeIf { it.isNotBlank() && it != "<unknown>" }
-                ?: "未知专辑"
-              val albumArtist = meta?.albumArtist?.takeIf { it.isNotBlank() && it != "未知艺人" }
-                ?: rawAlbumArtist.takeIf { it.isNotBlank() && it != "<unknown>" }
-                ?: artist
+              count++
+              if (count == 1 || count % 15 == 0) {
+                onProgress(count, title)
+              }
 
               val albumKey = AlbumKeyHelper.compute(album, albumArtist)
-              val coverFile = File(coverDir, "$albumKey.jpg")
               val cachedCoverPath =
-                if (coverFile.exists() && coverFile.length() > 128L) {
-                  coverFile.absolutePath
-                } else {
-                  resolveAndCacheMediaStoreCover(uri, mediaStoreAlbumId, coverFile)
+                resolvedCoversByAlbum.getOrPut(albumKey) {
+                  val coverFile = File(coverDir, "$albumKey.jpg")
+                  when {
+                    coverFile.exists() && coverFile.length() > 128L -> coverFile.absolutePath
+                    !existingAlbums[albumKey]?.staticCoverPath.isNullOrBlank() &&
+                      File(existingAlbums[albumKey]!!.staticCoverPath!!).exists() ->
+                      existingAlbums[albumKey]!!.staticCoverPath
+                    else -> resolveAndCacheMediaStoreCover(uri, mediaStoreAlbumId, coverFile)
+                  }
                 }
 
+              val (codecName, defaultBitDepth) = inferCodecAndBitDepth(displayName, mimeType, rawBitrateBps, sizeBytes, msDuration)
+              val estBitrateKbps =
+                when {
+                  rawBitrateBps > 0 -> (rawBitrateBps / 1000).coerceAtLeast(64)
+                  msDuration > 0L && sizeBytes > 0L -> ((sizeBytes * 8L) / msDuration).toInt().coerceIn(64, 9600)
+                  else -> if (defaultBitDepth >= 24) 1411 else 320
+                }
+
+              val id = "ms_$mediaId"
+              val prev = existingTracks[id]
               val split = SmartArtistSplitter.split(artist, delimiters, whitelist)
               val entity =
                 TrackEntity(
-                  id = "ms_$mediaId",
+                  id = id,
                   uriString = uri.toString(),
                   folderTreeUri = "mediastore://audio",
                   title = title,
@@ -141,36 +165,75 @@ class LocalLibraryScanner(
                   album = album,
                   albumArtist = albumArtist,
                   albumKey = albumKey,
-                  genre = meta?.genre?.ifBlank { "本机音频" } ?: "本机音频",
-                  trackNumber = meta?.trackNumber?.takeIf { it > 0 } ?: msTrack,
-                  year = meta?.year?.takeIf { it > 0 } ?: msYear,
-                  isrc = meta?.isrc.orEmpty(),
-                  durationMs = (meta?.durationMs?.takeIf { it > 0L } ?: msDuration).coerceAtLeast(0L),
-                  bitrateKbps = meta?.bitrateKbps?.takeIf { it > 0 } ?: 320,
-                  sampleRateHz = meta?.sampleRateHz ?: 44100,
-                  channels = meta?.channels ?: 2,
-                  bitDepth = meta?.bitDepth ?: 16,
-                  codecName = meta?.codecName ?: "AUDIO",
-                  bpm = meta?.bpm,
-                  initialKey = meta?.initialKey,
-                  replayGainDb = meta?.replayGainDb,
-                  embeddedLyrics = meta?.embeddedLyrics,
-                  coverPath = cachedCoverPath ?: existingAlbums[albumKey]?.staticCoverPath,
+                  genre = prev?.genre?.takeIf { it.isNotBlank() } ?: "本机音频",
+                  trackNumber = msTrack,
+                  year = msYear,
+                  isrc = prev?.isrc.orEmpty(),
+                  durationMs = msDuration.coerceAtLeast(0L),
+                  bitrateKbps = prev?.bitrateKbps?.takeIf { it > 0 } ?: estBitrateKbps,
+                  sampleRateHz = prev?.sampleRateHz?.takeIf { it > 0 } ?: 44100,
+                  channels = prev?.channels?.takeIf { it > 0 } ?: 2,
+                  bitDepth = prev?.bitDepth?.takeIf { it > 0 } ?: defaultBitDepth,
+                  codecName = prev?.codecName?.takeIf { it.isNotBlank() && it != "AUDIO" } ?: codecName,
+                  bpm = prev?.bpm,
+                  initialKey = prev?.initialKey,
+                  replayGainDb = prev?.replayGainDb,
+                  embeddedLyrics = prev?.embeddedLyrics,
+                  coverPath = cachedCoverPath ?: prev?.coverPath ?: existingAlbums[albumKey]?.staticCoverPath,
+                  lyricOffsetMs = prev?.lyricOffsetMs ?: 0L,
+                  addedAtMs = prev?.addedAtMs ?: System.currentTimeMillis(),
+                  isFavorite = prev?.isFavorite ?: false,
                 )
-              results.add(entity)
+              allScannedIds.add(id)
+              batchBuffer.add(entity)
               albumAggregates.getOrPut(albumKey) { mutableListOf() }.add(entity)
+
+              if (batchBuffer.size >= 80) {
+                trackDao.upsertAll(batchBuffer.toList())
+                batchBuffer.clear()
+              }
             }
           }
         }
       }
 
-      val distinctTracks = results.distinctBy { it.id }
-      if (distinctTracks.isNotEmpty()) {
-        trackDao.upsertAll(distinctTracks)
+      if (batchBuffer.isNotEmpty()) {
+        trackDao.upsertAll(batchBuffer.toList())
+        batchBuffer.clear()
+      }
+      if (albumAggregates.isNotEmpty()) {
         upsertAlbumsFromBuckets(albumAggregates, existingAlbums)
       }
-      distinctTracks.size
+      allScannedIds.size
     }
+
+  private fun inferCodecAndBitDepth(
+    displayName: String,
+    mimeType: String,
+    bitrateBps: Int,
+    sizeBytes: Long,
+    durationMs: Long,
+  ): Pair<String, Int> {
+    val ext = displayName.substringAfterLast('.', "").lowercase()
+    val m = mimeType.lowercase()
+    return when {
+      ext == "flac" || m.contains("flac") -> "FLAC" to 24
+      ext == "alac" || m.contains("alac") -> "ALAC" to 24
+      ext == "wav" || m.contains("wav") || m.contains("pcm") -> "WAV PCM" to 24
+      ext == "ape" -> "Monkey's Audio" to 24
+      ext == "dsf" || ext == "dff" -> "DSD" to 24
+      ext == "mp3" || m.contains("mpeg") -> "MP3" to 16
+      ext == "ogg" || m.contains("ogg") || m.contains("vorbis") -> "Vorbis" to 16
+      ext == "opus" || m.contains("opus") -> "Opus" to 16
+      ext == "m4a" || ext == "aac" || m.contains("mp4") || m.contains("aac") -> {
+        val estBps =
+          if (bitrateBps > 0) bitrateBps / 1000
+          else if (durationMs > 0L) ((sizeBytes * 8L) / durationMs).toInt() else 256
+        if (estBps > 450) "ALAC" to 24 else "AAC" to 16
+      }
+      else -> ext.uppercase().ifBlank { "AUDIO" } to 16
+    }
+  }
 
   suspend fun scanFolder(
     treeUri: Uri,
@@ -185,61 +248,90 @@ class LocalLibraryScanner(
       val visitedDirs = mutableSetOf<String>()
       collectFiles(root, audioFiles, cueFiles, visitedDirs, depth = 0)
 
+      val existingTracks = trackDao.getAllSnapshot().associateBy { it.id }
       val existingAlbums = albumDao.getAllSnapshot().associateBy { it.albumKey }.toMutableMap()
-      val results = mutableListOf<TrackEntity>()
-      val albumAggregates = linkedMapOf<String, MutableList<TrackEntity>>()
+      val results = java.util.Collections.synchronizedList(mutableListOf<TrackEntity>())
+      val albumAggregates = java.util.concurrent.ConcurrentHashMap<String, MutableList<TrackEntity>>()
+      val coverLockMap = java.util.concurrent.ConcurrentHashMap<String, String>()
       val treeStr = treeUri.toString()
 
-      audioFiles.forEachIndexed { idx, file ->
-        runCatching {
-          val name = file.name ?: "Track"
-          onProgress(idx + 1, name)
-          val prelim = TagLibHelper.readMetadata(context, file.uri, readPictures = false) ?: return@runCatching
-          val albumArtist = prelim.albumArtist.ifBlank { prelim.artist }
-          val albumKey = AlbumKeyHelper.compute(prelim.album, albumArtist)
-          val coverFile = File(coverDir, "$albumKey.jpg")
-          var coverPath: String? =
-            if (coverFile.exists() && coverFile.length() > 128L) {
-              coverFile.absolutePath
-            } else {
-              val withPic = TagLibHelper.readMetadata(context, file.uri, readPictures = true)
-              saveDownsampledCoverBytes(withPic?.coverArtBytes, coverFile)
-            }
-          if (coverPath == null) {
-            coverPath = existingAlbums[albumKey]?.staticCoverPath
+      val limitedIo = Dispatchers.IO.limitedParallelism(4)
+      val counter = java.util.concurrent.atomic.AtomicInteger(0)
+
+      audioFiles.chunked(24).forEach { chunk ->
+        val chunkEntities =
+          coroutineScope {
+            chunk.mapIndexed { localIdx, file ->
+              val globalIdx = counter.getAndIncrement()
+              async(limitedIo) {
+                runCatching {
+                  val name = file.name ?: "Track"
+                  if (globalIdx == 0 || globalIdx % 8 == 0) {
+                    onProgress(globalIdx + 1, name)
+                  }
+                  val prelim = TagLibHelper.readMetadata(context, file.uri, readPictures = false) ?: return@runCatching null
+                  val albumArtist = prelim.albumArtist.ifBlank { prelim.artist }
+                  val albumKey = AlbumKeyHelper.compute(prelim.album, albumArtist)
+                  val coverPath =
+                    coverLockMap[albumKey] ?: run {
+                      val coverFile = File(coverDir, "$albumKey.jpg")
+                      val resolved =
+                        when {
+                          coverFile.exists() && coverFile.length() > 128L -> coverFile.absolutePath
+                          !existingAlbums[albumKey]?.staticCoverPath.isNullOrBlank() ->
+                            existingAlbums[albumKey]?.staticCoverPath
+                          else -> {
+                            val withPic = TagLibHelper.readMetadata(context, file.uri, readPictures = true)
+                            saveDownsampledCoverBytes(withPic?.coverArtBytes, coverFile)
+                          }
+                        }
+                      if (resolved != null) coverLockMap.putIfAbsent(albumKey, resolved)
+                      resolved
+                    }
+
+                  val id = "saf_${file.uri.toString().hashCode().toUInt()}_$globalIdx"
+                  val prev = existingTracks[id]
+                  val split = SmartArtistSplitter.split(prelim.artist, delimiters, whitelist)
+                  TrackEntity(
+                    id = id,
+                    uriString = file.uri.toString(),
+                    folderTreeUri = treeStr,
+                    title = prelim.title,
+                    artist = prelim.artist,
+                    splitArtistsPipe = "|${split.joinToString("|")}|",
+                    album = prelim.album,
+                    albumArtist = albumArtist,
+                    albumKey = albumKey,
+                    genre = prelim.genre.ifBlank { "无损音乐" },
+                    trackNumber = prelim.trackNumber,
+                    year = prelim.year,
+                    isrc = prelim.isrc,
+                    durationMs = prelim.durationMs,
+                    bitrateKbps = prelim.bitrateKbps,
+                    sampleRateHz = prelim.sampleRateHz,
+                    channels = prelim.channels,
+                    bitDepth = prelim.bitDepth,
+                    codecName = prelim.codecName,
+                    bpm = prelim.bpm ?: prev?.bpm,
+                    initialKey = prelim.initialKey ?: prev?.initialKey,
+                    replayGainDb = prelim.replayGainDb ?: prev?.replayGainDb,
+                    embeddedLyrics = prelim.embeddedLyrics ?: prev?.embeddedLyrics,
+                    coverPath = coverPath,
+                    lyricOffsetMs = prev?.lyricOffsetMs ?: 0L,
+                    addedAtMs = prev?.addedAtMs ?: System.currentTimeMillis(),
+                    isFavorite = prev?.isFavorite ?: false,
+                  )
+                }.getOrNull()
+              }
+            }.mapNotNull { it.await() }
           }
 
-          val id = "saf_${file.uri.toString().hashCode().toUInt()}_$idx"
-          val split = SmartArtistSplitter.split(prelim.artist, delimiters, whitelist)
-          val entity =
-            TrackEntity(
-              id = id,
-              uriString = file.uri.toString(),
-              folderTreeUri = treeStr,
-              title = prelim.title,
-              artist = prelim.artist,
-              splitArtistsPipe = "|${split.joinToString("|")}|",
-              album = prelim.album,
-              albumArtist = albumArtist,
-              albumKey = albumKey,
-              genre = prelim.genre.ifBlank { "无损音乐" },
-              trackNumber = prelim.trackNumber,
-              year = prelim.year,
-              isrc = prelim.isrc,
-              durationMs = prelim.durationMs,
-              bitrateKbps = prelim.bitrateKbps,
-              sampleRateHz = prelim.sampleRateHz,
-              channels = prelim.channels,
-              bitDepth = prelim.bitDepth,
-              codecName = prelim.codecName,
-              bpm = prelim.bpm,
-              initialKey = prelim.initialKey,
-              replayGainDb = prelim.replayGainDb,
-              embeddedLyrics = prelim.embeddedLyrics,
-              coverPath = coverPath,
-            )
-          results.add(entity)
-          albumAggregates.getOrPut(albumKey) { mutableListOf() }.add(entity)
+        if (chunkEntities.isNotEmpty()) {
+          trackDao.upsertAll(chunkEntities)
+          results.addAll(chunkEntities)
+          chunkEntities.forEach { entity ->
+            albumAggregates.computeIfAbsent(entity.albumKey) { java.util.Collections.synchronizedList(mutableListOf()) }.add(entity)
+          }
         }
       }
 
@@ -247,6 +339,7 @@ class LocalLibraryScanner(
       for (cueDoc in cueFiles) {
         runCatching {
           val entries = TagLibHelper.readCueFile(context, cueDoc.uri)
+          val cueBatch = mutableListOf<TrackEntity>()
           for (entry in entries) {
             val targetDoc = audioFiles.firstOrNull {
               it.name.equals(entry.fileRef, ignoreCase = true)
@@ -283,18 +376,18 @@ class LocalLibraryScanner(
                 embeddedLyrics = null,
                 coverPath = existingAlbums[albumKey]?.staticCoverPath,
               )
+            cueBatch.add(entity)
             results.add(entity)
-            albumAggregates.getOrPut(albumKey) { mutableListOf() }.add(entity)
+            albumAggregates.computeIfAbsent(albumKey) { java.util.Collections.synchronizedList(mutableListOf()) }.add(entity)
           }
+          if (cueBatch.isNotEmpty()) trackDao.upsertAll(cueBatch)
         }
       }
 
-      val distinctTracks = results.distinctBy { it.id }
-      if (distinctTracks.isNotEmpty()) {
-        trackDao.upsertAll(distinctTracks)
+      if (albumAggregates.isNotEmpty()) {
         upsertAlbumsFromBuckets(albumAggregates, existingAlbums)
       }
-      distinctTracks.size
+      results.distinctBy { it.id }.size
     }
 
   suspend fun seedDemoTracks(): Int =

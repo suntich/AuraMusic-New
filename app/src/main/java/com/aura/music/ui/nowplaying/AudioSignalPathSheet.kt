@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -38,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aura.audio.SignalPathInfo
 import com.aura.liquidglass.AdaptiveLuminance
+import com.aura.liquidglass.LiquidGlassPillButton
 import com.aura.liquidglass.LiquidGlassStyle
 import com.aura.liquidglass.liquidGlass
 
@@ -45,7 +47,9 @@ import com.aura.liquidglass.liquidGlass
 @Composable
 fun AudioSignalPathSheet(
   signalPath: SignalPathInfo,
+  playbackSpeed: Float,
   isDarkTheme: Boolean,
+  onSetPlaybackSpeed: (Float) -> Unit,
   onDismiss: () -> Unit,
 ) {
   val sheetBg = if (isDarkTheme) Color(0xFF121520) else Color(0xFFF6F8FC)
@@ -71,28 +75,56 @@ fun AudioSignalPathSheet(
         )
         Spacer(Modifier.width(8.dp))
         Text(
-          text = "Audio Signal Path",
+          text = "无损音频信号通路",
           color = fg,
           fontSize = 20.sp,
           fontWeight = FontWeight.Bold,
         )
       }
       Text(
-        text = if (signalPath.isLosslessPath) "Hi-Res Lossless Pipeline Active" else "High-Efficiency Pipeline",
+        text = if (signalPath.isLosslessPath) "Hi-Res 无损直通管线已激活" else "高能效高保真解码管线",
         color = fg.copy(alpha = 0.65f),
         fontSize = 13.sp,
       )
       Spacer(Modifier.height(6.dp))
 
-      SignalStageNode("Source File", signalPath.sourceFormat, Icons.Rounded.Album, cardTint, isDarkTheme)
+      SignalStageNode("原始音频流", signalPath.sourceFormat, Icons.Rounded.Album, cardTint, isDarkTheme)
       SignalConnector(fg)
-      SignalStageNode("Decoder", signalPath.decoderStage, Icons.Rounded.Memory, cardTint, isDarkTheme)
+      SignalStageNode("硬件/PCM 解码器", signalPath.decoderStage, Icons.Rounded.Memory, cardTint, isDarkTheme)
       SignalConnector(fg)
-      SignalStageNode("Gain Normalization", signalPath.replayGainStage, Icons.Rounded.Equalizer, cardTint, isDarkTheme)
+      SignalStageNode("响度均衡", signalPath.replayGainStage, Icons.Rounded.Equalizer, cardTint, isDarkTheme)
       SignalConnector(fg)
-      SignalStageNode("DSP & Auto Mix", signalPath.dspStage, Icons.Rounded.GraphicEq, cardTint, isDarkTheme)
+      SignalStageNode("DSP 与 Auto Mix", signalPath.dspStage, Icons.Rounded.GraphicEq, cardTint, isDarkTheme)
       SignalConnector(fg)
-      SignalStageNode("Output Device", signalPath.outputDevice, Icons.Rounded.Headphones, cardTint, isDarkTheme)
+      SignalStageNode("音频输出设备", signalPath.outputDevice, Icons.Rounded.Headphones, cardTint, isDarkTheme)
+
+      Spacer(Modifier.height(6.dp))
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Icon(Icons.Rounded.Speed, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+          Spacer(Modifier.width(6.dp))
+          Text("全局倍速调节", color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Text("${playbackSpeed}x", color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+      }
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        listOf(0.75f, 1.0f, 1.25f, 1.5f).forEach { spd ->
+          LiquidGlassPillButton(
+            text = "${spd}x",
+            isDarkTheme = isDarkTheme,
+            highlighted = kotlin.math.abs(playbackSpeed - spd) < 0.05f,
+            modifier = Modifier.weight(1f),
+            onClick = { onSetPlaybackSpeed(spd) },
+          )
+        }
+      }
 
       Spacer(Modifier.height(16.dp))
     }
