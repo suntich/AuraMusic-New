@@ -1,41 +1,21 @@
 package com.aura.music.navigation
 
-import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -47,35 +27,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.aura.audio.TransitionMode
-import com.aura.automix.CamelotWheel
-import com.aura.automix.TrackAudioFeatures
-import com.aura.liquidglass.AdaptiveLuminance
 import com.aura.liquidglass.DockNavItem
-import com.aura.liquidglass.LiquidGlassPillButton
-import com.aura.liquidglass.LiquidGlassStyle
 import com.aura.liquidglass.LiquidMergingBottomDock
+import com.aura.liquidglass.MeshGradientBackground
 import com.aura.liquidglass.MiniPlayerDockState
-import com.aura.liquidglass.gelPress
-import com.aura.liquidglass.liquidGlass
 import com.aura.music.AuraMusicViewModel
-import com.aura.music.data.TrackEntity
+import com.aura.music.ui.components.TrackArtworkBox
+import com.aura.music.ui.home.HomeScreen
 import com.aura.music.ui.library.LibraryScreen
-import com.aura.music.ui.library.TrackArtworkBox
 import com.aura.music.ui.nowplaying.NowPlayingScreen
 import com.aura.music.ui.onboarding.OnboardingWizardScreen
+import com.aura.music.ui.search.SearchScreen
 import com.aura.music.ui.settings.AutoMixModelScreen
 import com.aura.music.ui.settings.LyricCustomizationScreen
 import com.aura.music.ui.settings.PluginManagerScreen
@@ -83,12 +53,11 @@ import com.aura.music.ui.settings.SettingsScreen
 import com.aura.music.ui.theme.AuraMusicTheme
 import com.aura.music.ui.theme.resolveIsDarkTheme
 import kotlinx.serialization.Serializable
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
+@Serializable object HomeRoute
 @Serializable object LibraryRoute
-@Serializable object DiscoverMixRoute
-@Serializable object SettingsRoute
+@Serializable object SearchRoute
+@Serializable object MeRoute
 @Serializable object LyricCustomizationRoute
 @Serializable object PluginManagerRoute
 @Serializable object AutoMixModelRoute
@@ -97,6 +66,8 @@ import kotlin.math.roundToInt
 fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
   val settings by viewModel.settingsState.collectAsStateWithLifecycle()
   val tracks by viewModel.tracks.collectAsStateWithLifecycle()
+  val albums by viewModel.albums.collectAsStateWithLifecycle()
+  val activeAlbum by viewModel.activeAlbumEntity.collectAsStateWithLifecycle()
   val playlists by viewModel.playlists.collectAsStateWithLifecycle()
   val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
   val activeLyrics by viewModel.activeLyrics.collectAsStateWithLifecycle()
@@ -122,7 +93,11 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
     }
   }
 
-  AuraMusicTheme(appearanceMode = settings.appearanceMode) {
+  AuraMusicTheme(
+    appearanceMode = settings.appearanceMode,
+    albumPalette = meshPalette,
+    dynamicAlbumTheme = settings.dynamicAlbumTheme,
+  ) {
     if (!settings.onboardingCompleted) {
       OnboardingWizardScreen(
         initialAppearance = settings.appearanceMode,
@@ -133,6 +108,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
         isScanning = isScanning,
         scanDetail = scanDetail,
         onPreviewAppearance = viewModel::setAppearanceMode,
+        onScanMediaStore = viewModel::scanDeviceMediaStore,
         onAddFolder = viewModel::addMusicFolder,
         onSeedDemos = viewModel::seedSampleDemoTracks,
         onImportPlugin = viewModel::importLyricoPlugin,
@@ -146,19 +122,21 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
 
     var showNowPlaying by remember { mutableStateOf(false) }
+    var pendingAlbumKeyForLibrary by remember { mutableStateOf<String?>(null) }
 
+    val homeListState = rememberLazyListState()
     val libraryListState = rememberLazyListState()
-    val mixListState = rememberLazyListState()
-    val settingsListState = rememberLazyListState()
+    val searchListState = rememberLazyListState()
+    val meListState = rememberLazyListState()
 
     val activeScrollState =
       when {
-        currentRoute.contains("DiscoverMixRoute") -> mixListState
-        currentRoute.contains("SettingsRoute") -> settingsListState
-        else -> libraryListState
+        currentRoute.contains("LibraryRoute") -> libraryListState
+        currentRoute.contains("SearchRoute") -> searchListState
+        currentRoute.contains("MeRoute") -> meListState
+        else -> homeListState
       }
 
-    // Track scroll direction to contract/expand Liquid Glass bottom capsules
     var isScrolledDown by remember { mutableStateOf(false) }
     var lastIndex by remember { mutableIntStateOf(0) }
     var lastOffset by remember { mutableIntStateOf(0) }
@@ -193,126 +171,181 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
 
     val selectedNavId =
       when {
-        currentRoute.contains("DiscoverMixRoute") -> "mix"
-        currentRoute.contains("SettingsRoute") -> "settings"
-        else -> "library"
+        currentRoute.contains("LibraryRoute") -> "library"
+        currentRoute.contains("SearchRoute") -> "search"
+        currentRoute.contains("MeRoute") -> "me"
+        else -> "home"
       }
 
     val navItems =
       remember {
         listOf(
-          DockNavItem("library", "Library", Icons.Rounded.LibraryMusic, "nav_library"),
-          DockNavItem("mix", "Auto Mix", Icons.Rounded.GraphicEq, "nav_automix"),
-          DockNavItem("settings", "Settings", Icons.Rounded.Settings, "nav_settings"),
+          DockNavItem("home", "首页", Icons.Rounded.Home, "nav_home"),
+          DockNavItem("library", "歌曲库", Icons.Rounded.LibraryMusic, "nav_library"),
+          DockNavItem("search", "搜索", Icons.Rounded.Search, "nav_search"),
+          DockNavItem("me", "我的", Icons.Rounded.Person, "nav_me"),
         )
       }
 
+    fun openAlbumInLibrary(albumKey: String) {
+      pendingAlbumKeyForLibrary = albumKey
+      navController.navigate(LibraryRoute) {
+        popUpTo(HomeRoute) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+      }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
-      Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-      ) { _ ->
-        NavHost(
-          navController = navController,
-          startDestination = LibraryRoute,
-          modifier = Modifier.fillMaxSize(),
-        ) {
-          composable<LibraryRoute> {
-            LibraryScreen(
-              tracks = tracks,
-              playlists = playlists,
-              features = audioFeatures,
-              activeTrackId = playbackState.currentTrack?.id,
-              isDarkTheme = isDark,
-              isScanning = isScanning,
-              scanDetail = scanDetail,
-              listState = libraryListState,
-              onPlayQueue = { list, idx ->
-                viewModel.playTrackList(list, idx)
-              },
-              onAddFolder = viewModel::addMusicFolder,
-              onSeedDemos = viewModel::seedSampleDemoTracks,
-              onCreatePlaylist = viewModel::createPlaylist,
-            )
-          }
+      // 全局基于当前专辑封面取色的动态流光背景
+      MeshGradientBackground(
+        palette = meshPalette,
+        audioEnergy = if (playbackState.isPlaying) playbackState.audioEnergy else 0.08f,
+        isDarkTheme = isDark,
+        intensity = if (settings.dynamicAlbumTheme) 0.56f else 0.14f,
+        modifier = Modifier.fillMaxSize(),
+      ) {
+        Scaffold(
+          containerColor = Color.Transparent,
+          snackbarHost = { SnackbarHost(snackbarHostState) },
+        ) { _ ->
+          NavHost(
+            navController = navController,
+            startDestination = HomeRoute,
+            modifier = Modifier.fillMaxSize(),
+          ) {
+            composable<HomeRoute> {
+              HomeScreen(
+                tracks = tracks,
+                albums = albums,
+                features = audioFeatures,
+                playbackState = playbackState,
+                activeAlbum = activeAlbum,
+                meshPalette = meshPalette,
+                isDarkTheme = isDark,
+                isScanning = isScanning,
+                scanDetail = scanDetail,
+                listState = homeListState,
+                onPlayQueue = viewModel::playTrackList,
+                onTogglePlayPause = viewModel::togglePlayPause,
+                onOpenNowPlaying = { showNowPlaying = true },
+                onScanMediaStore = viewModel::scanDeviceMediaStore,
+                onAddFolder = viewModel::addMusicFolder,
+                onSeedDemos = viewModel::seedSampleDemoTracks,
+                onOpenAlbumInLibrary = ::openAlbumInLibrary,
+                onRunAnalysis = viewModel::runLibraryAnalysisNow,
+              )
+            }
 
-          composable<DiscoverMixRoute> {
-            AutoMixDiscoverScreen(
-              tracks = tracks,
-              features = audioFeatures,
-              isDarkTheme = isDark,
-              listState = mixListState,
-              onPlayOrderedSet = { ordered ->
-                viewModel.playTrackList(ordered, 0)
-                showNowPlaying = true
-              },
-              onRunAnalysis = viewModel::runLibraryAnalysisNow,
-            )
-          }
+            composable<LibraryRoute> {
+              LibraryScreen(
+                tracks = tracks,
+                albums = albums,
+                playlists = playlists,
+                features = audioFeatures,
+                activeTrackId = playbackState.currentTrack?.id,
+                isPlaying = playbackState.isPlaying,
+                initialSelectedAlbumKey = pendingAlbumKeyForLibrary,
+                onConsumeInitialAlbumKey = { pendingAlbumKeyForLibrary = null },
+                isDarkTheme = isDark,
+                isScanning = isScanning,
+                scanDetail = scanDetail,
+                listState = libraryListState,
+                onPlayQueue = viewModel::playTrackList,
+                onScanMediaStore = viewModel::scanDeviceMediaStore,
+                onAddFolder = viewModel::addMusicFolder,
+                onSeedDemos = viewModel::seedSampleDemoTracks,
+                onCreatePlaylist = viewModel::createPlaylist,
+                onRefreshAlbumAnimatedCover = viewModel::refreshAnimatedCoverForAlbum,
+                onImportAlbumAnimatedMp4 = viewModel::importLocalAnimatedCoverForAlbum,
+              )
+            }
 
-          composable<SettingsRoute> {
-            SettingsScreen(
-              settings = settings,
-              pluginCount = plugins.size,
-              analyzedCount = audioFeatures.size,
-              totalTracksCount = tracks.size,
-              isDarkTheme = isDark,
-              listState = settingsListState,
-              onSetAppearance = viewModel::setAppearanceMode,
-              onSetSaveStrategy = viewModel::setLyricoSaveStrategy,
-              onAddFolder = viewModel::addMusicFolder,
-              onRemoveFolder = viewModel::removeMusicFolder,
-              onRescanLibrary = viewModel::rescanAllFolders,
-              onUpdateArtistRules = viewModel::updateArtistRules,
-              onOpenLyricCustomization = { navController.navigate(LyricCustomizationRoute) },
-              onOpenPluginManager = { navController.navigate(PluginManagerRoute) },
-              onOpenAutoMixModels = { navController.navigate(AutoMixModelRoute) },
-            )
-          }
+            composable<SearchRoute> {
+              SearchScreen(
+                tracks = tracks,
+                albums = albums,
+                features = audioFeatures,
+                activeTrackId = playbackState.currentTrack?.id,
+                isDarkTheme = isDark,
+                listState = searchListState,
+                onPlayQueue = viewModel::playTrackList,
+                onOpenAlbum = ::openAlbumInLibrary,
+              )
+            }
 
-          composable<LyricCustomizationRoute> {
-            LyricCustomizationScreen(
-              config = settings.lyricConfig,
-              isDarkTheme = isDark,
-              onUpdateConfig = viewModel::updateLyricConfig,
-              onImportFont = viewModel::importCustomLyricFont,
-              onRequestOverlayPermission = {
-                val intent = viewModel.floatingOverlay.createOverlayPermissionIntent()
-                context.startActivity(intent)
-              },
-              onBack = { navController.popBackStack() },
-            )
-          }
+            composable<MeRoute> {
+              SettingsScreen(
+                settings = settings,
+                pluginCount = plugins.size,
+                analyzedCount = audioFeatures.size,
+                totalTracksCount = tracks.size,
+                totalAlbumsCount = albums.size,
+                cachedAnimatedAlbumsCount = albums.count { !it.animatedCoverPath.isNullOrBlank() },
+                animatedCacheSizeMb = viewModel.getAnimatedCacheSizeMb(),
+                isDarkTheme = isDark,
+                listState = meListState,
+                onSetAppearance = viewModel::setAppearanceMode,
+                onSetAutoAnimatedArtwork = viewModel::setAutoAnimatedArtwork,
+                onSetDynamicAlbumTheme = viewModel::setDynamicAlbumTheme,
+                onSetSaveStrategy = viewModel::setLyricoSaveStrategy,
+                onScanMediaStore = viewModel::scanDeviceMediaStore,
+                onAddFolder = viewModel::addMusicFolder,
+                onRemoveFolder = viewModel::removeMusicFolder,
+                onRescanLibrary = viewModel::rescanAllSources,
+                onBatchDetectAnimatedCovers = viewModel::batchDetectMissingAnimatedCovers,
+                onClearAnimatedCache = viewModel::clearAnimatedCoverCache,
+                onUpdateArtistRules = viewModel::updateArtistRules,
+                onOpenLyricCustomization = { navController.navigate(LyricCustomizationRoute) },
+                onOpenPluginManager = { navController.navigate(PluginManagerRoute) },
+                onOpenAutoMixModels = { navController.navigate(AutoMixModelRoute) },
+              )
+            }
 
-          composable<PluginManagerRoute> {
-            PluginManagerScreen(
-              plugins = plugins,
-              isDarkTheme = isDark,
-              onImportPlugin = viewModel::importLyricoPlugin,
-              onToggleEnabled = viewModel::togglePluginEnabled,
-              onMovePriority = viewModel::movePluginPriority,
-              onUpdateConfig = viewModel::updatePluginConfig,
-              onRemovePlugin = viewModel::removePlugin,
-              onBack = { navController.popBackStack() },
-            )
-          }
+            composable<LyricCustomizationRoute> {
+              LyricCustomizationScreen(
+                config = settings.lyricConfig,
+                isDarkTheme = isDark,
+                onUpdateConfig = viewModel::updateLyricConfig,
+                onImportFont = viewModel::importCustomLyricFont,
+                onRequestOverlayPermission = {
+                  val intent = viewModel.floatingOverlay.createOverlayPermissionIntent()
+                  runCatching { context.startActivity(intent) }
+                },
+                onBack = { navController.popBackStack() },
+              )
+            }
 
-          composable<AutoMixModelRoute> {
-            AutoMixModelScreen(
-              settings = settings,
-              modelStatuses = modelStatuses,
-              analyzedFeatures = audioFeatures,
-              isAnalyzing = isAnalyzing,
-              analysisProgress = analysisProgress,
-              isDarkTheme = isDark,
-              onDownloadModel = viewModel::downloadAutoMixModel,
-              onPauseDownload = viewModel::pauseAutoMixDownload,
-              onImportOnnx = viewModel::importLocalOnnxModel,
-              onDeleteModel = viewModel::deleteAutoMixModel,
-              onRunAnalysis = viewModel::runLibraryAnalysisNow,
-              onUpdateTransitionSettings = viewModel::setTransitionSettings,
-              onBack = { navController.popBackStack() },
-            )
+            composable<PluginManagerRoute> {
+              PluginManagerScreen(
+                plugins = plugins,
+                isDarkTheme = isDark,
+                onImportPlugin = viewModel::importLyricoPlugin,
+                onToggleEnabled = viewModel::togglePluginEnabled,
+                onMovePriority = viewModel::movePluginPriority,
+                onUpdateConfig = viewModel::updatePluginConfig,
+                onRemovePlugin = viewModel::removePlugin,
+                onBack = { navController.popBackStack() },
+              )
+            }
+
+            composable<AutoMixModelRoute> {
+              AutoMixModelScreen(
+                settings = settings,
+                modelStatuses = modelStatuses,
+                analyzedFeatures = audioFeatures,
+                isAnalyzing = isAnalyzing,
+                analysisProgress = analysisProgress,
+                isDarkTheme = isDark,
+                onDownloadModel = viewModel::downloadAutoMixModel,
+                onPauseDownload = viewModel::pauseAutoMixDownload,
+                onImportOnnx = viewModel::importLocalOnnxModel,
+                onDeleteModel = viewModel::deleteAutoMixModel,
+                onRunAnalysis = viewModel::runLibraryAnalysisNow,
+                onUpdateTransitionSettings = viewModel::setTransitionSettings,
+                onBack = { navController.popBackStack() },
+              )
+            }
           }
         }
       }
@@ -338,12 +371,13 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
           onSelectNav = { id ->
             val route: Any =
               when (id) {
-                "mix" -> DiscoverMixRoute
-                "settings" -> SettingsRoute
-                else -> LibraryRoute
+                "library" -> LibraryRoute
+                "search" -> SearchRoute
+                "me" -> MeRoute
+                else -> HomeRoute
               }
             navController.navigate(route) {
-              popUpTo(LibraryRoute) { saveState = true }
+              popUpTo(HomeRoute) { saveState = true }
               launchSingleTop = true
               restoreState = true
             }
@@ -371,6 +405,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
         val activeEntity = tracks.firstOrNull { it.id == playbackState.currentTrack?.id }
         NowPlayingScreen(
           playbackState = playbackState,
+          activeAlbum = activeAlbum,
           activeLyrics = activeLyrics,
           trackOffsetMs = activeEntity?.lyricOffsetMs ?: 0L,
           lyricConfig = settings.lyricConfig,
@@ -398,6 +433,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
             activeEntity?.let { viewModel.resetTrackLyricOffset(it.id) }
           },
           onFetchLyricsWithLyrico = viewModel::forceFetchLyricsWithLyrico,
+          onRefreshAnimatedCover = viewModel::refreshAnimatedCoverForAlbum,
           onPlayQueueIndex = { idx ->
             val queueTracks =
               playbackState.queue.mapNotNull { q -> tracks.firstOrNull { it.id == q.id } }
@@ -406,134 +442,6 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
             }
           },
         )
-      }
-    }
-  }
-}
-
-@Composable
-private fun AutoMixDiscoverScreen(
-  tracks: List<TrackEntity>,
-  features: Map<String, TrackAudioFeatures>,
-  isDarkTheme: Boolean,
-  listState: LazyListState,
-  onPlayOrderedSet: (List<TrackEntity>) -> Unit,
-  onRunAnalysis: () -> Unit,
-) {
-  val fg = MaterialTheme.colorScheme.onBackground
-  val subFg = MaterialTheme.colorScheme.onSurfaceVariant
-  val cardTint = if (isDarkTheme) Color(0xAA171B26) else Color(0xDCFFFFFF)
-  val accent = MaterialTheme.colorScheme.primary
-
-  // Build harmonic Camelot + BPM-sorted DJ set
-  val harmonicSet =
-    remember(tracks, features) {
-      if (tracks.isEmpty()) emptyList()
-      else {
-        val remaining = tracks.toMutableList()
-        val ordered = mutableListOf<TrackEntity>()
-        ordered.add(remaining.removeAt(0))
-        while (remaining.isNotEmpty()) {
-          val prev = ordered.last()
-          val prevFeat = features[prev.id]
-          val next =
-            remaining.minByOrNull { cand ->
-              val candFeat = features[cand.id]
-              if (prevFeat == null || candFeat == null) {
-                100.0
-              } else {
-                val bpmDiff = abs(prevFeat.bpm - candFeat.bpm)
-                val keyBonus = if (CamelotWheel.isHarmonicCompatible(prevFeat.camelotKey, candFeat.camelotKey)) 0.0 else 25.0
-                bpmDiff + keyBonus
-              }
-            } ?: remaining.first()
-          remaining.remove(next)
-          ordered.add(next)
-        }
-        ordered
-      }
-    }
-
-  LazyColumn(
-    state = listState,
-    modifier = Modifier.fillMaxSize().statusBarsPadding().testTag("automix_discover_list"),
-    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 190.dp),
-    verticalArrangement = Arrangement.spacedBy(14.dp),
-  ) {
-    item {
-      Text("AI Auto Mix", style = MaterialTheme.typography.displaySmall, color = fg)
-      Text(
-        "Harmonic Camelot Wheel sequencing & beat-matched dual-deck transitions",
-        color = subFg,
-        fontSize = 13.sp,
-      )
-    }
-
-    item {
-      Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        LiquidGlassPillButton(
-          text = "Start Harmonic Set",
-          icon = Icons.Rounded.PlayArrow,
-          isDarkTheme = isDarkTheme,
-          highlighted = true,
-          modifier = Modifier.weight(1f).testTag("start_harmonic_set_btn"),
-          onClick = { if (harmonicSet.isNotEmpty()) onPlayOrderedSet(harmonicSet) },
-        )
-        LiquidGlassPillButton(
-          text = "Analyze Beats",
-          icon = Icons.Rounded.AutoAwesome,
-          isDarkTheme = isDarkTheme,
-          modifier = Modifier.weight(1f),
-          onClick = onRunAnalysis,
-        )
-      }
-    }
-
-    itemsIndexed(harmonicSet, key = { _, t -> t.id }) { idx, track ->
-      val feat = features[track.id]
-      val cardFg = AdaptiveLuminance.adaptiveForeground(cardTint)
-      Row(
-        modifier =
-          Modifier
-            .fillMaxWidth()
-            .liquidGlass(
-              style = LiquidGlassStyle(cornerRadius = 20.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
-            )
-            .gelPress {
-              onPlayOrderedSet(harmonicSet.drop(idx) + harmonicSet.take(idx))
-            }
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text(
-          text = "${idx + 1}",
-          color = accent,
-          fontWeight = FontWeight.Bold,
-          fontSize = 14.sp,
-          modifier = Modifier.width(24.dp),
-        )
-        TrackArtworkBox(
-          coverPath = track.coverPath,
-          modifier = Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)),
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-          Text(track.title, color = cardFg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
-          Text(track.artist, color = cardFg.copy(alpha = 0.68f), fontSize = 12.sp, maxLines = 1)
-        }
-        Spacer(Modifier.width(8.dp))
-        Column(horizontalAlignment = Alignment.End) {
-          Text(
-            text = feat?.let { "${it.bpm.roundToInt()} BPM" } ?: (track.bpm?.let { "${it.roundToInt()} BPM" } ?: "Pending"),
-            style = MaterialTheme.typography.labelMedium,
-            color = accent,
-          )
-          Text(
-            text = feat?.camelotKey ?: (track.initialKey ?: "--"),
-            style = MaterialTheme.typography.labelMedium,
-            color = cardFg.copy(alpha = 0.72f),
-          )
-        }
       }
     }
   }

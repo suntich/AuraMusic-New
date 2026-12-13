@@ -3,6 +3,7 @@ package com.aura.taglib
 import android.content.Context
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.kyant.taglib.AudioPropertiesReadStyle
@@ -73,7 +74,6 @@ object SmartArtistSplitter {
       return listOf(trimmed)
     }
 
-    // Protect whitelisted segments before splitting
     var working = trimmed
     val placeholders = mutableMapOf<String, String>()
     whitelist.forEachIndexed { idx, entry ->
@@ -88,10 +88,7 @@ object SmartArtistSplitter {
     var parts = listOf(working)
     for (delim in delimiters) {
       if (delim.isEmpty()) continue
-      parts =
-        parts.flatMap { segment ->
-          segment.split(delim, ignoreCase = true)
-        }
+      parts = parts.flatMap { segment -> segment.split(delim, ignoreCase = true) }
     }
 
     return parts
@@ -176,7 +173,7 @@ object CueSheetParser {
     if (parts.size < 3) return 0L
     val minutes = parts[0]
     val seconds = parts[1]
-    val frames = parts[2] // 75 frames per second in Red Book CD
+    val frames = parts[2]
     return (minutes * 60_000L) + (seconds * 1_000L) + ((frames * 1000.0 / 75.0).roundToInt())
   }
 }
@@ -185,15 +182,19 @@ object TagLibHelper {
   val supportedExtensions =
     setOf("flac", "alac", "wav", "ape", "mp3", "m4a", "aac", "ogg", "opus", "dsf", "dff", "wv")
 
-  suspend fun readMetadata(context: Context, uri: Uri): AudioTagData? =
+  suspend fun readMetadata(
+    context: Context,
+    uri: Uri,
+    readPictures: Boolean = true,
+  ): AudioTagData? =
     withContext(Dispatchers.IO) {
       val displayName = resolveDisplayName(context, uri)
       val ext = displayName.substringAfterLast('.', "").lowercase()
-      val fallbackTitle = displayName.substringBeforeLast('.').ifBlank { "Unknown Track" }
+      val fallbackTitle = displayName.substringBeforeLast('.').ifBlank { "未知曲目" }
 
       var title = fallbackTitle
-      var artist = "Unknown Artist"
-      var album = "Unknown Album"
+      var artist = "未知艺人"
+      var album = "未知专辑"
       var albumArtist = ""
       var genre = ""
       var trackNumber = 0
@@ -210,16 +211,60 @@ object TagLibHelper {
       var bitDepth = if (ext in setOf("flac", "alac", "wav", "ape", "dsf", "dff")) 24 else 16
       var coverBytes: ByteArray? = null
 
-      runCatching {
-        context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
-          val props = TagLib.getAudioProperties(pfd.fd, AudioPropertiesReadStyle.Average)
-          if (props != null) {
-            durationMs = props.length.toLong() * 1000L
-            bitrate = props.bitrate
-            sampleRate = props.sampleRate.takeIf { it > 0 } ?: 44100
-            channels = props.channels.takeIf { it > 0 } ?: 2
+      // 1. Safe Android MediaMetadataRetriever pass first (crash-proof across OEM devices)
+      try {
+        val mmr = MediaMetadataRetriever()
+        try {
+          mmr.setDataSource(context, uri)
+          mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }?.let { title = it }
+          mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }?.let { artist = it }
+          mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.takeIf { it.isNotBlank() }?.let { album = it }
+          mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.takeIf { it.isNotBlank() }?.let { albumArtist = it }
+          mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)?.takeIf { it.isNotBlank() }?.let { genre = it }
+          mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)
+            ?.substringBefore('/')?.toIntOrNull()?.let { trackNumber = it }
+          mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)?.take(4)?.toIntOrNull()?.let { year = it }
+          mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let {
+            if (it > 0L) durationMs = it
           }
-          val meta = TagLib.getMetadata(pfd.fd, true)
+          mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull()?.let {
+            if (it > 0) bitrate = it / 1000
+          }
+          if (readPictures) {
+            coverBytes = mmr.embeddedPicture?.takeIf { it.size <= 8 * 1024 * 1024 }
+          }
+        } finally {
+          runCatching { mmr.release() }
+        }
+      } catch (_: Throwable) {
+      }
+
+      // 2. TagLib deep metadata pass with dup().detachFd() per native call to avoid fdsan double-close crashes
+      try {
+        context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+          val props =
+            try {
+              pfd.dup().use { dupPfd ->
+                TagLib.getAudioProperties(dupPfd.detachFd(), AudioPropertiesReadStyle.Average)
+              }
+            } catch (_: Throwable) {
+              null
+            }
+          if (props != null) {
+            if (props.length > 0) durationMs = props.length.toLong() * 1000L
+            if (props.bitrate > 0) bitrate = props.bitrate
+            if (props.sampleRate > 0) sampleRate = props.sampleRate
+            if (props.channels > 0) channels = props.channels
+          }
+
+          val meta =
+            try {
+              pfd.dup().use { dupPfd ->
+                TagLib.getMetadata(dupPfd.detachFd(), readPictures && coverBytes == null)
+              }
+            } catch (_: Throwable) {
+              null
+            }
           if (meta != null) {
             val map = meta.propertyMap
             fun first(vararg keys: String): String? =
@@ -231,46 +276,57 @@ object TagLibHelper {
             title = first("TITLE") ?: title
             artist = first("ARTIST", "ARTISTS") ?: artist
             album = first("ALBUM") ?: album
-            albumArtist = first("ALBUMARTIST", "ALBUM ARTIST") ?: ""
-            genre = first("GENRE") ?: ""
-            trackNumber = first("TRACKNUMBER", "TRACK")?.substringBefore('/')?.toIntOrNull() ?: 0
-            year = first("DATE", "YEAR")?.take(4)?.toIntOrNull() ?: 0
+            albumArtist = first("ALBUMARTIST", "ALBUM ARTIST") ?: albumArtist
+            genre = first("GENRE") ?: genre
+            if (trackNumber == 0) {
+              trackNumber = first("TRACKNUMBER", "TRACK")?.substringBefore('/')?.toIntOrNull() ?: 0
+            }
+            if (year == 0) {
+              year = first("DATE", "YEAR")?.take(4)?.toIntOrNull() ?: 0
+            }
             isrc = first("ISRC") ?: ""
             bpm = first("BPM", "TBPM")?.toDoubleOrNull()
             initialKey = first("INITIALKEY", "TKEY", "KEY")
             replayGainDb =
               first("REPLAYGAIN_TRACK_GAIN")?.replace("dB", "", ignoreCase = true)?.trim()?.toDoubleOrNull()
             lyrics = first("LYRICS", "UNSYNCEDLYRICS", "SYLT", "USLT")
-            coverBytes = meta.pictures.firstOrNull()?.data
-          }
-        }
-      }
-
-      // Refine duration/sampleRate/codec using Android MediaExtractor if TagLib length was 0
-      if (durationMs <= 0L) {
-        runCatching {
-          val extractor = MediaExtractor()
-          extractor.setDataSource(context, uri, null)
-          for (i in 0 until extractor.trackCount) {
-            val format = extractor.getTrackFormat(i)
-            val mime = format.getString(MediaFormat.KEY_MIME) ?: ""
-            if (mime.startsWith("audio/")) {
-              if (format.containsKey(MediaFormat.KEY_DURATION)) {
-                durationMs = format.getLong(MediaFormat.KEY_DURATION) / 1000L
-              }
-              if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
-                sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-              }
-              if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
-                channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-              }
-              if (format.containsKey("bits-per-sample")) {
-                bitDepth = format.getInteger("bits-per-sample")
-              }
-              break
+            if (readPictures && coverBytes == null) {
+              coverBytes = meta.pictures.firstOrNull()?.data?.takeIf { it.size <= 8 * 1024 * 1024 }
             }
           }
-          extractor.release()
+        }
+      } catch (_: Throwable) {
+      }
+
+      // 3. Refine sampleRate / bitDepth via Android MediaExtractor
+      if (durationMs <= 0L || sampleRate == 44100) {
+        try {
+          val extractor = MediaExtractor()
+          try {
+            extractor.setDataSource(context, uri, null)
+            for (i in 0 until extractor.trackCount) {
+              val format = extractor.getTrackFormat(i)
+              val mime = format.getString(MediaFormat.KEY_MIME) ?: ""
+              if (mime.startsWith("audio/")) {
+                if (durationMs <= 0L && format.containsKey(MediaFormat.KEY_DURATION)) {
+                  durationMs = format.getLong(MediaFormat.KEY_DURATION) / 1000L
+                }
+                if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                  sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                }
+                if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                  channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                }
+                if (format.containsKey("bits-per-sample")) {
+                  bitDepth = format.getInteger("bits-per-sample")
+                }
+                break
+              }
+            }
+          } finally {
+            runCatching { extractor.release() }
+          }
+        } catch (_: Throwable) {
         }
       }
 
@@ -292,7 +348,7 @@ object TagLibHelper {
         title = title,
         artist = artist,
         album = album,
-        albumArtist = albumArtist,
+        albumArtist = albumArtist.ifBlank { artist },
         genre = genre,
         trackNumber = trackNumber,
         year = year,
@@ -323,9 +379,16 @@ object TagLibHelper {
     coverBytes: ByteArray? = null,
   ): Boolean =
     withContext(Dispatchers.IO) {
-      runCatching {
+      try {
         context.contentResolver.openFileDescriptor(uri, "rw")?.use { pfd ->
-          val existing = TagLib.getMetadata(pfd.fd, false)?.propertyMap ?: hashMapOf()
+          val existing =
+            try {
+              pfd.dup().use { dupPfd ->
+                TagLib.getMetadata(dupPfd.detachFd(), false)?.propertyMap ?: hashMapOf()
+              }
+            } catch (_: Throwable) {
+              hashMapOf()
+            }
           val updated = HashMap<String, Array<String>>(existing)
           if (!title.isNullOrBlank()) updated["TITLE"] = arrayOf(title)
           if (!artist.isNullOrBlank()) updated["ARTIST"] = arrayOf(artist)
@@ -340,7 +403,14 @@ object TagLibHelper {
           if (!initialKey.isNullOrBlank()) {
             updated["INITIALKEY"] = arrayOf(initialKey)
           }
-          val okProps = TagLib.savePropertyMap(pfd.fd, updated)
+          val okProps =
+            try {
+              pfd.dup().use { dupPfd ->
+                TagLib.savePropertyMap(dupPfd.detachFd(), updated)
+              }
+            } catch (_: Throwable) {
+              false
+            }
           val okPics =
             if (coverBytes != null && coverBytes.isNotEmpty()) {
               val pic =
@@ -350,13 +420,21 @@ object TagLibHelper {
                   pictureType = "Front Cover",
                   mimeType = if (coverBytes.size > 4 && coverBytes[0] == 0x89.toByte()) "image/png" else "image/jpeg",
                 )
-              TagLib.savePictures(pfd.fd, arrayOf(pic))
+              try {
+                pfd.dup().use { dupPfd ->
+                  TagLib.savePictures(dupPfd.detachFd(), arrayOf(pic))
+                }
+              } catch (_: Throwable) {
+                false
+              }
             } else {
               true
             }
           okProps && okPics
         } ?: false
-      }.getOrDefault(false)
+      } catch (_: Throwable) {
+        false
+      }
     }
 
   suspend fun readCueFile(context: Context, uri: Uri): List<CueTrackEntry> =
@@ -371,10 +449,12 @@ object TagLibHelper {
 
   private fun resolveDisplayName(context: Context, uri: Uri): String {
     if (uri.scheme == "content") {
-      context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) {
-          val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-          if (idx >= 0) return cursor.getString(idx) ?: "Audio"
+      runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+          if (cursor.moveToFirst()) {
+            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0) return cursor.getString(idx) ?: "Audio"
+          }
         }
       }
     }

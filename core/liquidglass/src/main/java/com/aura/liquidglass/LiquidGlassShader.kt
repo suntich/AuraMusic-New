@@ -162,6 +162,7 @@ object LiquidGlassShader {
     }
 
     half4 main(float2 fragCoord) {
+        float2 uvNorm = fragCoord / max(uResolution, float2(1.0));
         float dist = evalField(fragCoord);
         float alphaMask = 1.0 - smoothstep(-1.0, 1.2, dist);
         if (alphaMask <= 0.001) {
@@ -170,7 +171,7 @@ object LiquidGlassShader {
 
         float2 normal = evalNormal(fragCoord);
         float2 lightDir = normalize(float2(
-            uTilt.x * 0.9 + sin(uScrollOffset * 0.008) * 0.35,
+            uTilt.x * 0.9 + sin(uScrollOffset * 0.008 + uvNorm.x * 0.15) * 0.35,
             -0.75 + uTilt.y * 0.65
         ));
         float spec = pow(max(dot(normal, lightDir), 0.0), 2.8);
@@ -240,11 +241,14 @@ object LiquidGlassShader {
   """
 
   @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-  fun createLiquidGlassOverlayShader(): RuntimeShader = RuntimeShader(LIQUID_GLASS_OVERLAY_AGSL)
+  fun createLiquidGlassOverlayShader(): RuntimeShader? =
+    runCatching { RuntimeShader(LIQUID_GLASS_OVERLAY_AGSL) }.getOrNull()
 
   @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-  fun createLiquidGlassContentShader(): RuntimeShader = RuntimeShader(LIQUID_GLASS_AGSL)
+  fun createLiquidGlassContentShader(): RuntimeShader? =
+    runCatching { RuntimeShader(LIQUID_GLASS_AGSL) }.getOrNull()
 
   @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-  fun createMeshGradientShader(): RuntimeShader = RuntimeShader(MESH_GRADIENT_AGSL)
+  fun createMeshGradientShader(): RuntimeShader? =
+    runCatching { RuntimeShader(MESH_GRADIENT_AGSL) }.getOrNull()
 }

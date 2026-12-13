@@ -36,7 +36,7 @@ data class AlbumMeshPalette(
 
 object AlbumPaletteExtractor {
   fun extractFromBitmap(bitmap: Bitmap?, isDarkTheme: Boolean): AlbumMeshPalette {
-    if (bitmap == null) {
+    if (bitmap == null || bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
       return if (isDarkTheme) {
         AlbumMeshPalette()
       } else {
@@ -49,12 +49,22 @@ object AlbumPaletteExtractor {
       }
     }
 
-    val palette = Palette.from(bitmap).maximumColorCount(16).generate()
+    val safeBmp =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE) {
+        bitmap.copy(Bitmap.Config.ARGB_8888, false)
+      } else {
+        bitmap
+      }
+    if (safeBmp == null || safeBmp.isRecycled) return AlbumMeshPalette()
+
+    val palette =
+      runCatching { Palette.from(safeBmp).maximumColorCount(16).generate() }.getOrNull()
+        ?: return AlbumMeshPalette()
     val fallback = AlbumMeshPalette()
-    val c0 = Color(palette.getVibrantColor(palette.getDominantColor(fallback.primary.hashCode())))
-    val c1 = Color(palette.getDarkVibrantColor(palette.getMutedColor(fallback.secondary.hashCode())))
-    val c2 = Color(palette.getLightVibrantColor(palette.getDarkMutedColor(fallback.tertiary.hashCode())))
-    val c3 = Color(palette.getLightMutedColor(palette.getVibrantColor(fallback.quaternary.hashCode())))
+    val c0 = Color(palette.getVibrantColor(palette.getDominantColor(0xFFFF2D55.toInt())))
+    val c1 = Color(palette.getDarkVibrantColor(palette.getMutedColor(0xFF4C46E5.toInt())))
+    val c2 = Color(palette.getLightVibrantColor(palette.getDarkMutedColor(0xFF06B6D4.toInt())))
+    val c3 = Color(palette.getLightMutedColor(palette.getVibrantColor(0xFF8B5CF6.toInt())))
 
     return AlbumMeshPalette(
       primary = if (c0 == Color.Black) fallback.primary else c0,
@@ -74,6 +84,7 @@ fun MeshGradientBackground(
   audioEnergy: Float,
   isDarkTheme: Boolean,
   modifier: Modifier = Modifier,
+  intensity: Float = 1f,
   content: @Composable BoxScope.() -> Unit = {},
 ) {
   val c0 by animateColorAsState(palette.primary, animationSpec = tween(900), label = "meshC0")
@@ -90,26 +101,42 @@ fun MeshGradientBackground(
       label = "meshTime",
     )
 
+  val meshShader =
+    remember {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        LiquidGlassShader.createMeshGradientShader()
+      } else {
+        null
+      }
+    }
+
   Box(modifier = modifier) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      val shader = remember { LiquidGlassShader.createMeshGradientShader() }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && meshShader != null) {
       Canvas(modifier = Modifier.fillMaxSize()) {
-        shader.setFloatUniform("uResolution", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
-        shader.setFloatUniform("uTime", time)
-        shader.setFloatUniform("uEnergy", audioEnergy.coerceIn(0f, 1f))
-        shader.setFloatUniform("uColor0", c0.red, c0.green, c0.blue, 1f)
-        shader.setFloatUniform("uColor1", c1.red, c1.green, c1.blue, 1f)
-        shader.setFloatUniform("uColor2", c2.red, c2.green, c2.blue, 1f)
-        shader.setFloatUniform("uColor3", c3.red, c3.green, c3.blue, 1f)
-        shader.setFloatUniform("uIsDark", if (isDarkTheme) 1f else 0f)
-        drawRect(brush = ShaderBrush(shader))
+        if (size.width >= 1f && size.height >= 1f) {
+          val ok =
+            runCatching {
+              meshShader.setFloatUniform("uResolution", size.width, size.height)
+              meshShader.setFloatUniform("uTime", time)
+              meshShader.setFloatUniform("uEnergy", (audioEnergy * intensity).coerceIn(0f, 1f))
+              meshShader.setFloatUniform("uColor0", c0.red, c0.green, c0.blue, 1f)
+              meshShader.setFloatUniform("uColor1", c1.red, c1.green, c1.blue, 1f)
+              meshShader.setFloatUniform("uColor2", c2.red, c2.green, c2.blue, 1f)
+              meshShader.setFloatUniform("uColor3", c3.red, c3.green, c3.blue, 1f)
+              meshShader.setFloatUniform("uIsDark", if (isDarkTheme) 1f else 0f)
+              drawRect(brush = ShaderBrush(meshShader))
+            }.isSuccess
+          if (!ok) {
+            drawRect(if (isDarkTheme) Color(0xFF090A0F) else Color(0xFFF3F5FA))
+          }
+        }
       }
     } else {
       Canvas(modifier = Modifier.fillMaxSize()) {
         val base = if (isDarkTheme) Color(0xFF090A0F) else Color(0xFFF3F5FA)
         drawRect(base)
         val radius = maxOf(size.width, size.height) * (0.65f + audioEnergy * 0.16f)
-        val alphaBoost = if (isDarkTheme) 0.42f + audioEnergy * 0.16f else 0.30f
+        val alphaBoost = (if (isDarkTheme) 0.42f + audioEnergy * 0.16f else 0.30f) * intensity.coerceIn(0.3f, 1f)
 
         drawCircle(
           brush =

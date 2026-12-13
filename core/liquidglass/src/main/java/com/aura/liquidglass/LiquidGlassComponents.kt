@@ -188,52 +188,63 @@ fun LiquidMergingBottomDock(
         .padding(horizontal = 16.dp, vertical = 10.dp),
     contentAlignment = Alignment.BottomCenter,
   ) {
+    val mergeShader =
+      remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+          LiquidGlassShader.createLiquidGlassOverlayShader()
+        } else {
+          null
+        }
+      }
+
     Column(
       modifier =
         Modifier
           .widthIn(max = 560.dp)
           .fillMaxWidth()
           .let { colMod ->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && miniPlayer != null) {
-              val mergeShader = remember { LiquidGlassShader.createLiquidGlassOverlayShader() }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && miniPlayer != null && mergeShader != null) {
               colMod.drawBehind {
                 val w = size.width
                 val h = size.height
-                val gapPx = with(density) { capsuleGap.toPx() }
-                val navH = with(density) { (if (isScrolledDown) 52.dp else 62.dp).toPx() }
-                val miniH = with(density) { 64.dp.toPx() }
-                val mergeK = with(density) { (6.dp + 18.dp * collapseProgress).toPx() }
+                if (w >= 1f && h >= 1f) {
+                  runCatching {
+                    val gapPx = with(density) { capsuleGap.toPx() }
+                    val navH = with(density) { (if (isScrolledDown) 52.dp else 62.dp).toPx() }
+                    val miniH = with(density) { 64.dp.toPx() }
+                    val mergeK = with(density) { (6.dp + 18.dp * collapseProgress).toPx() }
 
-                // Capsule A: bottom nav pill; Capsule B: floating mini player pill
-                mergeShader.setFloatUniform("uResolution", w.coerceAtLeast(1f), h.coerceAtLeast(1f))
-                mergeShader.setFloatUniform(
-                  "uCapsuleA",
-                  w * 0.5f,
-                  h - navH * 0.5f,
-                  w * (0.5f - 0.08f * collapseProgress),
-                  navH * 0.5f,
-                )
-                mergeShader.setFloatUniform("uRadiusA", navH * 0.5f)
-                mergeShader.setFloatUniform(
-                  "uCapsuleB",
-                  w * 0.5f,
-                  h - navH - gapPx - miniH * 0.5f,
-                  w * 0.5f,
-                  miniH * 0.5f,
-                )
-                mergeShader.setFloatUniform("uRadiusB", miniH * 0.5f)
-                mergeShader.setFloatUniform("uMergeSmoothK", mergeK)
-                mergeShader.setFloatUniform("uTilt", tilt.x, tilt.y)
-                mergeShader.setFloatUniform("uScrollOffset", scrollOffsetPx)
-                mergeShader.setFloatUniform(
-                  "uTintColor",
-                  tintColor.red,
-                  tintColor.green,
-                  tintColor.blue,
-                  0.18f,
-                )
-                mergeShader.setFloatUniform("uIsDarkBehind", if (isDarkTheme) 1f else 0f)
-                drawRect(brush = ShaderBrush(mergeShader))
+                    mergeShader.setFloatUniform("uResolution", w, h)
+                    mergeShader.setFloatUniform(
+                      "uCapsuleA",
+                      w * 0.5f,
+                      h - navH * 0.5f,
+                      w * (0.5f - 0.08f * collapseProgress),
+                      navH * 0.5f,
+                    )
+                    mergeShader.setFloatUniform("uRadiusA", navH * 0.5f)
+                    mergeShader.setFloatUniform(
+                      "uCapsuleB",
+                      w * 0.5f,
+                      h - navH - gapPx - miniH * 0.5f,
+                      w * 0.5f,
+                      miniH * 0.5f,
+                    )
+                    mergeShader.setFloatUniform("uRadiusB", miniH * 0.5f)
+                    mergeShader.setFloatUniform("uMergeSmoothK", mergeK)
+                    mergeShader.setFloatUniform("uTilt", tilt.x, tilt.y)
+                    mergeShader.setFloatUniform("uScrollOffset", scrollOffsetPx)
+                    mergeShader.setFloatUniform(
+                      "uTintColor",
+                      tintColor.red,
+                      tintColor.green,
+                      tintColor.blue,
+                      0.18f,
+                    )
+                    mergeShader.setFloatUniform("uIsDarkBehind", if (isDarkTheme) 1f else 0f)
+                    drawRect(brush = ShaderBrush(mergeShader))
+                  }
+                }
               }
             } else {
               colMod

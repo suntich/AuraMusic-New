@@ -10,6 +10,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -33,16 +34,16 @@ import kotlin.math.roundToInt
 
 enum class TransitionMode(val displayName: String, val description: String) {
   AUTO_MIX(
-    "AI Auto Mix",
-    "Beat-matched downbeat phase alignment with 250Hz HPF Bass Swap & smooth tempo recovery",
+    "AI Auto Mix 智能混音",
+    "节拍相位同步、250Hz 高通低音置换与平滑恢复原速",
   ),
   FIXED_CROSSFADE(
-    "Fixed Crossfade",
-    "Smooth equal-power crossfade overlap (1–12s configurable)",
+    "等响度交叉淡入淡出",
+    "可调 1–12 秒平滑重叠过渡",
   ),
   GAPLESS_CUT(
-    "Gapless / Direct Cut",
-    "Bit-transparent gapless transition without overlap or tempo modification",
+    "无缝直切 (Gapless)",
+    "无重叠无变速的位透明无缝衔接",
   ),
 }
 
@@ -52,6 +53,8 @@ data class PlayableTrack(
   val title: String,
   val artist: String,
   val album: String,
+  val albumArtist: String = artist,
+  val albumKey: String = "",
   val durationMs: Long,
   val codecName: String = "FLAC",
   val sampleRateHz: Int = 44100,
@@ -93,6 +96,7 @@ data class PlayerPlaybackState(
   val protectSameAlbumGapless: Boolean = true,
   val autoMixState: AutoMixLiveState = AutoMixLiveState(),
   val signalPath: SignalPathInfo = SignalPathInfo(),
+  val playbackError: String? = null,
 )
 
 /**
@@ -232,6 +236,12 @@ class DualDeckPlayerManager(private val context: Context) {
     playQueue(st.queue, prevIdx)
   }
 
+  fun clearPlaybackError() {
+    if (_state.value.playbackError != null) {
+      _state.value = _state.value.copy(playbackError = null)
+    }
+  }
+
   private fun startTrackOnActiveDeck(track: PlayableTrack) {
     isTransitionScheduledForTrackId = null
     activeProcessor.gain = 1.0f
@@ -239,26 +249,42 @@ class DualDeckPlayerManager(private val context: Context) {
     activeProcessor.setFilter(BiquadMode.BYPASS)
     activeProcessor.setReplayGainDb(track.replayGainDb)
 
-    val item =
-      MediaItem.Builder()
-        .setUri(Uri.parse(track.uriString))
-        .setMediaId(track.id)
-        .setMediaMetadata(
-          MediaMetadata.Builder()
-            .setTitle(track.title)
-            .setArtist(track.artist)
-            .setAlbumTitle(track.album)
+    val prepared =
+      runCatching {
+        val uri = Uri.parse(track.uriString)
+        val item =
+          MediaItem.Builder()
+            .setUri(uri)
+            .setMediaId(track.id)
+            .setMediaMetadata(
+              MediaMetadata.Builder()
+                .setTitle(track.title)
+                .setArtist(track.artist)
+                .setAlbumTitle(track.album)
+                .build()
+            )
             .build()
-        )
-        .build()
 
-    activePlayer.setMediaItem(item)
-    activePlayer.prepare()
-    activePlayer.playWhenReady = true
+        activePlayer.setMediaItem(item)
+        activePlayer.prepare()
+        activePlayer.playWhenReady = true
+      }
+
+    if (prepared.isFailure) {
+      _state.value =
+        _state.value.copy(
+          currentTrack = track,
+          isPlaying = false,
+          playbackError = "无法播放「${track.title}」：文件权限失效或格式不受支持",
+        )
+      return
+    }
+
     _state.value =
       _state.value.copy(
         currentTrack = track,
         isPlaying = true,
+        playbackError = null,
         autoMixState = AutoMixLiveState(activeDeck = if (activeIsA) "Deck A" else "Deck B"),
       )
     refreshSignalPath()
@@ -276,6 +302,21 @@ class DualDeckPlayerManager(private val context: Context) {
         override fun onPlaybackStateChanged(playbackState: Int) {
           if (isDeckA == activeIsA && playbackState == Player.STATE_ENDED && transitionJob == null) {
             skipNext()
+          }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+          if (isDeckA == activeIsA) {
+            val title = _state.value.currentTrack?.title ?: "当前曲目"
+            _state.value =
+              _state.value.copy(
+                isPlaying = false,
+                playbackError = "播放「$title」出错 (${error.errorCodeName})，请确认本地文件存在或重新扫描",
+              )
+          } else {
+            runCatching {
+              cancelOngoingTransition()
+            }
           }
         }
       }

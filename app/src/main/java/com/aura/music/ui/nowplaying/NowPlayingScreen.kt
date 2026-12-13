@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MotionPhotosAuto
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
@@ -72,14 +73,17 @@ import com.aura.lyrics.model.LyricLine
 import com.aura.lyrics.model.ParsedLyrics
 import com.aura.lyrics.ui.AppleMusicLyricsView
 import com.aura.lyrics.ui.LyricShareCardPreview
+import com.aura.music.data.AlbumEntity
 import com.aura.music.data.TrackEntity
-import com.aura.music.ui.library.TrackArtworkBox
+import com.aura.music.ui.components.AnimatedAlbumArtwork
+import com.aura.music.ui.components.TrackArtworkBox
 
 enum class NowPlayingTab { COVER, LYRICS, QUEUE }
 
 @Composable
 fun NowPlayingScreen(
   playbackState: PlayerPlaybackState,
+  activeAlbum: AlbumEntity?,
   activeLyrics: ParsedLyrics?,
   trackOffsetMs: Long,
   lyricConfig: LyricCustomizationConfig,
@@ -95,6 +99,7 @@ fun NowPlayingScreen(
   onAdjustLyricOffset: (Long) -> Unit,
   onResetLyricOffset: () -> Unit,
   onFetchLyricsWithLyrico: () -> Unit,
+  onRefreshAnimatedCover: (AlbumEntity) -> Unit,
   onPlayQueueIndex: (Int) -> Unit,
 ) {
   var currentTab by remember { mutableStateOf(NowPlayingTab.COVER) }
@@ -123,7 +128,7 @@ fun NowPlayingScreen(
           .widthIn(max = 560.dp)
           .align(Alignment.Center),
     ) {
-      // Top Dismiss Bar + Live Auto Mix Capsule
+      // 顶部收起按钮 + 实时 Auto Mix 状态胶囊 + 切歌模式开关
       Row(
         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -135,7 +140,7 @@ fun NowPlayingScreen(
         ) {
           Icon(
             Icons.Rounded.KeyboardArrowDown,
-            contentDescription = "Minimize player",
+            contentDescription = "最小化播放页",
             tint = fg,
             modifier = Modifier.size(30.dp),
           )
@@ -170,13 +175,12 @@ fun NowPlayingScreen(
           }
         }
 
-        // Transition mode quick toggle
         LiquidGlassPillButton(
           text =
             when (playbackState.transitionMode) {
               TransitionMode.AUTO_MIX -> "Auto Mix"
-              TransitionMode.FIXED_CROSSFADE -> "${playbackState.crossfadeSeconds}s Fade"
-              TransitionMode.GAPLESS_CUT -> "Gapless"
+              TransitionMode.FIXED_CROSSFADE -> "${playbackState.crossfadeSeconds}s 淡入"
+              TransitionMode.GAPLESS_CUT -> "无缝直切"
             },
           icon = Icons.Rounded.AutoAwesome,
           isDarkTheme = isDarkTheme,
@@ -186,7 +190,7 @@ fun NowPlayingScreen(
         )
       }
 
-      // Main Stage: Cover / TTML Lyrics / Queue
+      // 主舞台：动态专辑封面 / TTML 逐字歌词 / 播放队列
       Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
         when (currentTab) {
           NowPlayingTab.COVER -> {
@@ -221,45 +225,91 @@ fun NowPlayingScreen(
                     )
                     .clip(RoundedCornerShape(28.dp)),
               ) {
-                TrackArtworkBox(coverPath = track?.coverPath, modifier = Modifier.fillMaxSize())
+                AnimatedAlbumArtwork(
+                  staticCoverPath = activeAlbum?.staticCoverPath ?: track?.coverPath,
+                  animatedCoverPath = activeAlbum?.animatedCoverPath,
+                  animatedCoverUrl = activeAlbum?.animatedCoverUrl,
+                  isPlaying = playbackState.isPlaying,
+                  modifier = Modifier.fillMaxSize(),
+                )
               }
 
-              Spacer(Modifier.height(22.dp))
+              Spacer(Modifier.height(18.dp))
 
-              // Clickable Hi-Res Audio Spec Badge opening Audio Signal Path Sheet
               Row(
-                modifier =
-                  Modifier
-                    .liquidGlass(
-                      style =
-                        LiquidGlassStyle(
-                          cornerRadius = 18.dp,
-                          tintColor = if (isDarkTheme) Color(0x88202432) else Color(0xCCFFFFFF),
-                          isDarkBehind = isDarkTheme,
-                        )
-                    )
-                    .gelPress { showSignalPathSheet = true }
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
-                    .testTag("audio_signal_path_badge"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
-                Icon(
-                  Icons.Rounded.Verified,
-                  contentDescription = "Signal Path",
-                  tint = if (playbackState.signalPath.isLosslessPath) Color(0xFF10B981) else accent,
-                  modifier = Modifier.size(16.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                  text =
-                    if (track != null) {
-                      "${track.codecName} ${track.bitDepth}-bit/${track.sampleRateHz / 1000}kHz · Signal Path"
-                    } else {
-                      "Audio Signal Path"
-                    },
-                  style = MaterialTheme.typography.labelMedium,
-                  color = fg,
-                )
+                // 音频信号通路徽章
+                Row(
+                  modifier =
+                    Modifier
+                      .liquidGlass(
+                        style =
+                          LiquidGlassStyle(
+                            cornerRadius = 18.dp,
+                            tintColor = if (isDarkTheme) Color(0x88202432) else Color(0xCCFFFFFF),
+                            isDarkBehind = isDarkTheme,
+                          )
+                      )
+                      .gelPress { showSignalPathSheet = true }
+                      .padding(horizontal = 12.dp, vertical = 7.dp)
+                      .testTag("audio_signal_path_badge"),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Icon(
+                    Icons.Rounded.Verified,
+                    contentDescription = "音频信号通路",
+                    tint = if (playbackState.signalPath.isLosslessPath) Color(0xFF10B981) else accent,
+                    modifier = Modifier.size(15.dp),
+                  )
+                  Spacer(Modifier.width(5.dp))
+                  Text(
+                    text =
+                      if (track != null) {
+                        "${track.codecName} ${track.bitDepth}b/${track.sampleRateHz / 1000}k · 通路"
+                      } else {
+                        "音频信号通路"
+                      },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = fg,
+                  )
+                }
+
+                // 动态封面状态与手动探测按钮
+                val motionLabel =
+                  when {
+                    !activeAlbum?.animatedCoverPath.isNullOrBlank() -> "动态封面已缓存"
+                    !activeAlbum?.animatedCoverUrl.isNullOrBlank() -> "动态封面实时流"
+                    else -> "检测动态封面"
+                  }
+                Row(
+                  modifier =
+                    Modifier
+                      .liquidGlass(
+                        style =
+                          LiquidGlassStyle(
+                            cornerRadius = 18.dp,
+                            tintColor = if (isDarkTheme) Color(0x88202432) else Color(0xCCFFFFFF),
+                            isDarkBehind = isDarkTheme,
+                          )
+                      )
+                      .gelPress {
+                        activeAlbum?.let { onRefreshAnimatedCover(it) }
+                      }
+                      .padding(horizontal = 12.dp, vertical = 7.dp)
+                      .testTag("now_playing_animated_badge"),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Icon(
+                    Icons.Rounded.MotionPhotosAuto,
+                    contentDescription = motionLabel,
+                    tint = accent,
+                    modifier = Modifier.size(15.dp),
+                  )
+                  Spacer(Modifier.width(5.dp))
+                  Text(text = motionLabel, style = MaterialTheme.typography.labelMedium, color = fg)
+                }
               }
             }
           }
@@ -271,7 +321,7 @@ fun NowPlayingScreen(
               trackOffsetMs = trackOffsetMs,
               config = lyricConfig,
               isDarkTheme = isDarkTheme,
-              trackTitle = track?.title ?: "No Track",
+              trackTitle = track?.title ?: "未选择曲目",
               trackArtist = track?.artist ?: "",
               onSeekToMs = onSeekToMs,
               onAdjustOffsetMs = onAdjustLyricOffset,
@@ -332,10 +382,10 @@ fun NowPlayingScreen(
         }
       }
 
-      // Track Title + Progress Slider + Transport Controls + Bottom Mode Switcher
+      // 曲目信息 + 果冻进度条 + 播控 + 底部切换胶囊
       Column(modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
         Text(
-          text = track?.title ?: "Select a Track",
+          text = track?.title ?: "请选择本地歌曲",
           color = fg,
           fontSize = 22.sp,
           fontWeight = FontWeight.Bold,
@@ -343,7 +393,7 @@ fun NowPlayingScreen(
           overflow = TextOverflow.Ellipsis,
         )
         Text(
-          text = track?.let { "${it.artist} — ${it.album}" } ?: "AuraMusic Lossless Engine",
+          text = track?.let { "${it.artist} — ${it.album}" } ?: "AuraMusic 无损直放引擎",
           color = subFg,
           fontSize = 14.sp,
           maxLines = 1,
@@ -371,7 +421,6 @@ fun NowPlayingScreen(
 
         Spacer(Modifier.height(8.dp))
 
-        // Gel-Press Transport Controls
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceEvenly,
@@ -381,7 +430,7 @@ fun NowPlayingScreen(
             onClick = onSkipPrevious,
             modifier = Modifier.size(56.dp).testTag("now_playing_prev"),
           ) {
-            Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = fg, modifier = Modifier.size(36.dp))
+            Icon(Icons.Rounded.SkipPrevious, contentDescription = "上一曲", tint = fg, modifier = Modifier.size(36.dp))
           }
 
           Box(
@@ -396,7 +445,7 @@ fun NowPlayingScreen(
           ) {
             Icon(
               imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-              contentDescription = if (playbackState.isPlaying) "Pause" else "Play",
+              contentDescription = if (playbackState.isPlaying) "暂停" else "播放",
               tint = fg,
               modifier = Modifier.size(40.dp),
             )
@@ -406,19 +455,18 @@ fun NowPlayingScreen(
             onClick = onSkipNext,
             modifier = Modifier.size(56.dp).testTag("now_playing_next"),
           ) {
-            Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = fg, modifier = Modifier.size(36.dp))
+            Icon(Icons.Rounded.SkipNext, contentDescription = "下一曲", tint = fg, modifier = Modifier.size(36.dp))
           }
         }
 
         Spacer(Modifier.height(10.dp))
 
-        // Bottom Cover / Lyrics / Queue Pill Switcher
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
           LiquidGlassPillButton(
-            text = "Cover",
+            text = "封面",
             icon = Icons.Rounded.Album,
             isDarkTheme = isDarkTheme,
             highlighted = currentTab == NowPlayingTab.COVER,
@@ -426,7 +474,7 @@ fun NowPlayingScreen(
             onClick = { currentTab = NowPlayingTab.COVER },
           )
           LiquidGlassPillButton(
-            text = "Lyrics",
+            text = "歌词",
             icon = Icons.Rounded.Lyrics,
             isDarkTheme = isDarkTheme,
             highlighted = currentTab == NowPlayingTab.LYRICS,
@@ -434,7 +482,7 @@ fun NowPlayingScreen(
             onClick = { currentTab = NowPlayingTab.LYRICS },
           )
           LiquidGlassPillButton(
-            text = "Queue",
+            text = "队列",
             icon = Icons.AutoMirrored.Rounded.QueueMusic,
             isDarkTheme = isDarkTheme,
             highlighted = currentTab == NowPlayingTab.QUEUE,
@@ -457,7 +505,7 @@ fun NowPlayingScreen(
   if (shareLines != null) {
     AlertDialog(
       onDismissRequest = { shareLines = null },
-      title = { Text("Lyric Quote Card") },
+      title = { Text("歌词分享卡片") },
       text = {
         LyricShareCardPreview(
           selectedLines = shareLines.orEmpty(),
@@ -467,7 +515,7 @@ fun NowPlayingScreen(
         )
       },
       confirmButton = {
-        TextButton(onClick = { shareLines = null }) { Text("Done") }
+        TextButton(onClick = { shareLines = null }) { Text("完成") }
       },
     )
   }

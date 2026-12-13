@@ -11,6 +11,28 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import kotlinx.coroutines.flow.Flow
+import java.security.MessageDigest
+
+object AlbumKeyHelper {
+  fun normalizeText(raw: String): String =
+    raw.trim()
+      .lowercase()
+      .replace(Regex("[\\s　]+"), " ")
+
+  fun compute(albumName: String, albumArtist: String): String {
+    val cleanAlbum = normalizeText(albumName).ifBlank { "未知专辑" }
+    val primaryArtist =
+      normalizeText(albumArtist)
+        .split("/", ";", "、", ",", " feat. ", " ft. ")
+        .firstOrNull()
+        ?.trim()
+        .orEmpty()
+        .ifBlank { "未知艺人" }
+    val input = "$cleanAlbum|$primaryArtist"
+    val digest = MessageDigest.getInstance("SHA-1").digest(input.toByteArray(Charsets.UTF_8))
+    return "alb_" + digest.take(10).joinToString("") { "%02x".format(it) }
+  }
+}
 
 @Entity(tableName = "tracks")
 data class TrackEntity(
@@ -21,6 +43,8 @@ data class TrackEntity(
   val artist: String,
   val splitArtistsPipe: String, // e.g. "|Artist A|Artist B|"
   val album: String,
+  val albumArtist: String = artist,
+  val albumKey: String = AlbumKeyHelper.compute(album, albumArtist),
   val genre: String,
   val trackNumber: Int,
   val year: Int,
@@ -38,6 +62,25 @@ data class TrackEntity(
   val coverPath: String?,
   val lyricOffsetMs: Long = 0L,
   val addedAtMs: Long = System.currentTimeMillis(),
+)
+
+/**
+ * 专辑库包实体（Album Library Package）：
+ * 记住专辑名称、专辑作者、静态高清封面、动态封面本地缓存路径与远程流 URL。
+ * 同一专辑的任何歌曲播放或入库时自动复用对应的动态专辑封面。
+ */
+@Entity(tableName = "albums")
+data class AlbumEntity(
+  @PrimaryKey val albumKey: String,
+  val albumName: String,
+  val albumArtist: String,
+  val staticCoverPath: String? = null,
+  val animatedCoverPath: String? = null,
+  val animatedCoverUrl: String? = null,
+  val appleCollectionUrl: String? = null,
+  val trackCount: Int = 0,
+  val lookupAttemptedAtMs: Long = 0L,
+  val updatedAtMs: Long = System.currentTimeMillis(),
 )
 
 @Entity(tableName = "playlists")
@@ -62,6 +105,9 @@ interface TrackDao {
   @Query("SELECT * FROM tracks WHERE id = :id LIMIT 1")
   suspend fun getById(id: String): TrackEntity?
 
+  @Query("SELECT * FROM tracks")
+  suspend fun getAllSnapshot(): List<TrackEntity>
+
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsertAll(tracks: List<TrackEntity>)
 
@@ -74,11 +120,60 @@ interface TrackDao {
   @Query("UPDATE tracks SET coverPath = :coverPath WHERE id = :trackId")
   suspend fun updateCoverPath(trackId: String, coverPath: String)
 
+  @Query("UPDATE tracks SET coverPath = :coverPath WHERE albumKey = :albumKey AND (coverPath IS NULL OR coverPath = '')")
+  suspend fun backfillCoverPathByAlbumKey(albumKey: String, coverPath: String)
+
   @Query("UPDATE tracks SET embeddedLyrics = :lyrics WHERE id = :trackId")
   suspend fun updateEmbeddedLyrics(trackId: String, lyrics: String)
 
   @Query("DELETE FROM tracks WHERE folderTreeUri = :treeUri")
   suspend fun deleteByFolder(treeUri: String)
+}
+
+@Dao
+interface AlbumDao {
+  @Query("SELECT * FROM albums ORDER BY updatedAtMs DESC")
+  fun observeAllAlbums(): Flow<List<AlbumEntity>>
+
+  @Query("SELECT * FROM albums WHERE albumKey = :albumKey LIMIT 1")
+  suspend fun getByKey(albumKey: String): AlbumEntity?
+
+  @Query("SELECT * FROM albums")
+  suspend fun getAllSnapshot(): List<AlbumEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsert(album: AlbumEntity)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertAll(albums: List<AlbumEntity>)
+
+  @Query(
+    """
+    UPDATE albums
+    SET animatedCoverPath = :animatedCoverPath,
+        animatedCoverUrl = :animatedCoverUrl,
+        appleCollectionUrl = :appleCollectionUrl,
+        lookupAttemptedAtMs = :attemptedAtMs,
+        updatedAtMs = :attemptedAtMs
+    WHERE albumKey = :albumKey
+    """
+  )
+  suspend fun updateAnimatedCover(
+    albumKey: String,
+    animatedCoverPath: String?,
+    animatedCoverUrl: String?,
+    appleCollectionUrl: String?,
+    attemptedAtMs: Long,
+  )
+
+  @Query("UPDATE albums SET staticCoverPath = :staticCoverPath, updatedAtMs = :updatedAtMs WHERE albumKey = :albumKey")
+  suspend fun updateStaticCover(albumKey: String, staticCoverPath: String, updatedAtMs: Long = System.currentTimeMillis())
+
+  @Query("UPDATE albums SET lookupAttemptedAtMs = :attemptedAtMs WHERE albumKey = :albumKey")
+  suspend fun updateLookupAttempted(albumKey: String, attemptedAtMs: Long)
+
+  @Query("UPDATE albums SET animatedCoverPath = NULL, animatedCoverUrl = NULL, lookupAttemptedAtMs = 0")
+  suspend fun clearAnimatedCache()
 }
 
 @Dao
@@ -97,12 +192,13 @@ interface PlaylistDao {
 }
 
 @Database(
-  entities = [TrackEntity::class, PlaylistEntity::class, PlaylistTrackCrossRef::class],
-  version = 1,
+  entities = [TrackEntity::class, AlbumEntity::class, PlaylistEntity::class, PlaylistTrackCrossRef::class],
+  version = 2,
   exportSchema = false,
 )
 abstract class AuraDatabase : RoomDatabase() {
   abstract fun trackDao(): TrackDao
+  abstract fun albumDao(): AlbumDao
   abstract fun playlistDao(): PlaylistDao
 
   companion object {
@@ -115,7 +211,10 @@ abstract class AuraDatabase : RoomDatabase() {
           context.applicationContext,
           AuraDatabase::class.java,
           "aura_music.db",
-        ).build().also { INSTANCE = it }
+        )
+          .fallbackToDestructiveMigration(true)
+          .build()
+          .also { INSTANCE = it }
       }
     }
   }

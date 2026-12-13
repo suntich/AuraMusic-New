@@ -1,0 +1,315 @@
+package com.aura.music.ui.search
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.MotionPhotosAuto
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.aura.automix.TrackAudioFeatures
+import com.aura.liquidglass.AdaptiveLuminance
+import com.aura.liquidglass.LiquidGlassStyle
+import com.aura.liquidglass.gelPress
+import com.aura.liquidglass.liquidGlass
+import com.aura.music.data.AlbumEntity
+import com.aura.music.data.TrackEntity
+import com.aura.music.ui.components.TrackArtworkBox
+import kotlin.math.roundToInt
+
+enum class SearchFilterChip(val label: String) {
+  ALL("全部"),
+  LOSSLESS("无损 FLAC/ALAC/WAV"),
+  ANIMATED_COVER("已缓存动态封面"),
+  ANALYZED_BPM("已分析 BPM/和声"),
+}
+
+@Composable
+fun SearchScreen(
+  tracks: List<TrackEntity>,
+  albums: List<AlbumEntity>,
+  features: Map<String, TrackAudioFeatures>,
+  activeTrackId: String?,
+  isDarkTheme: Boolean,
+  listState: LazyListState,
+  onPlayQueue: (List<TrackEntity>, Int) -> Unit,
+  onOpenAlbum: (String) -> Unit,
+) {
+  var query by remember { mutableStateOf("") }
+  var selectedFilter by remember { mutableStateOf(SearchFilterChip.ALL) }
+
+  val fg = MaterialTheme.colorScheme.onBackground
+  val subFg = MaterialTheme.colorScheme.onSurfaceVariant
+  val accent = MaterialTheme.colorScheme.primary
+  val cardTint = if (isDarkTheme) Color(0xAA171B26) else Color(0xDCFFFFFF)
+
+  val distinctTracks = remember(tracks) { tracks.distinctBy { it.id } }
+  val animatedAlbumKeys =
+    remember(albums) { albums.filter { !it.animatedCoverPath.isNullOrBlank() }.map { it.albumKey }.toSet() }
+
+  val matchedAlbums =
+    remember(albums, query, selectedFilter) {
+      albums.filter { alb ->
+        val matchesText =
+          query.isBlank() ||
+            alb.albumName.contains(query, true) ||
+            alb.albumArtist.contains(query, true)
+        val matchesChip =
+          selectedFilter != SearchFilterChip.ANIMATED_COVER || !alb.animatedCoverPath.isNullOrBlank()
+        matchesText && matchesChip
+      }
+    }
+
+  val matchedTracks =
+    remember(distinctTracks, query, selectedFilter, animatedAlbumKeys, features) {
+      distinctTracks.filter { t ->
+        val matchesText =
+          query.isBlank() ||
+            t.title.contains(query, true) ||
+            t.artist.contains(query, true) ||
+            t.album.contains(query, true) ||
+            t.genre.contains(query, true)
+        val matchesChip =
+          when (selectedFilter) {
+            SearchFilterChip.ALL -> true
+            SearchFilterChip.LOSSLESS ->
+              t.codecName.contains("FLAC", true) ||
+                t.codecName.contains("ALAC", true) ||
+                t.codecName.contains("WAV", true) ||
+                t.codecName.contains("DSD", true)
+            SearchFilterChip.ANIMATED_COVER -> t.albumKey in animatedAlbumKeys
+            SearchFilterChip.ANALYZED_BPM -> features.containsKey(t.id) || t.bpm != null
+          }
+        matchesText && matchesChip
+      }
+    }
+
+  LazyColumn(
+    state = listState,
+    modifier = Modifier.fillMaxSize().statusBarsPadding().testTag("search_lazy_column"),
+    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 195.dp),
+    verticalArrangement = Arrangement.spacedBy(14.dp),
+  ) {
+    item {
+      Text(text = "搜索曲库", style = MaterialTheme.typography.displaySmall, color = fg)
+      Text(
+        text = "支持按歌名、专辑名、专辑作家、流派与音频规格快速筛选",
+        color = subFg,
+        fontSize = 12.sp,
+      )
+    }
+
+    // 液态玻璃搜索框
+    item {
+      Row(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .liquidGlass(
+              style = LiquidGlassStyle(cornerRadius = 26.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
+            )
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Icon(Icons.Rounded.Search, contentDescription = "搜索", tint = accent, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Box(modifier = Modifier.weight(1f)) {
+          if (query.isEmpty()) {
+            Text("搜索歌曲、专辑库包、艺人或流派...", color = subFg, fontSize = 14.sp)
+          }
+          BasicTextField(
+            value = query,
+            onValueChange = { query = it },
+            singleLine = true,
+            textStyle = TextStyle(color = fg, fontSize = 14.sp),
+            cursorBrush = SolidColor(accent),
+            modifier = Modifier.fillMaxWidth().testTag("search_screen_input"),
+          )
+        }
+        if (query.isNotEmpty()) {
+          IconButton(onClick = { query = "" }, modifier = Modifier.size(40.dp)) {
+            Icon(Icons.Rounded.Clear, contentDescription = "清空", tint = subFg)
+          }
+        }
+      }
+    }
+
+    // 快捷筛选胶囊
+    item {
+      LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(SearchFilterChip.entries) { chip ->
+          val selected = selectedFilter == chip
+          val tint = if (selected) accent.copy(alpha = 0.25f) else cardTint
+          Row(
+            modifier =
+              Modifier
+                .liquidGlass(
+                  style = LiquidGlassStyle(cornerRadius = 18.dp, tintColor = tint, isDarkBehind = isDarkTheme)
+                )
+                .gelPress { selectedFilter = chip }
+                .padding(horizontal = 14.dp, vertical = 9.dp)
+                .testTag("search_chip_${chip.name}"),
+          ) {
+            Text(
+              text = chip.label,
+              color = if (selected) accent else fg,
+              fontSize = 12.sp,
+              fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            )
+          }
+        }
+      }
+    }
+
+    // 匹配的专辑库包
+    if (matchedAlbums.isNotEmpty()) {
+      item {
+        Text("专辑库包 (${matchedAlbums.size})", style = MaterialTheme.typography.titleMedium, color = fg)
+      }
+      items(matchedAlbums.take(10), key = { it.albumKey }) { album ->
+        val rowFg = AdaptiveLuminance.adaptiveForeground(cardTint)
+        Row(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .liquidGlass(
+                style = LiquidGlassStyle(cornerRadius = 18.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
+              )
+              .gelPress { onOpenAlbum(album.albumKey) }
+              .padding(10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          TrackArtworkBox(
+            coverPath = album.staticCoverPath,
+            modifier = Modifier.size(50.dp).clip(RoundedCornerShape(13.dp)),
+          )
+          Spacer(Modifier.width(12.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(album.albumName, color = rowFg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
+            Text(
+              "${album.albumArtist} · ${album.trackCount} 首曲目",
+              color = rowFg.copy(alpha = 0.68f),
+              fontSize = 12.sp,
+              maxLines = 1,
+            )
+          }
+          if (!album.animatedCoverPath.isNullOrBlank()) {
+            Icon(Icons.Rounded.MotionPhotosAuto, contentDescription = "动态封面", tint = accent, modifier = Modifier.size(18.dp))
+          } else {
+            Icon(Icons.Rounded.Album, contentDescription = null, tint = subFg, modifier = Modifier.size(18.dp))
+          }
+        }
+      }
+    }
+
+    // 匹配的歌曲列表
+    item {
+      Text("歌曲 (${matchedTracks.size})", style = MaterialTheme.typography.titleMedium, color = fg)
+    }
+
+    if (matchedTracks.isEmpty()) {
+      item {
+        Box(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .liquidGlass(
+                style = LiquidGlassStyle(cornerRadius = 22.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
+              )
+              .padding(24.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = if (distinctTracks.isEmpty()) "曲库暂无歌曲，请前往「首页」或「我的」扫描本机音乐" else "没有找到匹配的结果",
+            color = subFg,
+            fontSize = 13.sp,
+          )
+        }
+      }
+    } else {
+      itemsIndexed(matchedTracks, key = { _, t -> t.id }) { idx, track ->
+        val isActive = track.id == activeTrackId
+        val feat = features[track.id]
+        val rowTint = if (isActive) accent.copy(alpha = 0.22f) else cardTint
+        val rowFg = AdaptiveLuminance.adaptiveForeground(rowTint)
+
+        Row(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .liquidGlass(
+                style = LiquidGlassStyle(cornerRadius = 18.dp, tintColor = rowTint, isDarkBehind = isDarkTheme)
+              )
+              .gelPress { onPlayQueue(matchedTracks, idx) }
+              .padding(10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          TrackArtworkBox(
+            coverPath = track.coverPath,
+            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)),
+          )
+          Spacer(Modifier.width(12.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = track.title,
+              color = if (isActive) accent else rowFg,
+              fontSize = 14.sp,
+              fontWeight = FontWeight.SemiBold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+              text = "${track.artist} · ${track.album}",
+              color = rowFg.copy(alpha = 0.68f),
+              fontSize = 12.sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+          val bpmText = feat?.bpm?.roundToInt()?.let { "$it BPM" } ?: track.codecName
+          Text(bpmText, style = MaterialTheme.typography.labelMedium, color = accent)
+        }
+      }
+    }
+  }
+}

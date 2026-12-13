@@ -1,0 +1,587 @@
+package com.aura.music.ui.home
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MotionPhotosAuto
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.aura.audio.PlayerPlaybackState
+import com.aura.automix.CamelotWheel
+import com.aura.automix.TrackAudioFeatures
+import com.aura.liquidglass.AdaptiveLuminance
+import com.aura.liquidglass.AlbumMeshPalette
+import com.aura.liquidglass.LiquidGlassPillButton
+import com.aura.liquidglass.LiquidGlassStyle
+import com.aura.liquidglass.gelPress
+import com.aura.liquidglass.liquidGlass
+import com.aura.music.data.AlbumEntity
+import com.aura.music.data.TrackEntity
+import com.aura.music.ui.components.AnimatedAlbumArtwork
+import com.aura.music.ui.components.TrackArtworkBox
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+@Composable
+fun HomeScreen(
+  tracks: List<TrackEntity>,
+  albums: List<AlbumEntity>,
+  features: Map<String, TrackAudioFeatures>,
+  playbackState: PlayerPlaybackState,
+  activeAlbum: AlbumEntity?,
+  meshPalette: AlbumMeshPalette,
+  isDarkTheme: Boolean,
+  isScanning: Boolean,
+  scanDetail: String,
+  listState: LazyListState,
+  onPlayQueue: (List<TrackEntity>, Int) -> Unit,
+  onTogglePlayPause: () -> Unit,
+  onOpenNowPlaying: () -> Unit,
+  onScanMediaStore: () -> Unit,
+  onAddFolder: (Uri) -> Unit,
+  onSeedDemos: () -> Unit,
+  onOpenAlbumInLibrary: (String) -> Unit,
+  onRunAnalysis: () -> Unit,
+) {
+  val context = LocalContext.current
+  val fg = MaterialTheme.colorScheme.onBackground
+  val subFg = MaterialTheme.colorScheme.onSurfaceVariant
+  val accent = MaterialTheme.colorScheme.primary
+  val cardTint = if (isDarkTheme) Color(0xAA171B26) else Color(0xDCFFFFFF)
+
+  val audioPermission =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      Manifest.permission.READ_MEDIA_AUDIO
+    } else {
+      Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+
+  val permissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      if (granted) onScanMediaStore()
+    }
+
+  val folderPicker =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+      if (uri != null) onAddFolder(uri)
+    }
+
+  fun triggerMediaStoreScan() {
+    val granted =
+      ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED
+    if (granted) {
+      onScanMediaStore()
+    } else {
+      permissionLauncher.launch(audioPermission)
+    }
+  }
+
+  val distinctTracks = remember(tracks) { tracks.distinctBy { it.id } }
+
+  val harmonicMixQueue =
+    remember(distinctTracks, features) {
+      if (distinctTracks.size <= 1) distinctTracks
+      else {
+        val remaining = distinctTracks.toMutableList()
+        val ordered = mutableListOf(remaining.removeAt(0))
+        while (remaining.isNotEmpty() && ordered.size < 20) {
+          val prev = ordered.last()
+          val prevFeat = features[prev.id]
+          val next =
+            remaining.minByOrNull { cand ->
+              val candFeat = features[cand.id]
+              if (prevFeat == null || candFeat == null) 100.0
+              else {
+                val bpmDiff = abs(prevFeat.bpm - candFeat.bpm)
+                val keyBonus =
+                  if (CamelotWheel.isHarmonicCompatible(prevFeat.camelotKey, candFeat.camelotKey)) 0.0 else 25.0
+                bpmDiff + keyBonus
+              }
+            } ?: remaining.first()
+          remaining.remove(next)
+          ordered.add(next)
+        }
+        ordered
+      }
+    }
+
+  LazyColumn(
+    state = listState,
+    modifier = Modifier.fillMaxSize().statusBarsPadding().testTag("home_lazy_column"),
+    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 195.dp),
+    verticalArrangement = Arrangement.spacedBy(16.dp),
+  ) {
+    // 顶部品牌标题 + 专辑提取配色色板指示器
+    item {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(text = "AuraMusic", style = MaterialTheme.typography.displaySmall, color = fg)
+          Text(
+            text = "本地无损直放 · 专辑取色主题 · 动态封面库包",
+            color = subFg,
+            fontSize = 12.sp,
+          )
+        }
+        // 展示从当前专辑封面提取的四色主题色块
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(5.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          modifier =
+            Modifier
+              .liquidGlass(
+                style = LiquidGlassStyle(cornerRadius = 16.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
+              )
+              .padding(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+          listOf(meshPalette.primary, meshPalette.secondary, meshPalette.tertiary, meshPalette.quaternary).forEach { c ->
+            Box(
+              modifier = Modifier.size(10.dp).clip(CircleShape).background(c)
+            )
+          }
+        }
+      }
+    }
+
+    if (isScanning) {
+      item {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+          Text(text = scanDetail, color = subFg, fontSize = 12.sp)
+        }
+      }
+    }
+
+    // 正在播放 / 专辑直放主卡片（实时显示动态专辑封面与播放入口）
+    item {
+      val cur = playbackState.currentTrack
+      val featuredTrack = distinctTracks.firstOrNull()
+      val cardFg = AdaptiveLuminance.adaptiveForeground(cardTint)
+
+      Box(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .liquidGlass(
+              style = LiquidGlassStyle(cornerRadius = 28.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
+            )
+            .background(
+              Brush.linearGradient(
+                listOf(
+                  meshPalette.primary.copy(alpha = if (isDarkTheme) 0.24f else 0.14f),
+                  meshPalette.secondary.copy(alpha = if (isDarkTheme) 0.18f else 0.10f),
+                )
+              )
+            )
+            .gelPress {
+              when {
+                cur != null -> onOpenNowPlaying()
+                distinctTracks.isNotEmpty() -> {
+                  onPlayQueue(distinctTracks, 0)
+                  onOpenNowPlaying()
+                }
+              }
+            }
+            .padding(16.dp)
+            .testTag("home_hero_card"),
+      ) {
+        if (cur != null) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(modifier = Modifier.size(86.dp).clip(RoundedCornerShape(20.dp))) {
+              AnimatedAlbumArtwork(
+                staticCoverPath = activeAlbum?.staticCoverPath ?: cur.coverPath,
+                animatedCoverPath = activeAlbum?.animatedCoverPath,
+                animatedCoverUrl = activeAlbum?.animatedCoverUrl,
+                isPlaying = playbackState.isPlaying,
+                modifier = Modifier.fillMaxSize(),
+              )
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                  text = if (playbackState.isPlaying) "正在播放" else "已暂停",
+                  color = accent,
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.Bold,
+                )
+                if (!activeAlbum?.animatedCoverPath.isNullOrBlank() || !activeAlbum?.animatedCoverUrl.isNullOrBlank()) {
+                  Text(
+                    text = if (!activeAlbum?.animatedCoverPath.isNullOrBlank()) "· 动态封面已缓存" else "· 动态封面串流",
+                    color = MaterialTheme.colorScheme.tertiary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                  )
+                }
+              }
+              Text(
+                text = cur.title,
+                color = cardFg,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Text(
+                text = "${cur.artist} · ${cur.album}",
+                color = cardFg.copy(alpha = 0.72f),
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Text(
+                text = "${cur.codecName} ${cur.bitDepth}-bit/${cur.sampleRateHz / 1000}kHz",
+                style = MaterialTheme.typography.labelMedium,
+                color = accent,
+              )
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(
+              modifier =
+                Modifier
+                  .size(50.dp)
+                  .clip(CircleShape)
+                  .background(accent)
+                  .gelPress(onClick = onTogglePlayPause),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                contentDescription = "播放或暂停",
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(28.dp),
+              )
+            }
+          }
+        } else if (featuredTrack != null) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            TrackArtworkBox(
+              coverPath = featuredTrack.coverPath,
+              modifier = Modifier.size(76.dp).clip(RoundedCornerShape(18.dp)),
+            )
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+              Text("一键直接播放本机音乐", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+              Text(
+                featuredTrack.title,
+                color = cardFg,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Text(
+                "${featuredTrack.artist} · 共 ${distinctTracks.size} 首本地曲目",
+                color = cardFg.copy(alpha = 0.72f),
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            Box(
+              modifier =
+                Modifier
+                  .size(48.dp)
+                  .clip(CircleShape)
+                  .background(accent)
+                  .gelPress {
+                    onPlayQueue(distinctTracks, 0)
+                    onOpenNowPlaying()
+                  },
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                Icons.Rounded.PlayArrow,
+                contentDescription = "开始播放",
+                tint = MaterialTheme.colorScheme.onPrimary,
+              )
+            }
+          }
+        } else {
+          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(Icons.Rounded.LibraryMusic, contentDescription = null, tint = accent, modifier = Modifier.size(26.dp))
+              Spacer(Modifier.width(10.dp))
+              Column {
+                Text("直接扫描播放本机歌曲", color = cardFg, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(
+                  "授权读取本机音频文件即可自动入库、识别专辑封面与逐字歌词。",
+                  color = cardFg.copy(alpha = 0.72f),
+                  fontSize = 12.sp,
+                )
+              }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              LiquidGlassPillButton(
+                text = "扫描本机音乐",
+                icon = Icons.Rounded.Refresh,
+                isDarkTheme = isDarkTheme,
+                highlighted = true,
+                modifier = Modifier.weight(1f).testTag("home_scan_mediastore"),
+                onClick = { triggerMediaStoreScan() },
+              )
+              LiquidGlassPillButton(
+                text = "选择文件夹",
+                icon = Icons.Rounded.CreateNewFolder,
+                isDarkTheme = isDarkTheme,
+                modifier = Modifier.weight(1f),
+                onClick = { folderPicker.launch(null) },
+              )
+            }
+            LiquidGlassPillButton(
+              text = "加载无损 TTML 演示音轨体验",
+              icon = Icons.Rounded.GraphicEq,
+              isDarkTheme = isDarkTheme,
+              modifier = Modifier.fillMaxWidth().testTag("home_seed_demos"),
+              onClick = onSeedDemos,
+            )
+          }
+        }
+      }
+    }
+
+    // 快速动作栏（已有曲库时也方便随时刷新扫描）
+    if (distinctTracks.isNotEmpty()) {
+      item {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+          LiquidGlassPillButton(
+            text = "和声 Auto Mix",
+            icon = Icons.Rounded.GraphicEq,
+            isDarkTheme = isDarkTheme,
+            highlighted = true,
+            modifier = Modifier.weight(1f).testTag("home_start_automix"),
+            onClick = {
+              if (harmonicMixQueue.isNotEmpty()) {
+                onPlayQueue(harmonicMixQueue, 0)
+                onOpenNowPlaying()
+              }
+            },
+          )
+          LiquidGlassPillButton(
+            text = "扫描新歌",
+            icon = Icons.Rounded.FolderOpen,
+            isDarkTheme = isDarkTheme,
+            modifier = Modifier.weight(1f),
+            onClick = { triggerMediaStoreScan() },
+          )
+        }
+      }
+    }
+
+    // 专辑库包横向精选（记住专辑名称、专辑作者及已缓存动态封面）
+    if (albums.isNotEmpty()) {
+      item {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text("专辑库包 (${albums.size})", style = MaterialTheme.typography.titleLarge, color = fg)
+          Text(
+            text = "${albums.count { !it.animatedCoverPath.isNullOrBlank() }} 张动态封面已缓存",
+            color = accent,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+          )
+        }
+      }
+
+      item {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+          items(albums.take(15), key = { it.albumKey }) { album ->
+            val hasCachedMotion = !album.animatedCoverPath.isNullOrBlank()
+            val hasStreamMotion = !album.animatedCoverUrl.isNullOrBlank()
+            Column(
+              modifier =
+                Modifier
+                  .width(146.dp)
+                  .liquidGlass(
+                    style = LiquidGlassStyle(cornerRadius = 22.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
+                  )
+                  .gelPress { onOpenAlbumInLibrary(album.albumKey) }
+                  .padding(10.dp)
+                  .testTag("home_album_card_${album.albumKey}"),
+            ) {
+              Box(modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp))) {
+                TrackArtworkBox(coverPath = album.staticCoverPath, modifier = Modifier.fillMaxSize())
+                if (hasCachedMotion || hasStreamMotion) {
+                  Row(
+                    modifier =
+                      Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .clip(CircleShape)
+                        .background(accent.copy(alpha = 0.88f))
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Icon(
+                      Icons.Rounded.MotionPhotosAuto,
+                      contentDescription = "动态封面",
+                      tint = MaterialTheme.colorScheme.onPrimary,
+                      modifier = Modifier.size(12.dp),
+                    )
+                    Spacer(Modifier.width(3.dp))
+                    Text(
+                      text = if (hasCachedMotion) "已缓存" else "动态",
+                      color = MaterialTheme.colorScheme.onPrimary,
+                      fontSize = 9.sp,
+                      fontWeight = FontWeight.Bold,
+                    )
+                  }
+                }
+              }
+              Spacer(Modifier.height(8.dp))
+              Text(
+                text = album.albumName,
+                color = fg,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Text(
+                text = album.albumArtist,
+                color = subFg,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+        }
+      }
+    }
+
+    // AI Auto Mix 推荐队列 + 最近添加曲目直接播放
+    if (distinctTracks.isNotEmpty()) {
+      item {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text("直接播放本机歌曲", style = MaterialTheme.typography.titleLarge, color = fg)
+          Row(
+            modifier =
+              Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(accent.copy(alpha = 0.14f))
+                .gelPress(onClick = onRunAnalysis)
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = accent, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("分析 BPM/和声", color = accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+          }
+        }
+      }
+
+      itemsIndexed(distinctTracks.take(25), key = { _, t -> t.id }) { idx, track ->
+        val isActive = track.id == playbackState.currentTrack?.id
+        val feat = features[track.id]
+        val rowTint = if (isActive) accent.copy(alpha = 0.22f) else cardTint
+        val rowFg = AdaptiveLuminance.adaptiveForeground(rowTint)
+
+        Row(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .liquidGlass(
+                style = LiquidGlassStyle(cornerRadius = 18.dp, tintColor = rowTint, isDarkBehind = isDarkTheme)
+              )
+              .gelPress { onPlayQueue(distinctTracks, idx) }
+              .padding(10.dp)
+              .testTag("home_track_${track.id}"),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          TrackArtworkBox(
+            coverPath = track.coverPath,
+            modifier = Modifier.size(50.dp).clip(RoundedCornerShape(13.dp)),
+          )
+          Spacer(Modifier.width(12.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = track.title,
+              color = if (isActive) accent else rowFg,
+              fontSize = 14.sp,
+              fontWeight = FontWeight.SemiBold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+              text = "${track.artist} · ${track.album}",
+              color = rowFg.copy(alpha = 0.68f),
+              fontSize = 12.sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+          Spacer(Modifier.width(8.dp))
+          val specLabel =
+            feat?.let { "${it.bpm.roundToInt()} BPM" }
+              ?: "${track.codecName} ${track.bitDepth}b"
+          Text(
+            text = specLabel,
+            style = MaterialTheme.typography.labelMedium,
+            color = accent,
+          )
+        }
+      }
+    }
+  }
+}

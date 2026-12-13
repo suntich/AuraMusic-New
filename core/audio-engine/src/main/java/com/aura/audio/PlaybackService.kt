@@ -68,8 +68,10 @@ class PlaybackService : MediaSessionService() {
   override fun onCreate() {
     super.onCreate()
     createPlaybackChannel()
-    val manager = AudioEngineLocator.getOrCreate(this)
-    mediaSession = MediaSession.Builder(this, manager.activePlayer).build()
+    runCatching {
+      val manager = AudioEngineLocator.getOrCreate(this)
+      mediaSession = MediaSession.Builder(this, manager.activePlayer).build()
+    }
   }
 
   override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
@@ -77,10 +79,10 @@ class PlaybackService : MediaSessionService() {
   }
 
   override fun onDestroy() {
-    mediaSession?.run {
-      release()
-      mediaSession = null
+    runCatching {
+      mediaSession?.release()
     }
+    mediaSession = null
     super.onDestroy()
   }
 

@@ -21,9 +21,9 @@ import kotlinx.serialization.json.Json
 private val Context.auraDataStore: DataStore<Preferences> by preferencesDataStore(name = "aura_prefs")
 
 enum class AppearanceMode(val displayName: String, val subtitle: String) {
-  OBSIDIAN_DARK("Obsidian Dark Glass", "Deep OLED canvas with luminous refractive rims"),
-  FOLLOW_SYSTEM("Follow System", "Automatically adapts between dark and daylight glass"),
-  FROSTED_LIGHT("Frosted Daylight Glass", "Bright alabaster frost with crisp dark ink"),
+  OBSIDIAN_DARK("黑曜石深色玻璃", "深邃 OLED 暗场搭配高光折射边框"),
+  FOLLOW_SYSTEM("跟随系统外观", "自动在深色与浅色液态玻璃间切换"),
+  FROSTED_LIGHT("冰霜日光浅色", "通透浅色磨砂玻璃搭配深色高对比排版"),
 }
 
 @Serializable
@@ -37,6 +37,8 @@ data class AuraSettingsState(
   val transitionMode: TransitionMode = TransitionMode.AUTO_MIX,
   val crossfadeSeconds: Int = 6,
   val protectSameAlbumGapless: Boolean = true,
+  val autoAnimatedArtwork: Boolean = true,
+  val dynamicAlbumTheme: Boolean = true,
   val lyricConfig: LyricCustomizationConfig = LyricCustomizationConfig(),
 )
 
@@ -53,6 +55,8 @@ class AuraPreferencesRepository(private val context: Context) {
     val TRANSITION_MODE = stringPreferencesKey("transition_mode")
     val CROSSFADE_SECONDS = intPreferencesKey("crossfade_seconds")
     val PROTECT_SAME_ALBUM = booleanPreferencesKey("protect_same_album")
+    val AUTO_ANIMATED_ARTWORK = booleanPreferencesKey("auto_animated_artwork")
+    val DYNAMIC_ALBUM_THEME = booleanPreferencesKey("dynamic_album_theme")
     val LYRIC_CONFIG_JSON = stringPreferencesKey("lyric_config_json")
   }
 
@@ -105,6 +109,8 @@ class AuraPreferencesRepository(private val context: Context) {
         transitionMode = transitionMode,
         crossfadeSeconds = prefs[Keys.CROSSFADE_SECONDS] ?: 6,
         protectSameAlbumGapless = prefs[Keys.PROTECT_SAME_ALBUM] ?: true,
+        autoAnimatedArtwork = prefs[Keys.AUTO_ANIMATED_ARTWORK] ?: true,
+        dynamicAlbumTheme = prefs[Keys.DYNAMIC_ALBUM_THEME] ?: true,
         lyricConfig = lyricConfig,
       )
     }
@@ -171,5 +177,13 @@ class AuraPreferencesRepository(private val context: Context) {
     context.auraDataStore.edit { prefs ->
       prefs[Keys.LYRIC_CONFIG_JSON] = json.encodeToString(config)
     }
+  }
+
+  suspend fun setAutoAnimatedArtwork(enabled: Boolean) {
+    context.auraDataStore.edit { it[Keys.AUTO_ANIMATED_ARTWORK] = enabled }
+  }
+
+  suspend fun setDynamicAlbumTheme(enabled: Boolean) {
+    context.auraDataStore.edit { it[Keys.DYNAMIC_ALBUM_THEME] = enabled }
   }
 }

@@ -132,28 +132,44 @@ fun Modifier.liquidGlass(
       }
     }
 
-  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-    val overlayShader = remember { LiquidGlassShader.createLiquidGlassOverlayShader() }
+  val overlayShader =
+    remember {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        LiquidGlassShader.createLiquidGlassOverlayShader()
+      } else {
+        null
+      }
+    }
+
+  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && overlayShader != null) {
     baseModifier.drawBehind {
-      val w = size.width.coerceAtLeast(1f)
-      val h = size.height.coerceAtLeast(1f)
-      overlayShader.setFloatUniform("uResolution", w, h)
-      overlayShader.setFloatUniform("uCapsuleA", w * 0.5f, h * 0.5f, w * 0.5f, h * 0.5f)
-      overlayShader.setFloatUniform("uRadiusA", radiusPx.coerceAtMost(minOf(w, h) * 0.5f))
-      overlayShader.setFloatUniform("uCapsuleB", 0f, 0f, 0f, 0f)
-      overlayShader.setFloatUniform("uRadiusB", 0f)
-      overlayShader.setFloatUniform("uMergeSmoothK", 0f)
-      overlayShader.setFloatUniform("uTilt", tilt.x, tilt.y)
-      overlayShader.setFloatUniform("uScrollOffset", scrollOffset)
-      overlayShader.setFloatUniform(
-        "uTintColor",
-        style.tintColor.red,
-        style.tintColor.green,
-        style.tintColor.blue,
-        style.tintColor.alpha,
-      )
-      overlayShader.setFloatUniform("uIsDarkBehind", if (style.isDarkBehind) 1f else 0f)
-      drawRect(brush = ShaderBrush(overlayShader))
+      val w = size.width
+      val h = size.height
+      if (w >= 1f && h >= 1f) {
+        val ok =
+          runCatching {
+            overlayShader.setFloatUniform("uResolution", w, h)
+            overlayShader.setFloatUniform("uCapsuleA", w * 0.5f, h * 0.5f, w * 0.5f, h * 0.5f)
+            overlayShader.setFloatUniform("uRadiusA", radiusPx.coerceAtMost(minOf(w, h) * 0.5f))
+            overlayShader.setFloatUniform("uCapsuleB", 0f, 0f, 0f, 0f)
+            overlayShader.setFloatUniform("uRadiusB", 0f)
+            overlayShader.setFloatUniform("uMergeSmoothK", 0f)
+            overlayShader.setFloatUniform("uTilt", tilt.x, tilt.y)
+            overlayShader.setFloatUniform("uScrollOffset", scrollOffset)
+            overlayShader.setFloatUniform(
+              "uTintColor",
+              style.tintColor.red,
+              style.tintColor.green,
+              style.tintColor.blue,
+              style.tintColor.alpha,
+            )
+            overlayShader.setFloatUniform("uIsDarkBehind", if (style.isDarkBehind) 1f else 0f)
+            drawRect(brush = ShaderBrush(overlayShader))
+          }.isSuccess
+        if (!ok) {
+          drawRect(color = style.tintColor.copy(alpha = (style.tintColor.alpha * 0.45f).coerceIn(0.15f, 0.8f)))
+        }
+      }
     }
   } else {
     val topAlpha = if (style.isDarkBehind) 0.24f else 0.72f

@@ -1,6 +1,9 @@
 package com.aura.music.ui.settings
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -20,17 +23,20 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MotionPhotosAuto
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,11 +47,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.aura.liquidglass.AdaptiveLuminance
 import com.aura.liquidglass.LiquidGlassPillButton
 import com.aura.liquidglass.LiquidGlassStyle
@@ -61,22 +69,46 @@ fun SettingsScreen(
   pluginCount: Int,
   analyzedCount: Int,
   totalTracksCount: Int,
+  totalAlbumsCount: Int,
+  cachedAnimatedAlbumsCount: Int,
+  animatedCacheSizeMb: Float,
   isDarkTheme: Boolean,
   listState: LazyListState,
   onSetAppearance: (AppearanceMode) -> Unit,
+  onSetAutoAnimatedArtwork: (Boolean) -> Unit,
+  onSetDynamicAlbumTheme: (Boolean) -> Unit,
   onSetSaveStrategy: (LyricoSaveStrategy) -> Unit,
+  onScanMediaStore: () -> Unit,
   onAddFolder: (Uri) -> Unit,
   onRemoveFolder: (String) -> Unit,
-  onRescanLibrary: () -> Unit,
+  onRescanLibrary: (Boolean) -> Unit,
+  onBatchDetectAnimatedCovers: () -> Unit,
+  onClearAnimatedCache: () -> Unit,
   onUpdateArtistRules: (List<String>, List<String>) -> Unit,
   onOpenLyricCustomization: () -> Unit,
   onOpenPluginManager: () -> Unit,
   onOpenAutoMixModels: () -> Unit,
 ) {
+  val context = LocalContext.current
   val fg = MaterialTheme.colorScheme.onBackground
   val subFg = MaterialTheme.colorScheme.onSurfaceVariant
   val cardTint = if (isDarkTheme) Color(0xAA171B26) else Color(0xDCFFFFFF)
   val accent = MaterialTheme.colorScheme.primary
+
+  val audioPermission =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      Manifest.permission.READ_MEDIA_AUDIO
+    } else {
+      Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+
+  val hasMediaPermission =
+    ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED
+
+  val permissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      if (granted) onScanMediaStore()
+    }
 
   val folderPicker =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -93,19 +125,43 @@ fun SettingsScreen(
   LazyColumn(
     state = listState,
     modifier = Modifier.fillMaxSize().statusBarsPadding().testTag("settings_lazy_column"),
-    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 190.dp),
+    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 195.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
-      Text(text = "Settings", style = MaterialTheme.typography.displaySmall, color = fg)
+      Text(text = "我的与控制中心", style = MaterialTheme.typography.displaySmall, color = fg)
+      Text(
+        text = "曲库统计 · 专辑动态封面缓存 · 个性化外观与高级音频控制台",
+        color = subFg,
+        fontSize = 12.sp,
+      )
     }
 
-    // Core Consoles Navigation
+    // 个人曲库与专辑库包统计总览
+    item {
+      Row(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .liquidGlass(
+              style = LiquidGlassStyle(cornerRadius = 24.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
+            )
+            .padding(16.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        StatMetricBlock(value = "$totalTracksCount", label = "本机曲目", accent = accent, fg = fg)
+        StatMetricBlock(value = "$totalAlbumsCount", label = "专辑库包", accent = accent, fg = fg)
+        StatMetricBlock(value = "$cachedAnimatedAlbumsCount", label = "动态封面缓存", accent = accent, fg = fg)
+        StatMetricBlock(value = "$analyzedCount", label = "AutoMix 分析", accent = accent, fg = fg)
+      }
+    }
+
+    // 高级控制台导航
     item {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SettingsNavCard(
-          title = "Lyric Customization Center",
-          subtitle = "TTML/LRC priority, fonts, blur depth, translation order & floating lyrics",
+          title = "歌词定制中心",
+          subtitle = "TTML/LRC 优先级、自定义字体、非激活模糊景深、译音序与悬浮歌词",
           icon = Icons.Rounded.Lyrics,
           cardTint = cardTint,
           isDarkTheme = isDarkTheme,
@@ -113,8 +169,8 @@ fun SettingsScreen(
           onClick = onOpenLyricCustomization,
         )
         SettingsNavCard(
-          title = "Lyrico Plugin Ecosystem",
-          subtitle = "$pluginCount plugin(s) installed · QuickJS-ng runtime & dynamic config",
+          title = "Lyrico 插件生态",
+          subtitle = "已安装 $pluginCount 个插件 · QuickJS-ng 沙箱与外部 .js/.zip 导入",
           icon = Icons.Rounded.Extension,
           cardTint = cardTint,
           isDarkTheme = isDarkTheme,
@@ -122,8 +178,8 @@ fun SettingsScreen(
           onClick = onOpenPluginManager,
         )
         SettingsNavCard(
-          title = "Auto Mix & ONNX Model Center",
-          subtitle = "$analyzedCount/$totalTracksCount tracks analyzed · Dual-deck beatmatch & Silero VAD",
+          title = "Auto Mix 与 ONNX 模型中心",
+          subtitle = "已分析 $analyzedCount/$totalTracksCount 首 · 双轨节拍对齐与 Silero VAD 模型",
           icon = Icons.Rounded.GraphicEq,
           cardTint = cardTint,
           isDarkTheme = isDarkTheme,
@@ -133,9 +189,62 @@ fun SettingsScreen(
       }
     }
 
-    // Liquid Glass Appearance
+    // 专辑库包 & 动态封面缓存管理
     item {
-      GlassSettingsSection(title = "Liquid Glass Appearance", icon = Icons.Rounded.Palette, cardTint = cardTint, isDarkTheme = isDarkTheme) {
+      GlassSettingsSection(
+        title = "动态专辑封面与取色",
+        icon = Icons.Rounded.MotionPhotosAuto,
+        cardTint = cardTint,
+        isDarkTheme = isDarkTheme,
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text("自动探测并缓存动态专辑封面", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text("播放时联网检测公开库动画封面并缓存为本地 .mp4", color = subFg, fontSize = 12.sp)
+          }
+          Switch(checked = settings.autoAnimatedArtwork, onCheckedChange = onSetAutoAnimatedArtwork)
+        }
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text("全局专辑封面取色主题", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text("从正在播放的专辑封面提取四色主题同步至首页与控件", color = subFg, fontSize = 12.sp)
+          }
+          Switch(checked = settings.dynamicAlbumTheme, onCheckedChange = onSetDynamicAlbumTheme)
+        }
+
+        Spacer(Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          LiquidGlassPillButton(
+            text = "批量补全动态封面",
+            icon = Icons.Rounded.AutoAwesome,
+            isDarkTheme = isDarkTheme,
+            highlighted = true,
+            modifier = Modifier.weight(1f),
+            onClick = onBatchDetectAnimatedCovers,
+          )
+          LiquidGlassPillButton(
+            text = "清理 (${"%.1f".format(animatedCacheSizeMb)}MB)",
+            icon = Icons.Rounded.CleaningServices,
+            isDarkTheme = isDarkTheme,
+            modifier = Modifier.weight(1f),
+            onClick = onClearAnimatedCache,
+          )
+        }
+      }
+    }
+
+    // 液态玻璃外观
+    item {
+      GlassSettingsSection(title = "液态玻璃外观", icon = Icons.Rounded.Palette, cardTint = cardTint, isDarkTheme = isDarkTheme) {
         AppearanceMode.entries.forEach { mode ->
           val selected = settings.appearanceMode == mode
           Row(
@@ -152,16 +261,16 @@ fun SettingsScreen(
               Text(mode.subtitle, color = subFg, fontSize = 12.sp)
             }
             if (selected) {
-              Text("Active", color = accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+              Text("使用中", color = accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             }
           }
         }
       }
     }
 
-    // Lyrico Auto-Match Save Strategy
+    // Lyrico 歌词保存策略
     item {
-      GlassSettingsSection(title = "Lyrico Save Policy", icon = Icons.Rounded.AutoAwesome, cardTint = cardTint, isDarkTheme = isDarkTheme) {
+      GlassSettingsSection(title = "Lyrico 歌词保存策略", icon = Icons.Rounded.AutoAwesome, cardTint = cardTint, isDarkTheme = isDarkTheme) {
         LyricoSaveStrategy.entries.forEach { strat ->
           val selected = settings.lyricoSaveStrategy == strat
           Row(
@@ -178,18 +287,29 @@ fun SettingsScreen(
               Text(strat.subtitle, color = subFg, fontSize = 12.sp)
             }
             if (selected) {
-              Text("Default", color = accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+              Text("默认", color = accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             }
           }
         }
       }
     }
 
-    // Music Folders & Rescan
+    // 本机扫描与 SAF 音乐文件夹
     item {
-      GlassSettingsSection(title = "Local Music Folders", icon = Icons.Rounded.CreateNewFolder, cardTint = cardTint, isDarkTheme = isDarkTheme) {
+      GlassSettingsSection(title = "本机音乐来源与文件夹", icon = Icons.Rounded.CreateNewFolder, cardTint = cardTint, isDarkTheme = isDarkTheme) {
+        LiquidGlassPillButton(
+          text = "一键扫描设备本机音乐 (MediaStore)",
+          icon = Icons.Rounded.Refresh,
+          isDarkTheme = isDarkTheme,
+          highlighted = true,
+          modifier = Modifier.fillMaxWidth(),
+          onClick = {
+            if (hasMediaPermission) onScanMediaStore() else permissionLauncher.launch(audioPermission)
+          },
+        )
+        Spacer(Modifier.height(4.dp))
         if (settings.musicFolderUris.isEmpty()) {
-          Text("No external folders added yet.", color = subFg, fontSize = 13.sp)
+          Text("尚未额外指定 SAF 文件夹，可直接使用上方全盘媒体库扫描。", color = subFg, fontSize = 12.sp)
         } else {
           settings.musicFolderUris.forEach { uriStr ->
             Row(
@@ -205,57 +325,56 @@ fun SettingsScreen(
                 modifier = Modifier.weight(1f),
               )
               IconButton(onClick = { onRemoveFolder(uriStr) }, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Rounded.Delete, contentDescription = "Remove folder", tint = subFg)
+                Icon(Icons.Rounded.Delete, contentDescription = "移除文件夹", tint = subFg)
               }
             }
           }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           LiquidGlassPillButton(
-            text = "Add Folder",
+            text = "添加文件夹",
             icon = Icons.Rounded.CreateNewFolder,
             isDarkTheme = isDarkTheme,
-            highlighted = true,
             modifier = Modifier.weight(1f),
             onClick = { folderPicker.launch(null) },
           )
           LiquidGlassPillButton(
-            text = "Rescan",
+            text = "全量刷新",
             icon = Icons.Rounded.Refresh,
             isDarkTheme = isDarkTheme,
             modifier = Modifier.weight(1f),
-            onClick = onRescanLibrary,
+            onClick = { onRescanLibrary(hasMediaPermission) },
           )
         }
       }
     }
 
-    // Smart Artist Splitting Rules
+    // 智能艺人分割规则
     item {
-      GlassSettingsSection(title = "Smart Artist Splitting", icon = Icons.Rounded.Lyrics, cardTint = cardTint, isDarkTheme = isDarkTheme) {
+      GlassSettingsSection(title = "智能艺人分割规则", icon = Icons.Rounded.Lyrics, cardTint = cardTint, isDarkTheme = isDarkTheme) {
         Text(
-          "Delimiters (comma-separated) and Whitelist Exceptions (one per line):",
+          "分隔符（英文逗号分隔）与白名单例外（每行一个，如 Guns N' Roses）：",
           color = subFg,
           fontSize = 12.sp,
         )
         OutlinedTextField(
           value = delimitersInput,
           onValueChange = { delimitersInput = it },
-          label = { Text("Delimiters") },
+          label = { Text("分隔符") },
           modifier = Modifier.fillMaxWidth(),
           singleLine = true,
         )
         OutlinedTextField(
           value = whitelistInput,
           onValueChange = { whitelistInput = it },
-          label = { Text("Whitelist Exceptions (e.g., Guns N' Roses)") },
+          label = { Text("白名单乐队 / 艺人") },
           modifier = Modifier.fillMaxWidth(),
           minLines = 3,
           maxLines = 5,
         )
         LiquidGlassPillButton(
-          text = "Apply Artist Rules",
+          text = "保存并应用规则",
           isDarkTheme = isDarkTheme,
           highlighted = true,
           modifier = Modifier.fillMaxWidth(),
@@ -267,6 +386,14 @@ fun SettingsScreen(
         )
       }
     }
+  }
+}
+
+@Composable
+private fun StatMetricBlock(value: String, label: String, accent: Color, fg: Color) {
+  Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Text(value, color = accent, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+    Text(label, color = fg.copy(alpha = 0.72f), fontSize = 11.sp)
   }
 }
 
