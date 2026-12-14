@@ -608,7 +608,7 @@ fun PluginManagerScreen(
             showUrlImportDialog = false
           },
         ) {
-          Text(s.confirm)
+          Text(s.done)
         }
       },
       dismissButton = {

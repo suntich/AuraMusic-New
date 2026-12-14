@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -101,7 +102,7 @@ fun TrackArtworkBox(
       val fallbackBmp =
         remember {
           com.aura.music.data.ProceduralArtworkGenerator.renderArtBitmap(sizePx = 320, seedIndex = 0)
-            .let { androidx.compose.ui.graphics.asImageBitmap(it) }
+            .asImageBitmap()
         }
       Image(
         bitmap = fallbackBmp,
