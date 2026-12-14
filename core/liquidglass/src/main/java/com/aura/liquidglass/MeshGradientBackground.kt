@@ -248,15 +248,29 @@ fun MeshGradientBackground(
   )
 
   var fluidTime by remember { mutableFloatStateOf(0f) }
-  LaunchedEffect(Unit) {
+  LaunchedEffect(isPlaying) {
     var lastNanos = 0L
-    while (true) {
-      withFrameNanos { frameNanos ->
-        if (lastNanos != 0L) {
-          val dtSec = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-          fluidTime += dtSec * 0.72f * motionSpeed
+    if (isPlaying) {
+      while (true) {
+        withFrameNanos { frameNanos ->
+          if (lastNanos != 0L) {
+            val dtSec = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+            fluidTime += dtSec * 0.72f * motionSpeed
+          }
+          lastNanos = frameNanos
         }
-        lastNanos = frameNanos
+      }
+    } else {
+      val coastFrames = 18
+      repeat(coastFrames) { step ->
+        withFrameNanos { frameNanos ->
+          if (lastNanos != 0L) {
+            val dtSec = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+            val ease = 1f - (step.toFloat() / coastFrames.toFloat())
+            fluidTime += dtSec * 0.35f * ease
+          }
+          lastNanos = frameNanos
+        }
       }
     }
   }

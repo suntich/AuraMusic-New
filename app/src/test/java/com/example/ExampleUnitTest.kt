@@ -224,4 +224,28 @@ class ExampleUnitTest {
     assertEquals("You're here", parsed.lines[1].text)
     assertEquals("You're ", parsed.lines[1].syllables[0].text)
   }
+
+  @Test
+  fun ttmlParser_preservesSpacesWithCurlyApostrophesQuotesAndEmptySpans() {
+    val ttml =
+      """
+      <tt xmlns="http://www.w3.org/ns/ttml">
+        <body>
+          <div>
+            <p begin="00:02.000" end="00:06.000">
+              <span begin="00:02.000" end="00:02.500">I’m</span>
+              <span begin="00:02.500" end="00:03.200">still</span>
+              <span begin="00:03.200" end="00:03.250"></span>
+              <span begin="00:03.300" end="00:04.100">“awake”</span>
+            </p>
+          </div>
+        </body>
+      </tt>
+      """.trimIndent()
+
+    val parsed = TtmlParser.parse(ttml, LyricSourceType.SIDECAR_TTML)
+    assertEquals(1, parsed.lines.size)
+    assertEquals("I’m still “awake”", parsed.lines[0].text)
+    assertTrue(parsed.lines[0].syllables.none { it.text.isEmpty() })
+  }
 }

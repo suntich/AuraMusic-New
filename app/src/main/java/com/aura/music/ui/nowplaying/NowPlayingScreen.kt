@@ -73,6 +73,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -87,10 +89,12 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -189,12 +193,35 @@ fun NowPlayingScreen(
   onSetAudioQuality: (PlaybackAudioQuality) -> Unit = {},
   onToggleShowTranslation: () -> Unit = {},
   onToggleShowTransliteration: () -> Unit = {},
+  currentTab: NowPlayingTab? = null,
+  onSelectTab: ((NowPlayingTab) -> Unit)? = null,
+  onToggleLyricsTab: (() -> Unit)? = null,
+  onToggleQueueTab: (() -> Unit)? = null,
 ) {
   val s = LocalAuraStrings.current
   val context = LocalContext.current
   val haptic = LocalHapticFeedback.current
 
-  var currentTab by remember { mutableStateOf(NowPlayingTab.COVER) }
+  var fallbackTab by rememberSaveable { mutableStateOf(NowPlayingTab.COVER) }
+  val activeTab = currentTab ?: fallbackTab
+  fun selectTab(tab: NowPlayingTab) {
+    if (onSelectTab != null) onSelectTab(tab) else fallbackTab = tab
+  }
+  fun handleToggleLyricsTab() {
+    if (onToggleLyricsTab != null) {
+      onToggleLyricsTab()
+    } else {
+      selectTab(if (activeTab == NowPlayingTab.LYRICS) NowPlayingTab.COVER else NowPlayingTab.LYRICS)
+    }
+  }
+  fun handleToggleQueueTab() {
+    if (onToggleQueueTab != null) {
+      onToggleQueueTab()
+    } else {
+      selectTab(if (activeTab == NowPlayingTab.QUEUE) NowPlayingTab.COVER else NowPlayingTab.QUEUE)
+    }
+  }
+
   var showMoreMenuSheet by remember { mutableStateOf(false) }
   var showSignalPathSheet by remember { mutableStateOf(false) }
   var showManualSearchSheet by remember { mutableStateOf(false) }
@@ -204,6 +231,9 @@ fun NowPlayingScreen(
 
   BackHandler(enabled = showMoreMenuSheet) {
     showMoreMenuSheet = false
+  }
+  BackHandler(enabled = !showMoreMenuSheet && activeTab != NowPlayingTab.COVER) {
+    selectTab(NowPlayingTab.COVER)
   }
 
   var dragOffsetY by remember { mutableFloatStateOf(0f) }
@@ -260,68 +290,8 @@ fun NowPlayingScreen(
     ) {
       BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isWideLandscape = maxWidth >= 900.dp
-        val effectiveCoverMode = if (isWideLandscape) true else currentTab == NowPlayingTab.COVER
+        val effectiveCoverMode = if (isWideLandscape) true else activeTab == NowPlayingTab.COVER
         val isImmersiveCover = !isWideLandscape && effectiveCoverMode && coverStyle == HalcyonCoverStyle.IMMERSIVE_LARGE
-
-        // iOS 27 Immersive Blurred Cover Atmosphere Backdrop (softly blurred artwork halo dissolving via DstIn into aurora mesh; zero distortion on crisp foreground cover)
-        if (isImmersiveCover) {
-          val haloHeight = (maxHeight * 0.62f).coerceAtLeast(300.dp)
-          val glowAlpha by
-            animateFloatAsState(
-              targetValue = if (playbackState.isPlaying) 0.56f else 0.30f,
-              animationSpec = tween(600),
-              label = "immersiveGlow",
-            )
-
-          Box(
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .height(haloHeight)
-                .align(Alignment.TopCenter)
-                .drawBehind {
-                  drawRect(
-                    brush =
-                      Brush.radialGradient(
-                        colors = listOf(meshPalette.primary.copy(alpha = glowAlpha), Color.Transparent),
-                        center = center,
-                        radius = size.maxDimension * 0.90f,
-                      )
-                  )
-                },
-          ) {
-            Box(
-              modifier =
-                Modifier
-                  .fillMaxSize()
-                  .graphicsLayer {
-                    compositingStrategy = CompositingStrategy.Offscreen
-                    alpha = if (isDarkTheme) 0.72f else 0.52f
-                  }
-                  .drawWithContent {
-                    drawContent()
-                    drawRect(
-                      brush =
-                        Brush.verticalGradient(
-                          0.00f to Color.Black,
-                          0.44f to Color.Black,
-                          0.76f to Color.Black.copy(alpha = 0.42f),
-                          1.00f to Color.Transparent,
-                        ),
-                      blendMode = BlendMode.DstIn,
-                    )
-                  },
-            ) {
-              TrackArtworkBox(
-                coverPath = activeAlbum?.staticCoverPath ?: track?.coverPath,
-                modifier =
-                  Modifier
-                    .fillMaxSize()
-                    .blur(radius = 52.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded),
-              )
-            }
-          }
-        }
 
         if (isWideLandscape) {
           // Responsive Wide / Tablet / Landscape 2-Column Layout
@@ -350,7 +320,7 @@ fun NowPlayingScreen(
 
               Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 AnimatedContent(
-                  targetState = if (currentTab == NowPlayingTab.QUEUE) NowPlayingTab.QUEUE else NowPlayingTab.COVER,
+                  targetState = if (activeTab == NowPlayingTab.QUEUE) NowPlayingTab.QUEUE else NowPlayingTab.COVER,
                   transitionSpec = {
                     (fadeIn(tween(240)) + slideInVertically(tween(240)) { it / 18 }) togetherWith
                       (fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 18 })
@@ -402,7 +372,8 @@ fun NowPlayingScreen(
                 positionProvider = positionProvider,
                 isCurrentTrackFavorite = isCurrentTrackFavorite,
                 showInfoBar = true,
-                currentTab = currentTab,
+                isImmersiveOverBlur = false,
+                currentTab = activeTab,
                 fg = fg,
                 subFg = subFg,
                 accent = accent,
@@ -415,13 +386,9 @@ fun NowPlayingScreen(
                 onSkipPrevious = onSkipPrevious,
                 onTogglePlayPause = onTogglePlayPause,
                 onSkipNext = onSkipNext,
-                onToggleLyricsTab = {
-                  currentTab = if (currentTab == NowPlayingTab.LYRICS) NowPlayingTab.COVER else NowPlayingTab.LYRICS
-                },
+                onToggleLyricsTab = ::handleToggleLyricsTab,
                 onOpenAudioOutput = { showSignalPathSheet = true },
-                onToggleQueueTab = {
-                  currentTab = if (currentTab == NowPlayingTab.QUEUE) NowPlayingTab.COVER else NowPlayingTab.QUEUE
-                },
+                onToggleQueueTab = ::handleToggleQueueTab,
               )
             }
 
@@ -445,196 +412,226 @@ fun NowPlayingScreen(
             }
           }
         } else {
-          // Handheld Portrait 1:1 Apple Music Locked Viewport
-          Column(
-            modifier =
-              Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp)
-                .widthIn(max = 540.dp)
-                .align(Alignment.Center),
-          ) {
-            // Section 1: Fixed Top Centered Grabber Capsule
-            TopGrabberPill(
-              isImmersive = isImmersiveCover,
-              fg = fg,
-              onDismiss = onDismiss,
-              onDragDelta = { dragOffsetY = (dragOffsetY + it).coerceAtLeast(0f) },
-              onDragFinish = {
-                if (dragOffsetY > 180f) onDismiss()
-                dragOffsetY = 0f
-              },
-            )
+          // Handheld Portrait 1:1 Apple Music Locked Viewport (full-bleed box for true blurred immersive cover)
+          Box(modifier = Modifier.fillMaxSize()) {
+            if (isImmersiveCover) {
+              ImmersiveBlurredCoverHero(
+                trackId = track?.id,
+                staticCoverPath = activeAlbum?.staticCoverPath ?: track?.coverPath,
+                animatedCoverPath = activeAlbum?.animatedCoverPath,
+                animatedCoverUrl = activeAlbum?.animatedCoverUrl,
+                isPlaying = playbackState.isPlaying,
+                isDarkTheme = isDarkTheme,
+                primaryMeshColor = meshPalette.primary,
+                secondaryMeshColor = meshPalette.secondary,
+                onSkipNext = {
+                  haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  onSkipNext()
+                },
+                onSkipPrevious = {
+                  haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  onSkipPrevious()
+                },
+                onDragDelta = { dragOffsetY = (dragOffsetY + it).coerceAtLeast(0f) },
+                onDragFinish = {
+                  if (dragOffsetY > 200f) onDismiss()
+                  dragOffsetY = 0f
+                },
+                modifier = Modifier.fillMaxSize().testTag("immersive_blurred_cover_hero"),
+              )
+            }
 
-            // Sticky Mini Header in Lyrics / Queue Mode (1:1 screenshot match: 46dp cover + Title/Artist + Star + •••)
-            AnimatedVisibility(visible = currentTab != NowPlayingTab.COVER && track != null) {
-              Row(
-                modifier =
-                  Modifier
-                    .fillMaxWidth()
-                    .padding(top = 2.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                TrackArtworkBox(
-                  coverPath = activeAlbum?.staticCoverPath ?: track?.coverPath,
+            Column(
+              modifier =
+                Modifier
+                  .fillMaxSize()
+                  .statusBarsPadding()
+                  .navigationBarsPadding()
+                  .widthIn(max = 540.dp)
+                  .align(Alignment.Center)
+                  .padding(horizontal = 24.dp),
+            ) {
+              // Section 1: Fixed Top Centered Grabber Capsule
+              TopGrabberPill(
+                isImmersive = isImmersiveCover,
+                fg = fg,
+                onDismiss = onDismiss,
+                onDragDelta = { dragOffsetY = (dragOffsetY + it).coerceAtLeast(0f) },
+                onDragFinish = {
+                  if (dragOffsetY > 180f) onDismiss()
+                  dragOffsetY = 0f
+                },
+              )
+
+              // Sticky Mini Header in Lyrics / Queue Mode (1:1 screenshot match: 46dp cover + Title/Artist + Star + •••)
+              AnimatedVisibility(visible = activeTab != NowPlayingTab.COVER && track != null) {
+                Row(
                   modifier =
                     Modifier
-                      .size(46.dp)
-                      .shadow(10.dp, RoundedCornerShape(10.dp))
-                      .clip(RoundedCornerShape(10.dp))
-                      .gelPress { currentTab = NowPlayingTab.COVER },
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(
-                    text = track?.title.orEmpty(),
-                    color = fg,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
-                  Text(
-                    text = track?.artist.orEmpty(),
-                    color = subFg,
-                    fontSize = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
-                }
-                AppleLiquidCircleChip(
-                  onClick = { track?.id?.let(onToggleFavorite) },
-                  bgColor = if (isCurrentTrackFavorite) fg else liquidCircleBg,
-                  borderColor = if (isCurrentTrackFavorite) Color.Transparent else liquidCircleBorder,
-                  contentDescription = s.favoriteLabel,
-                  modifier = Modifier.testTag("sticky_favorite_btn"),
+                      .fillMaxWidth()
+                      .padding(top = 2.dp, bottom = 8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
                 ) {
-                  Icon(
-                    imageVector = if (isCurrentTrackFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                    contentDescription = null,
-                    tint = if (isCurrentTrackFavorite) (if (isDarkTheme) Color(0xFF141824) else Color.White) else fg,
-                    modifier = Modifier.size(18.dp),
+                  TrackArtworkBox(
+                    coverPath = activeAlbum?.staticCoverPath ?: track?.coverPath,
+                    modifier =
+                      Modifier
+                        .size(46.dp)
+                        .shadow(10.dp, RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(10.dp))
+                        .gelPress { selectTab(NowPlayingTab.COVER) },
                   )
-                }
-                AppleLiquidCircleChip(
-                  onClick = { showMoreMenuSheet = true },
-                  bgColor = liquidCircleBg,
-                  borderColor = liquidCircleBorder,
-                  contentDescription = s.moreOptionsTitle,
-                  modifier = Modifier.testTag("sticky_more_btn"),
-                ) {
-                  Icon(
-                    imageVector = Icons.Rounded.MoreHoriz,
-                    contentDescription = null,
-                    tint = fg,
-                    modifier = Modifier.size(20.dp),
-                  )
-                }
-              }
-            }
-
-            // Section 2: Center Stage (`weight(1f)`)
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-              AnimatedContent(
-                targetState = currentTab,
-                transitionSpec = {
-                  (fadeIn(tween(240)) + slideInVertically(tween(240)) { it / 16 }) togetherWith
-                    (fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 16 })
-                },
-                label = "portraitCenterStage",
-              ) { tab ->
-                when (tab) {
-                  NowPlayingTab.COVER -> {
-                    // Render crisp static/animated cover preserving exact natural aspect ratio
-                    FloatingRoundedCoverStage(
-                      trackId = track?.id,
-                      staticCoverPath = activeAlbum?.staticCoverPath ?: track?.coverPath,
-                      animatedCoverPath = activeAlbum?.animatedCoverPath,
-                      animatedCoverUrl = activeAlbum?.animatedCoverUrl,
-                      isPlaying = playbackState.isPlaying,
-                      primaryShadowColor = meshPalette.primary,
-                      maxWidthFraction = if (isImmersiveCover) 0.94f else 0.88f,
-                      onSkipNext = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSkipNext()
-                      },
-                      onSkipPrevious = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSkipPrevious()
-                      },
-                      onDragDelta = { dragOffsetY = (dragOffsetY + it).coerceAtLeast(0f) },
-                      onDragFinish = {
-                        if (dragOffsetY > 200f) onDismiss()
-                        dragOffsetY = 0f
-                      },
+                  Spacer(Modifier.width(12.dp))
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      text = track?.title.orEmpty(),
+                      color = fg,
+                      fontWeight = FontWeight.Bold,
+                      fontSize = 16.sp,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                      text = track?.artist.orEmpty(),
+                      color = subFg,
+                      fontSize = 14.sp,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
                     )
                   }
-
-                  NowPlayingTab.LYRICS -> {
-                    AppleMusicLyricsView(
-                      lyrics = activeLyrics,
-                      currentPositionMs = playbackState.positionMs,
-                      trackOffsetMs = trackOffsetMs,
-                      config = lyricConfig,
-                      isDarkTheme = isDarkTheme,
-                      trackTitle = track?.title ?: s.selectTrackTitle,
-                      trackArtist = track?.artist ?: "",
-                      onSeekToMs = onSeekToMs,
-                      onShareSelectedLyrics = { lines -> shareLines = lines },
-                      labels = lyricsLabels,
-                      positionProvider = positionProvider,
-                      isPlaying = playbackState.isPlaying,
+                  AppleLiquidCircleChip(
+                    onClick = { track?.id?.let(onToggleFavorite) },
+                    bgColor = if (isCurrentTrackFavorite) fg else liquidCircleBg,
+                    borderColor = if (isCurrentTrackFavorite) Color.Transparent else liquidCircleBorder,
+                    contentDescription = s.favoriteLabel,
+                    modifier = Modifier.testTag("sticky_favorite_btn"),
+                  ) {
+                    Icon(
+                      imageVector = if (isCurrentTrackFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                      contentDescription = null,
+                      tint = if (isCurrentTrackFavorite) (if (isDarkTheme) Color(0xFF141824) else Color.White) else fg,
+                      modifier = Modifier.size(18.dp),
                     )
                   }
-
-                  NowPlayingTab.QUEUE -> {
-                    PlayingNextQueueView(
-                      playbackState = playbackState,
-                      fg = fg,
-                      subFg = subFg,
-                      accent = accent,
-                      liquidCircleBg = liquidCircleBg,
-                      liquidCircleBorder = liquidCircleBorder,
-                      isDarkTheme = isDarkTheme,
-                      onToggleShuffle = onToggleShuffle,
-                      onCycleRepeatMode = onCycleRepeatMode,
-                      onCycleTransitionMode = onCycleTransitionMode,
-                      onPlayQueueIndex = onPlayQueueIndex,
+                  AppleLiquidCircleChip(
+                    onClick = { showMoreMenuSheet = true },
+                    bgColor = liquidCircleBg,
+                    borderColor = liquidCircleBorder,
+                    contentDescription = s.moreOptionsTitle,
+                    modifier = Modifier.testTag("sticky_more_btn"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.MoreHoriz,
+                      contentDescription = null,
+                      tint = fg,
+                      modifier = Modifier.size(20.dp),
                     )
                   }
                 }
               }
-            }
 
-            // Section 3: Fixed Lower Control Deck (1:1 Apple Music proportions)
-            LowerControlDeck(
-              playbackState = playbackState,
-              positionProvider = positionProvider,
-              isCurrentTrackFavorite = isCurrentTrackFavorite,
-              showInfoBar = currentTab == NowPlayingTab.COVER,
-              currentTab = currentTab,
-              fg = fg,
-              subFg = subFg,
-              accent = accent,
-              liquidCircleBg = liquidCircleBg,
-              liquidCircleBorder = liquidCircleBorder,
-              isDarkTheme = isDarkTheme,
-              onToggleFavorite = { track?.id?.let(onToggleFavorite) },
-              onOpenMorePopover = { showMoreMenuSheet = true },
-              onSeekToMs = onSeekToMs,
-              onSkipPrevious = onSkipPrevious,
-              onTogglePlayPause = onTogglePlayPause,
-              onSkipNext = onSkipNext,
-              onToggleLyricsTab = {
-                currentTab = if (currentTab == NowPlayingTab.LYRICS) NowPlayingTab.COVER else NowPlayingTab.LYRICS
-              },
-              onOpenAudioOutput = { showSignalPathSheet = true },
-              onToggleQueueTab = {
-                currentTab = if (currentTab == NowPlayingTab.QUEUE) NowPlayingTab.COVER else NowPlayingTab.QUEUE
-              },
-            )
+              // Section 2: Center Stage (`weight(1f)`)
+              Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                AnimatedContent(
+                  targetState = activeTab,
+                  transitionSpec = {
+                    (fadeIn(tween(240)) + slideInVertically(tween(240)) { it / 16 }) togetherWith
+                      (fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 16 })
+                  },
+                  label = "portraitCenterStage",
+                ) { tab ->
+                  when (tab) {
+                    NowPlayingTab.COVER -> {
+                      if (isImmersiveCover) {
+                        // Full-bleed edge-to-edge hero lives behind Column; keep clean gesture/breathing space above LowerControlDeck
+                        Spacer(Modifier.fillMaxSize())
+                      } else {
+                        FloatingRoundedCoverStage(
+                          trackId = track?.id,
+                          staticCoverPath = activeAlbum?.staticCoverPath ?: track?.coverPath,
+                          animatedCoverPath = activeAlbum?.animatedCoverPath,
+                          animatedCoverUrl = activeAlbum?.animatedCoverUrl,
+                          isPlaying = playbackState.isPlaying,
+                          primaryShadowColor = meshPalette.primary,
+                          maxWidthFraction = 0.90f,
+                          onSkipNext = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSkipNext()
+                          },
+                          onSkipPrevious = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSkipPrevious()
+                          },
+                          onDragDelta = { dragOffsetY = (dragOffsetY + it).coerceAtLeast(0f) },
+                          onDragFinish = {
+                            if (dragOffsetY > 200f) onDismiss()
+                            dragOffsetY = 0f
+                          },
+                        )
+                      }
+                    }
+
+                    NowPlayingTab.LYRICS -> {
+                      AppleMusicLyricsView(
+                        lyrics = activeLyrics,
+                        currentPositionMs = playbackState.positionMs,
+                        trackOffsetMs = trackOffsetMs,
+                        config = lyricConfig,
+                        isDarkTheme = isDarkTheme,
+                        trackTitle = track?.title ?: s.selectTrackTitle,
+                        trackArtist = track?.artist ?: "",
+                        onSeekToMs = onSeekToMs,
+                        onShareSelectedLyrics = { lines -> shareLines = lines },
+                        labels = lyricsLabels,
+                        positionProvider = positionProvider,
+                        isPlaying = playbackState.isPlaying,
+                      )
+                    }
+
+                    NowPlayingTab.QUEUE -> {
+                      PlayingNextQueueView(
+                        playbackState = playbackState,
+                        fg = fg,
+                        subFg = subFg,
+                        accent = accent,
+                        liquidCircleBg = liquidCircleBg,
+                        liquidCircleBorder = liquidCircleBorder,
+                        isDarkTheme = isDarkTheme,
+                        onToggleShuffle = onToggleShuffle,
+                        onCycleRepeatMode = onCycleRepeatMode,
+                        onCycleTransitionMode = onCycleTransitionMode,
+                        onPlayQueueIndex = onPlayQueueIndex,
+                      )
+                    }
+                  }
+                }
+              }
+
+              // Section 3: Fixed Lower Control Deck (1:1 Apple Music proportions)
+              LowerControlDeck(
+                playbackState = playbackState,
+                positionProvider = positionProvider,
+                isCurrentTrackFavorite = isCurrentTrackFavorite,
+                showInfoBar = activeTab == NowPlayingTab.COVER,
+                isImmersiveOverBlur = isImmersiveCover && activeTab == NowPlayingTab.COVER,
+                currentTab = activeTab,
+                fg = fg,
+                subFg = subFg,
+                accent = accent,
+                liquidCircleBg = liquidCircleBg,
+                liquidCircleBorder = liquidCircleBorder,
+                isDarkTheme = isDarkTheme,
+                onToggleFavorite = { track?.id?.let(onToggleFavorite) },
+                onOpenMorePopover = { showMoreMenuSheet = true },
+                onSeekToMs = onSeekToMs,
+                onSkipPrevious = onSkipPrevious,
+                onTogglePlayPause = onTogglePlayPause,
+                onSkipNext = onSkipNext,
+                onToggleLyricsTab = ::handleToggleLyricsTab,
+                onOpenAudioOutput = { showSignalPathSheet = true },
+                onToggleQueueTab = ::handleToggleQueueTab,
+              )
+            }
           }
         }
       }
@@ -677,7 +674,7 @@ fun NowPlayingScreen(
         onToggleShowTranslation = onToggleShowTranslation,
         onToggleShowTransliteration = onToggleShowTransliteration,
         onTranslateLyricsWithAi = {
-          currentTab = NowPlayingTab.LYRICS
+          selectTab(NowPlayingTab.LYRICS)
           onTranslateOrToggleLyrics()
         },
         onToggleCoverStyle = onToggleCoverStyle,
@@ -833,6 +830,211 @@ private fun TopGrabberPill(
           .height(5.dp)
           .clip(CircleShape)
           .background(fg.copy(alpha = if (isImmersive) 0.45f else 0.30f)),
+    )
+  }
+}
+
+/**
+ * 1:1 Apple Music (iOS 26/27) Full-Bleed Blurred Immersive Cover Hero:
+ * - Edge-to-edge full-width static or animated (.mp4/.m3u8) cover preserving exact natural aspect ratio
+ * - Smooth progressive optical blur extension dissolving behind Title/Artist & Scrubber (`blur(42.dp)` + `DstIn`)
+ * - Subtle top status-bar protection gradient and horizontal skip / vertical dismiss gestures
+ */
+@Composable
+private fun ImmersiveBlurredCoverHero(
+  trackId: String?,
+  staticCoverPath: String?,
+  animatedCoverPath: String?,
+  animatedCoverUrl: String?,
+  isPlaying: Boolean,
+  isDarkTheme: Boolean,
+  primaryMeshColor: Color,
+  secondaryMeshColor: Color,
+  onSkipNext: () -> Unit,
+  onSkipPrevious: () -> Unit,
+  onDragDelta: (Float) -> Unit,
+  onDragFinish: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  var swipeAccumX by remember { mutableFloatStateOf(0f) }
+  var detectedAspectRatio by remember(trackId, staticCoverPath, animatedCoverPath, animatedCoverUrl) {
+    mutableFloatStateOf(1f)
+  }
+  val smoothAspectRatio by animateFloatAsState(
+    targetValue = detectedAspectRatio.coerceIn(0.45f, 2.2f),
+    animationSpec = spring(dampingRatio = 0.86f, stiffness = 280f),
+    label = "immersiveAspectRatio",
+  )
+  val glowAlpha by animateFloatAsState(
+    targetValue = if (isPlaying) 0.56f else 0.30f,
+    animationSpec = tween(600),
+    label = "immersiveGlow",
+  )
+  val breatheScale by animateFloatAsState(
+    targetValue = if (isPlaying) 1.0f else 0.975f,
+    animationSpec = spring(dampingRatio = 0.78f, stiffness = 260f),
+    label = "immersiveBreatheScale",
+  )
+
+  BoxWithConstraints(
+    modifier =
+      modifier
+        .pointerInput(trackId) {
+          detectVerticalDragGestures(
+            onDragEnd = onDragFinish,
+            onDragCancel = onDragFinish,
+            onVerticalDrag = { _, dragAmount -> onDragDelta(dragAmount) },
+          )
+        }
+        .pointerInput(trackId) {
+          detectHorizontalDragGestures(
+            onDragStart = { swipeAccumX = 0f },
+            onHorizontalDrag = { _, dragAmount -> swipeAccumX += dragAmount },
+            onDragEnd = {
+              if (swipeAccumX < -120f) onSkipNext()
+              else if (swipeAccumX > 120f) onSkipPrevious()
+              swipeAccumX = 0f
+            },
+          )
+        },
+  ) {
+    val maxHeroW = minOf(maxWidth, 560.dp)
+    val maxHeroH = (maxHeight * 0.66f).coerceAtLeast(240.dp)
+    val rawNaturalH = maxHeroW / smoothAspectRatio
+    val boundedW = if (rawNaturalH > maxHeroH) (maxHeroH * smoothAspectRatio) else maxHeroW
+    val heroH = minOf(rawNaturalH, maxHeroH)
+    val meltExtendedH = (heroH + 140.dp).coerceAtMost(maxHeight * 0.84f)
+
+    // Layer 1: Atmospheric ambient radial halo dissolving softly behind the artwork
+    Box(
+      modifier =
+        Modifier
+          .width(maxHeroW)
+          .height(meltExtendedH)
+          .align(Alignment.TopCenter)
+          .drawBehind {
+            drawRect(
+              brush =
+                Brush.radialGradient(
+                  colors =
+                    listOf(
+                      primaryMeshColor.copy(alpha = glowAlpha),
+                      secondaryMeshColor.copy(alpha = glowAlpha * 0.48f),
+                      Color.Transparent,
+                    ),
+                  center = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.45f),
+                  radius = size.maxDimension * 0.85f,
+                )
+            )
+          },
+    )
+
+    // Layer 2: Optical Blur Melt Extension blooming out from the lower edge into Title / Scrubber
+    Box(
+      modifier =
+        Modifier
+          .width(maxHeroW)
+          .height(meltExtendedH)
+          .align(Alignment.TopCenter)
+          .graphicsLayer {
+            compositingStrategy = CompositingStrategy.Offscreen
+            alpha = if (isDarkTheme) 0.90f else 0.72f
+          }
+          .drawWithContent {
+            drawContent()
+            drawRect(
+              brush =
+                Brush.verticalGradient(
+                  0.00f to Color.Transparent,
+                  0.32f to Color.Transparent,
+                  0.50f to Color.Black.copy(alpha = 0.68f),
+                  0.70f to Color.Black.copy(alpha = 0.92f),
+                  0.88f to Color.Black.copy(alpha = 0.36f),
+                  1.00f to Color.Transparent,
+                ),
+              blendMode = BlendMode.DstIn,
+            )
+          },
+    ) {
+      TrackArtworkBox(
+        coverPath = staticCoverPath,
+        contentScale = ContentScale.Crop,
+        modifier =
+          Modifier
+            .fillMaxSize()
+            .blur(radius = 42.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded),
+      )
+      Box(
+        modifier =
+          Modifier
+            .fillMaxSize()
+            .background(
+              Brush.verticalGradient(
+                listOf(
+                  Color.Transparent,
+                  primaryMeshColor.copy(alpha = if (isDarkTheme) 0.32f else 0.16f),
+                  if (isDarkTheme) Color(0x55090B12) else Color(0x33FFFFFF),
+                )
+              )
+            ),
+      )
+    }
+
+    // Layer 3: Full-Bleed Crisp Static / Animated Artwork preserving natural aspect ratio + DstIn lower fade
+    Box(
+      modifier =
+        Modifier
+          .width(boundedW)
+          .aspectRatio(smoothAspectRatio)
+          .align(Alignment.TopCenter)
+          .graphicsLayer {
+            compositingStrategy = CompositingStrategy.Offscreen
+            scaleX = breatheScale
+            scaleY = breatheScale
+            transformOrigin = TransformOrigin(0.5f, 0.25f)
+          }
+          .drawWithContent {
+            drawContent()
+            drawRect(
+              brush =
+                Brush.verticalGradient(
+                  0.00f to Color.Black,
+                  0.54f to Color.Black,
+                  0.72f to Color.Black.copy(alpha = 0.68f),
+                  0.88f to Color.Black.copy(alpha = 0.20f),
+                  0.98f to Color.Transparent,
+                  1.00f to Color.Transparent,
+                ),
+              blendMode = BlendMode.DstIn,
+            )
+          },
+    ) {
+      AnimatedAlbumArtwork(
+        staticCoverPath = staticCoverPath,
+        animatedCoverPath = animatedCoverPath,
+        animatedCoverUrl = animatedCoverUrl,
+        isPlaying = isPlaying,
+        preserveAspectRatio = true,
+        onAspectRatioDetected = { ratio -> detectedAspectRatio = ratio },
+        modifier = Modifier.fillMaxSize(),
+      )
+    }
+
+    // Layer 4: Subtle top status-bar & grabber contrast protection scrim
+    Box(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .height(92.dp)
+          .align(Alignment.TopCenter)
+          .background(
+            Brush.verticalGradient(
+              listOf(
+                if (isDarkTheme) Color.Black.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.22f),
+                Color.Transparent,
+              )
+            )
+          ),
     )
   }
 }
@@ -1086,6 +1288,7 @@ private fun LowerControlDeck(
   positionProvider: () -> Long,
   isCurrentTrackFavorite: Boolean,
   showInfoBar: Boolean,
+  isImmersiveOverBlur: Boolean,
   currentTab: NowPlayingTab,
   fg: Color,
   subFg: Color,
@@ -1106,6 +1309,12 @@ private fun LowerControlDeck(
   val s = LocalAuraStrings.current
   val track = playbackState.currentTrack
   val invertedIcon = if (isDarkTheme) Color(0xFF141824) else Color.White
+  val infoTextShadow =
+    if (isImmersiveOverBlur && isDarkTheme) {
+      Shadow(color = Color.Black.copy(alpha = 0.34f), blurRadius = 10f)
+    } else {
+      null
+    }
 
   Column(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
     if (showInfoBar) {
@@ -1117,8 +1326,13 @@ private fun LowerControlDeck(
           Text(
             text = track?.title ?: s.selectTrackTitle,
             color = fg,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
+            style =
+              MaterialTheme.typography.titleLarge.copy(
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.3).sp,
+                shadow = infoTextShadow,
+              ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
@@ -1126,13 +1340,17 @@ private fun LowerControlDeck(
           Text(
             text = track?.let { if (it.album.isNotBlank()) "${it.artist} — ${it.album}" else it.artist } ?: "AuraMusic",
             color = subFg,
-            fontSize = 16.sp,
+            style =
+              MaterialTheme.typography.bodyMedium.copy(
+                fontSize = 16.sp,
+                shadow = infoTextShadow,
+              ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
         }
         if (track != null) {
-          Spacer(Modifier.width(8.dp))
+          Spacer(Modifier.width(4.dp))
           AppleLiquidCircleChip(
             onClick = onToggleFavorite,
             bgColor = if (isCurrentTrackFavorite) fg else liquidCircleBg,
@@ -1163,7 +1381,7 @@ private fun LowerControlDeck(
           }
         }
       }
-      Spacer(Modifier.height(8.dp))
+      Spacer(Modifier.height(10.dp))
     }
 
     // Isolated 60fps Scrubber + Time Row + Center Codec/Quality Pill
@@ -1272,6 +1490,7 @@ private fun NowPlayingScrubberSection(
   onSeekToMs: (Long) -> Unit,
 ) {
   val dur = durationMs.coerceAtLeast(1L)
+  val currentPositionProvider by rememberUpdatedState(positionProvider)
   var livePosMs by remember { mutableLongStateOf(initialPositionMs) }
   var isDragging by remember { mutableStateOf(false) }
   var dragRatio by remember { mutableFloatStateOf(0f) }
@@ -1282,12 +1501,12 @@ private fun NowPlayingScrubberSection(
     }
   }
 
-  LaunchedEffect(isPlaying, positionProvider) {
+  LaunchedEffect(isPlaying) {
     if (isPlaying) {
       while (true) {
         withFrameNanos {
           if (!isDragging) {
-            livePosMs = positionProvider()
+            livePosMs = currentPositionProvider()
           }
         }
       }
@@ -1306,7 +1525,7 @@ private fun NowPlayingScrubberSection(
         livePosMs = target
         onSeekToMs(target)
       },
-      activeColor = fg.copy(alpha = 0.88f),
+      activeColor = fg.copy(alpha = 0.90f),
       trackColor = fg.copy(alpha = 0.22f),
       onDraggingChanged = { dragging, ratio ->
         isDragging = dragging
@@ -1321,7 +1540,7 @@ private fun NowPlayingScrubberSection(
     ) {
       Text(
         text = formatDurationMs(displayedMs),
-        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"),
         color = subFg,
       )
       Row(
@@ -1329,6 +1548,7 @@ private fun NowPlayingScrubberSection(
           Modifier
             .clip(RoundedCornerShape(10.dp))
             .background(fg.copy(alpha = 0.14f))
+            .border(0.6.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
             .clickable(role = Role.Button, onClick = onOpenAudioOutput)
             .padding(horizontal = 9.dp, vertical = 3.dp)
             .testTag("now_playing_quality_micro_label"),

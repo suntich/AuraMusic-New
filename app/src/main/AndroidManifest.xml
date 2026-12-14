@@ -26,6 +26,7 @@
 
         <activity
             android:name="com.aura.music.MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:exported="true"
             android:label="@string/app_name"
             android:launchMode="singleTop"

@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -47,6 +48,7 @@ import com.aura.music.ui.i18n.LocalAuraStrings
 import com.aura.music.ui.i18n.stringsFor
 import com.aura.music.ui.library.LibraryScreen
 import com.aura.music.ui.nowplaying.NowPlayingScreen
+import com.aura.music.ui.nowplaying.NowPlayingTab
 import com.aura.music.ui.onboarding.OnboardingWizardScreen
 import com.aura.music.ui.search.SearchScreen
 import com.aura.music.ui.settings.AiSettingsScreen
@@ -104,6 +106,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
   val isLoadingQqPlaylists by viewModel.isLoadingQqPlaylists.collectAsStateWithLifecycle()
   val qqSearchResults by viewModel.qqSearchResults.collectAsStateWithLifecycle()
   val isSearchingQq by viewModel.isSearchingQq.collectAsStateWithLifecycle()
+  val nowPlayingTab by viewModel.nowPlayingTab.collectAsStateWithLifecycle()
 
   val isDark = resolveIsDarkTheme(settings.appearanceMode)
   val context = LocalContext.current
@@ -150,7 +153,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
       val backStackEntry by navController.currentBackStackEntryAsState()
       val currentRoute = backStackEntry?.destination?.route.orEmpty()
 
-      var showNowPlaying by remember { mutableStateOf(false) }
+      var showNowPlaying by rememberSaveable { mutableStateOf(false) }
       var showQqMusicSheet by remember { mutableStateOf(false) }
       var pendingAlbumKeyForLibrary by remember { mutableStateOf<String?>(null) }
 
@@ -486,8 +489,15 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
           enter = slideInVertically(spring(dampingRatio = 0.82f, stiffness = 320f)) { it },
           exit = slideOutVertically(spring(dampingRatio = 0.85f, stiffness = 360f)) { it },
         ) {
-          BackHandler { showNowPlaying = false }
+          BackHandler {
+            if (nowPlayingTab != NowPlayingTab.COVER) {
+              viewModel.selectNowPlayingTab(NowPlayingTab.COVER)
+            } else {
+              showNowPlaying = false
+            }
+          }
           val activeEntity = tracks.firstOrNull { it.id == playbackState.currentTrack?.id }
+          val stablePositionProvider = remember(viewModel) { { viewModel.livePositionMs } }
           NowPlayingScreen(
             playbackState = playbackState,
             activeAlbum = activeAlbum,
@@ -504,6 +514,10 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
             isSearchingManualLyrics = isSearchingManualLyrics,
             sleepTimerRemainingMs = sleepTimerRemainingMs,
             sleepAtEndOfTrack = sleepAtEndOfTrack,
+            currentTab = nowPlayingTab,
+            onSelectTab = viewModel::selectNowPlayingTab,
+            onToggleLyricsTab = viewModel::toggleLyricsTab,
+            onToggleQueueTab = viewModel::toggleQueueTab,
             onDismiss = { showNowPlaying = false },
             onTogglePlayPause = viewModel::togglePlayPause,
             onSeekToMs = viewModel::seekTo,
@@ -565,7 +579,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
               showNowPlaying = false
               openAlbumInLibrary(albumKey)
             },
-            positionProvider = { viewModel.livePositionMs },
+            positionProvider = stablePositionProvider,
             playlists = playlists,
             onAddToPlaylist = viewModel::addTrackToPlaylist,
             onSetEqPreset = viewModel::setAudioEqPreset,

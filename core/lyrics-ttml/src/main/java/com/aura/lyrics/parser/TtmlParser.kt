@@ -60,8 +60,12 @@ object TtmlParser {
     fun isLatinJoinBoundary(prevText: String, nextText: String): Boolean {
       val prevChar = prevText.lastOrNull() ?: return false
       val nextChar = nextText.firstOrNull() ?: return false
-      val prevLatin = prevChar.isLetterOrDigit() && prevChar.code < 0x0250 || prevChar in listOf(',', '.', '!', '?', ')', '\'', '"', ';', ':')
-      val nextLatin = nextChar.isLetterOrDigit() && nextChar.code < 0x0250 || nextChar in listOf('(', '\'', '"')
+      val prevLatin =
+        (prevChar.isLetterOrDigit() && prevChar.code < 0x02B0) ||
+          prevChar in listOf(',', '.', '!', '?', ')', '\'', '"', '’', '‘', '”', ';', ':', '—', '–')
+      val nextLatin =
+        (nextChar.isLetterOrDigit() && nextChar.code < 0x02B0) ||
+          nextChar in listOf('(', '\'', '"', '’', '‘', '“')
       return prevLatin && nextLatin
     }
 

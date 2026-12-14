@@ -58,6 +58,7 @@ import com.aura.music.qq.QqSessionState
 import com.aura.music.qq.QqTrackItem
 import com.aura.music.ui.i18n.localizedTitle
 import com.aura.music.ui.i18n.stringsFor
+import com.aura.music.ui.nowplaying.NowPlayingTab
 import com.aura.plugin.AutoMetadataEnricher
 import com.aura.plugin.InstalledLyricoPlugin
 import com.aura.plugin.LyricoPluginManager
@@ -244,6 +245,9 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
 
   private val _isSearchingQq = MutableStateFlow(false)
   val isSearchingQq: StateFlow<Boolean> = _isSearchingQq.asStateFlow()
+
+  private val _nowPlayingTab = MutableStateFlow(NowPlayingTab.COVER)
+  val nowPlayingTab: StateFlow<NowPlayingTab> = _nowPlayingTab.asStateFlow()
 
   private val _liveAnimatedStreamUrl = MutableStateFlow<Pair<String, String>?>(null)
 
@@ -1780,6 +1784,20 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
       _qqQrPollStatus.value = QqQrPollStatus.IDLE
       showMessage(msg("已退出 QQ 音乐登录", "Signed out of QQ Music", "QQ音楽からログアウトしました"))
     }
+  }
+
+  fun selectNowPlayingTab(tab: NowPlayingTab) {
+    _nowPlayingTab.value = tab
+  }
+
+  fun toggleLyricsTab() {
+    _nowPlayingTab.value =
+      if (_nowPlayingTab.value == NowPlayingTab.LYRICS) NowPlayingTab.COVER else NowPlayingTab.LYRICS
+  }
+
+  fun toggleQueueTab() {
+    _nowPlayingTab.value =
+      if (_nowPlayingTab.value == NowPlayingTab.QUEUE) NowPlayingTab.COVER else NowPlayingTab.QUEUE
   }
 
   private fun startPlaybackServiceIfNeeded() {

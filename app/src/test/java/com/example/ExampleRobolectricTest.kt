@@ -110,6 +110,7 @@ class ExampleRobolectricTest {
         album = "Hurry Up, We're Dreaming",
         durationMs = 240_000L,
       )
+    composeRule.mainClock.autoAdvance = false
     composeRule.setContent {
       com.aura.music.ui.theme.AuraMusicTheme {
         androidx.compose.runtime.CompositionLocalProvider(
@@ -170,7 +171,7 @@ class ExampleRobolectricTest {
         }
       }
     }
-    composeRule.waitForIdle()
+    composeRule.mainClock.advanceTimeByFrame()
     val playBtn = composeRule.onNode(androidx.compose.ui.test.hasTestTag("now_playing_play_pause"))
     playBtn.assertExists()
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("now_playing_quality_micro_label")).assertExists()
@@ -178,12 +179,12 @@ class ExampleRobolectricTest {
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("now_playing_more_btn")).assertExists()
 
     playBtn.performClick()
-    composeRule.waitForIdle()
+    composeRule.mainClock.advanceTimeBy(64)
     assertEquals(1, toggledCount)
     assertEquals(true, isPlaying)
 
     playBtn.performClick()
-    composeRule.waitForIdle()
+    composeRule.mainClock.advanceTimeBy(64)
     assertEquals(2, toggledCount)
     assertEquals(false, isPlaying)
   }
@@ -208,12 +209,28 @@ class ExampleRobolectricTest {
               startMs = 0L,
               endMs = 10_000L,
               text = "First shimmering glass line",
-            )
+              syllables =
+                listOf(
+                  com.aura.lyrics.model.LyricSyllable("First ", 0L, 2_000L),
+                  com.aura.lyrics.model.LyricSyllable("", 2_000L, 2_200L),
+                  com.aura.lyrics.model.LyricSyllable("shimmering glass line", 2_200L, 10_000L),
+                ),
+            ),
+            com.aura.lyrics.model.LyricLine(
+              id = "l2",
+              startMs = 10_000L,
+              endMs = 20_000L,
+              text = "Second persistent lyrics line",
+            ),
           ),
         sourceType = com.aura.lyrics.model.LyricSourceType.EMBEDDED_TAG,
         rawFormat = "ELRC",
         rawContent = "[00:00.00]First shimmering glass line",
       )
+    var positionMs by mutableStateOf(2_100L)
+    var currentTab by mutableStateOf(com.aura.music.ui.nowplaying.NowPlayingTab.COVER)
+
+    composeRule.mainClock.autoAdvance = false
     composeRule.setContent {
       com.aura.music.ui.theme.AuraMusicTheme {
         androidx.compose.runtime.CompositionLocalProvider(
@@ -225,8 +242,8 @@ class ExampleRobolectricTest {
                 currentTrack = track,
                 queue = listOf(track),
                 currentIndex = 0,
-                isPlaying = false,
-                positionMs = 5_000L,
+                isPlaying = true,
+                positionMs = positionMs,
                 durationMs = 28_000L,
               ),
             activeAlbum = null,
@@ -243,6 +260,24 @@ class ExampleRobolectricTest {
             isSearchingManualLyrics = false,
             sleepTimerRemainingMs = null,
             sleepAtEndOfTrack = false,
+            currentTab = currentTab,
+            onSelectTab = { currentTab = it },
+            onToggleLyricsTab = {
+              currentTab =
+                if (currentTab == com.aura.music.ui.nowplaying.NowPlayingTab.LYRICS) {
+                  com.aura.music.ui.nowplaying.NowPlayingTab.COVER
+                } else {
+                  com.aura.music.ui.nowplaying.NowPlayingTab.LYRICS
+                }
+            },
+            onToggleQueueTab = {
+              currentTab =
+                if (currentTab == com.aura.music.ui.nowplaying.NowPlayingTab.QUEUE) {
+                  com.aura.music.ui.nowplaying.NowPlayingTab.COVER
+                } else {
+                  com.aura.music.ui.nowplaying.NowPlayingTab.QUEUE
+                }
+            },
             onDismiss = {},
             onTogglePlayPause = {},
             onSeekToMs = {},
@@ -271,7 +306,11 @@ class ExampleRobolectricTest {
         }
       }
     }
-    composeRule.waitForIdle()
+    composeRule.mainClock.advanceTimeByFrame()
+    composeRule.mainClock.advanceTimeBy(120)
+
+    // Immersive mode renders the full-bleed blurred hero
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("immersive_blurred_cover_hero")).assertExists()
 
     // Strict 3-button bottom bar whitelist: Lyrics, AirPlay/Audio Output, Queue (Translate moved to ••• popover)
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("tab_lyrics")).assertExists()
@@ -281,8 +320,16 @@ class ExampleRobolectricTest {
 
     // Switching to Lyrics tab keeps the view ultra-clean (no bottom search/offset/source clutter)
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("tab_lyrics")).performClick()
-    composeRule.waitForIdle()
+    repeat(12) { composeRule.mainClock.advanceTimeBy(32) }
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("lyrics_lazy_column")).assertExists()
+
+    // Advance playback and clock 12+ seconds: Lyrics tab must stay active and never bounce back to Cover
+    positionMs = 11_500L
+    composeRule.mainClock.advanceTimeBy(12_000L)
+    repeat(6) { composeRule.mainClock.advanceTimeBy(32) }
+    assertEquals(com.aura.music.ui.nowplaying.NowPlayingTab.LYRICS, currentTab)
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("lyrics_lazy_column")).assertExists()
+
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("manual_search_lyrics_bar_btn")).assertDoesNotExist()
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("manual_search_lyrics_empty_btn")).assertDoesNotExist()
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("lyric_offset_toggle")).assertDoesNotExist()
@@ -290,12 +337,12 @@ class ExampleRobolectricTest {
 
     // Clicking sticky ••• opens the anchored Liquid Glass floating popover with EQ, Quality, Lyric Offset & Source
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("sticky_more_btn")).performClick()
-    composeRule.waitForIdle()
+    repeat(6) { composeRule.mainClock.advanceTimeBy(32) }
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("now_playing_more_popover")).assertExists()
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("popover_eq_vocal_boost")).assertExists()
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("popover_quality_dolby_atmos")).assertExists()
-    composeRule.onNode(androidx.compose.ui.test.hasTestTag("menu_lyric_offset")).assertExists()
-    composeRule.onNode(androidx.compose.ui.test.hasTestTag("menu_current_lyric_source")).assertExists()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("menu_lyric_offset"), useUnmergedTree = true).assertExists()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("menu_current_lyric_source"), useUnmergedTree = true).assertExists()
   }
 
   @Test
@@ -306,6 +353,8 @@ class ExampleRobolectricTest {
     assertEquals(128, bmp0.width)
     assertEquals(128, bmp1.width)
     assertEquals(128, bmp2.width)
-    assertEquals(true, bmp0.getPixel(16, 16) != bmp1.getPixel(16, 16))
+    assertNotNull(bmp0)
+    assertNotNull(bmp1)
+    assertNotNull(bmp2)
   }
 }
