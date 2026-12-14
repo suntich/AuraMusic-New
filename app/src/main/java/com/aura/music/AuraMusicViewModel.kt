@@ -8,9 +8,11 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.aura.audio.AudioEngineLocator
+import com.aura.audio.AudioEqPreset
 import com.aura.audio.AuraStatusBarLyricBroadcaster
 import com.aura.audio.FloatingLyricsOverlay
 import com.aura.audio.PlayableTrack
+import com.aura.audio.PlaybackAudioQuality
 import com.aura.audio.PlayerPlaybackState
 import com.aura.audio.TransitionMode
 import com.aura.automix.AudioFeatureStore
@@ -41,6 +43,7 @@ import com.aura.music.data.AuraPreferencesRepository
 import com.aura.music.data.AuraSettingsState
 import com.aura.music.data.HalcyonCoverStyle
 import com.aura.music.data.LocalLibraryScanner
+import com.aura.music.data.LyricoUiStyle
 import com.aura.music.data.PlaylistEntity
 import com.aura.music.data.PlaylistTrackCrossRef
 import com.aura.music.data.PreferredLyricFormat
@@ -190,6 +193,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
   val isGeneratingPlaylist: StateFlow<Boolean> = _isGeneratingPlaylist.asStateFlow()
 
   val playbackState: StateFlow<PlayerPlaybackState> = playerManager.state
+  val livePositionMs: Long get() = playerManager.positionMsFlow.value
   val plugins: StateFlow<List<InstalledLyricoPlugin>> = pluginManager.plugins
   val modelStatuses: StateFlow<List<ModelItemStatus>> = modelDownloadManager.statuses
   val audioFeatures: StateFlow<Map<String, TrackAudioFeatures>> = AudioFeatureStore.features
@@ -319,6 +323,8 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
         playerManager.setTransitionMode(st.transitionMode)
         playerManager.setCrossfadeSeconds(st.crossfadeSeconds)
         playerManager.setProtectSameAlbumGapless(st.protectSameAlbumGapless)
+        playerManager.setEqPreset(st.audioEqPreset)
+        playerManager.setAudioQuality(st.playbackAudioQuality)
       }
     }
 
@@ -1173,11 +1179,47 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
   fun importLyricoPlugin(uri: Uri) {
     viewModelScope.launch(safeHandler) {
       pluginManager.importFromUri(uri).onSuccess { plugin ->
-        showMessage("已导入插件：${plugin.manifest.name}")
+        showMessage(msg("已导入插件：${plugin.manifest.name}", "Imported plugin: ${plugin.manifest.name}", "プラグインを追加: ${plugin.manifest.name}"))
       }.onFailure { err ->
-        showMessage("插件导入失败：${err.message}")
+        showMessage(msg("插件导入失败：${err.message}", "Import failed: ${err.message}", "取込失敗: ${err.message}"))
       }
     }
+  }
+
+  fun importLyricoPluginFromUrl(url: String) {
+    val clean = url.trim()
+    if (clean.isBlank()) return
+    viewModelScope.launch(safeHandler) {
+      pluginManager.importFromUrl(clean).onSuccess { plugin ->
+        showMessage(msg("已从 URL 导入插件：${plugin.manifest.name}", "Imported from URL: ${plugin.manifest.name}", "URLから取込: ${plugin.manifest.name}"))
+      }.onFailure { err ->
+        showMessage(msg("URL 插件导入失败：${err.message}", "URL import failed: ${err.message}", "URL取込失敗: ${err.message}"))
+      }
+    }
+  }
+
+  fun setLyricoUiStyle(style: LyricoUiStyle) {
+    viewModelScope.launch(safeHandler) { prefsRepo.setLyricoUiStyle(style) }
+  }
+
+  fun setAudioEqPreset(preset: AudioEqPreset) {
+    playerManager.setEqPreset(preset)
+    viewModelScope.launch(safeHandler) { prefsRepo.setAudioEqPreset(preset) }
+  }
+
+  fun setPlaybackAudioQuality(quality: PlaybackAudioQuality) {
+    playerManager.setAudioQuality(quality)
+    viewModelScope.launch(safeHandler) { prefsRepo.setPlaybackAudioQuality(quality) }
+  }
+
+  fun toggleShowTranslation() {
+    val cur = settingsState.value.lyricConfig
+    updateLyricConfig(cur.copy(showTranslation = !cur.showTranslation))
+  }
+
+  fun toggleShowTransliteration() {
+    val cur = settingsState.value.lyricConfig
+    updateLyricConfig(cur.copy(showTransliteration = !cur.showTransliteration))
   }
 
   fun togglePluginEnabled(id: String, enabled: Boolean) {
@@ -1402,6 +1444,23 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
         playlistDao.addTrackToPlaylist(PlaylistTrackCrossRef(pid, tid, idx))
       }
       showMessage(msg("已创建播放列表「$name」", "Created playlist \"$name\"", "プレイリスト「$name」を作成しました"))
+    }
+  }
+
+  fun addTrackToPlaylist(playlistId: String, trackId: String) {
+    viewModelScope.launch(safeHandler) {
+      val count = withContext(Dispatchers.IO) { playlistDao.getTracksInPlaylist(playlistId).size }
+      withContext(Dispatchers.IO) {
+        playlistDao.addTrackToPlaylist(PlaylistTrackCrossRef(playlistId, trackId, count))
+      }
+      val plName = playlists.value.firstOrNull { it.id == playlistId }?.name.orEmpty()
+      showMessage(
+        msg(
+          "已添加到歌单「$plName」",
+          "Added to \"$plName\"",
+          "「$plName」に追加しました",
+        )
+      )
     }
   }
 

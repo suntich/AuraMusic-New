@@ -5,9 +5,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -34,12 +37,15 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -71,7 +78,9 @@ import com.aura.liquidglass.LiquidGlassPillButton
 import com.aura.liquidglass.LiquidGlassStyle
 import com.aura.liquidglass.gelPress
 import com.aura.liquidglass.liquidGlass
+import com.aura.music.data.AppLanguage
 import com.aura.music.data.AuraSettingsState
+import com.aura.music.data.LyricoUiStyle
 import com.aura.music.data.PreferredLyricFormat
 import com.aura.music.qq.QqSessionState
 import com.aura.music.ui.i18n.LocalAuraStrings
@@ -85,6 +94,13 @@ import com.aura.plugin.PluginSongMatch
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
+/**
+ * Strictly modeled after Replica0110/Lyrico's Settings & Plugin Manager:
+ * - Dual Miuix (HyperOS rounded grouped cards) / SaltUI (clean flat hairline-bordered groups) switcher
+ * - Local .js/.zip + remote URL plugin import
+ * - Capability/Format badges (LYRICS / COVER / TAG + TTML / YRC / QRC / LRC)
+ * - Priority ordering, dynamic manifest `fields`/`configSchema` editor, and live QuickJS-ng test dialog
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PluginManagerScreen(
@@ -93,6 +109,7 @@ fun PluginManagerScreen(
   qqSession: QqSessionState = QqSessionState(),
   isDarkTheme: Boolean,
   onImportPlugin: (Uri) -> Unit,
+  onImportPluginUrl: (String) -> Unit = {},
   onToggleEnabled: (String, Boolean) -> Unit,
   onMovePriority: (Int, Int) -> Unit,
   onUpdateConfig: (String, String, String) -> Unit,
@@ -101,6 +118,7 @@ fun PluginManagerScreen(
   onSetPreferredFormat: (PreferredLyricFormat) -> Unit,
   onSetSaveStrategy: (LyricoSaveStrategy) -> Unit,
   onSetMatchPreferences: (Boolean, Int) -> Unit,
+  onSetLyricoUiStyle: (LyricoUiStyle) -> Unit = {},
   onTestPlugin: suspend (String, String, String) -> Result<Pair<List<PluginSongMatch>, PluginLyricResult?>>,
   onOpenQqMusic: () -> Unit = {},
   onBack: () -> Unit,
@@ -109,7 +127,17 @@ fun PluginManagerScreen(
   val fg = MaterialTheme.colorScheme.onBackground
   val subFg = MaterialTheme.colorScheme.onSurfaceVariant
   val accent = MaterialTheme.colorScheme.primary
-  val cardTint = if (isDarkTheme) Color(0xAA171B26) else Color(0xDCFFFFFF)
+  val uiStyle = settings.lyricoUiStyle
+  val isMiuix = uiStyle == LyricoUiStyle.MIUIX
+
+  val cardTint =
+    when {
+      isMiuix && isDarkTheme -> Color(0xCC171B26)
+      isMiuix && !isDarkTheme -> Color(0xECFFFFFF)
+      !isMiuix && isDarkTheme -> Color(0xFF13151B)
+      else -> Color(0xFFF6F7FA)
+    }
+
   val expandedStates = remember { mutableStateMapOf<String, Boolean>() }
   val scope = rememberCoroutineScope()
 
@@ -119,6 +147,9 @@ fun PluginManagerScreen(
   var isTesting by remember { mutableStateOf(false) }
   var testOutput by remember { mutableStateOf<String?>(null) }
 
+  var showUrlImportDialog by remember { mutableStateOf(false) }
+  var urlInput by remember { mutableStateOf("") }
+
   val pluginPicker =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
       if (uri != null) onImportPlugin(uri)
@@ -127,6 +158,7 @@ fun PluginManagerScreen(
   Column(
     modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
   ) {
+    // Lyrico Settings Top Bar
     Row(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
       verticalAlignment = Alignment.CenterVertically,
@@ -134,27 +166,99 @@ fun PluginManagerScreen(
       IconButton(onClick = onBack, modifier = Modifier.size(48.dp).testTag("plugin_mgr_back")) {
         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = s.back, tint = fg)
       }
-      Spacer(Modifier.width(8.dp))
+      Spacer(Modifier.width(6.dp))
       Column(modifier = Modifier.weight(1f)) {
-        Text(s.pluginMgrTitle, style = MaterialTheme.typography.headlineMedium, color = fg)
+        Text(
+          text = s.pluginMgrTitle,
+          style = MaterialTheme.typography.headlineMedium,
+          fontWeight = FontWeight.Bold,
+          color = fg,
+        )
         Text(
           text = s.pluginMgrHeaderSub,
           color = subFg,
           fontSize = 11.sp,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
         )
       }
     }
 
     LazyColumn(
       modifier = Modifier.fillMaxSize(),
-      contentPadding = PaddingValues(18.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
+      contentPadding = PaddingValues(horizontal = if (isMiuix) 16.dp else 14.dp, vertical = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(if (isMiuix) 14.dp else 10.dp),
     ) {
-      // Halcyon QQ Music Source Plugin Card
+      // 1. Replica0110/Lyrico Miuix vs SaltUI Interface Switcher Card
       item {
-        GlassSettingsSection(
+        LyricoGroupContainer(
+          title =
+            when (s.lang) {
+              AppLanguage.ZH_CN -> "界面主题风格 (Lyrico UI)"
+              AppLanguage.EN -> "Lyrico Interface Style"
+              AppLanguage.JA -> "Lyrico 画面スタイル"
+            },
+          icon = Icons.Rounded.Palette,
+          uiStyle = uiStyle,
+          cardTint = cardTint,
+          isDarkTheme = isDarkTheme,
+        ) {
+          Row(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(if (isMiuix) 16.dp else 10.dp))
+                .background(fg.copy(alpha = 0.06f))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            LyricoUiStyle.entries.forEach { style ->
+              val selected = uiStyle == style
+              val label =
+                when (style) {
+                  LyricoUiStyle.MIUIX ->
+                    when (s.lang) {
+                      AppLanguage.ZH_CN -> "Miuix 卡片风"
+                      AppLanguage.EN -> "Miuix Cards"
+                      AppLanguage.JA -> "Miuix カード"
+                    }
+                  LyricoUiStyle.SALT_UI ->
+                    when (s.lang) {
+                      AppLanguage.ZH_CN -> "SaltUI 极简风"
+                      AppLanguage.EN -> "SaltUI Flat"
+                      AppLanguage.JA -> "SaltUI ミニマル"
+                    }
+                }
+              val tag = if (style == LyricoUiStyle.MIUIX) "lyrico_style_miuix" else "lyrico_style_saltui"
+              Box(
+                modifier =
+                  Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(if (isMiuix) 12.dp else 8.dp))
+                    .background(if (selected) accent else Color.Transparent)
+                    .clickable { onSetLyricoUiStyle(style) }
+                    .padding(vertical = 10.dp)
+                    .testTag(tag),
+                contentAlignment = Alignment.Center,
+              ) {
+                Text(
+                  text = label,
+                  color = if (selected) Color.White else fg.copy(alpha = 0.78f),
+                  fontSize = 13.sp,
+                  fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                )
+              }
+            }
+          }
+        }
+      }
+
+      // 2. Halcyon QQ Music Cloud Source Card
+      item {
+        LyricoGroupContainer(
           title = s.qqSectionTitle,
           icon = if (qqSession.isLoggedIn) Icons.Rounded.CloudDone else Icons.Rounded.QrCode2,
+          uiStyle = uiStyle,
           cardTint = cardTint,
           isDarkTheme = isDarkTheme,
         ) {
@@ -178,7 +282,7 @@ fun PluginManagerScreen(
         }
       }
 
-      // 导入与恢复内置插件
+      // 3. Import Actions Row (Local .js/.zip + Remote URL + Reset Built-ins)
       item {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           LiquidGlassPillButton(
@@ -190,6 +294,18 @@ fun PluginManagerScreen(
             onClick = { pluginPicker.launch(arrayOf("*/*")) },
           )
           LiquidGlassPillButton(
+            text =
+              when (s.lang) {
+                AppLanguage.ZH_CN -> "URL 安装"
+                AppLanguage.EN -> "URL Install"
+                AppLanguage.JA -> "URL 追加"
+              },
+            icon = Icons.Rounded.Link,
+            isDarkTheme = isDarkTheme,
+            modifier = Modifier.testTag("import_lyrico_url_btn"),
+            onClick = { showUrlImportDialog = true },
+          )
+          LiquidGlassPillButton(
             text = s.resetBuiltinPluginsBtn,
             icon = Icons.Rounded.RestartAlt,
             isDarkTheme = isDarkTheme,
@@ -199,11 +315,12 @@ fun PluginManagerScreen(
         }
       }
 
-      // 首选抓取歌词格式（TTML 默认最先获取）+ 全局写回策略
+      // 4. Global Match Preferences & Save Strategy
       item {
-        GlassSettingsSection(
+        LyricoGroupContainer(
           title = s.globalMatchSection,
           icon = Icons.Rounded.Tune,
+          uiStyle = uiStyle,
           cardTint = cardTint,
           isDarkTheme = isDarkTheme,
         ) {
@@ -217,8 +334,8 @@ fun PluginManagerScreen(
               Box(
                 modifier =
                   Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (selected) accent.copy(alpha = 0.24f) else fg.copy(alpha = 0.08f))
+                    .clip(RoundedCornerShape(if (isMiuix) 14.dp else 8.dp))
+                    .background(if (selected) accent.copy(alpha = 0.22f) else fg.copy(alpha = 0.08f))
                     .gelPress { onSetPreferredFormat(fmt) }
                     .padding(horizontal = 12.dp, vertical = 8.dp)
                     .testTag("preferred_format_${fmt.formatKey}"),
@@ -234,7 +351,7 @@ fun PluginManagerScreen(
           }
           Text(settings.lyricoPreferredFormat.localizedSub(s), color = subFg, fontSize = 11.sp)
 
-          Spacer(Modifier.height(6.dp))
+          HorizontalDivider(color = fg.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
           Text(s.lyricoSaveSection, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
           FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -245,8 +362,8 @@ fun PluginManagerScreen(
               Box(
                 modifier =
                   Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (selected) accent.copy(alpha = 0.24f) else fg.copy(alpha = 0.08f))
+                    .clip(RoundedCornerShape(if (isMiuix) 14.dp else 8.dp))
+                    .background(if (selected) accent.copy(alpha = 0.22f) else fg.copy(alpha = 0.08f))
                     .gelPress { onSetSaveStrategy(strat) }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
               ) {
@@ -261,7 +378,7 @@ fun PluginManagerScreen(
           }
           Text(settings.lyricoSaveStrategy.localizedSub(s), color = subFg, fontSize = 11.sp)
 
-          Spacer(Modifier.height(4.dp))
+          HorizontalDivider(color = fg.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
           Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -297,20 +414,32 @@ fun PluginManagerScreen(
         }
       }
 
-      // 已安装插件列表 + 详细参数面板
+      // 5. Installed Plugins List (Miuix / SaltUI styled cards)
       itemsIndexed(plugins, key = { _, p -> p.manifest.id }) { idx, plugin ->
         val cardFg = AdaptiveLuminance.adaptiveForeground(cardTint)
         val isExpanded = expandedStates[plugin.manifest.id] ?: (idx == 0)
         val isBuiltin = plugin.manifest.id.endsWith(".builtin")
+        val cardShape = RoundedCornerShape(if (isMiuix) 22.dp else 12.dp)
 
-        Column(
-          modifier =
+        val cardModifier =
+          if (isMiuix) {
             Modifier
               .fillMaxWidth()
               .liquidGlass(
                 style = LiquidGlassStyle(cornerRadius = 22.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
               )
-              .padding(16.dp),
+              .padding(16.dp)
+          } else {
+            Modifier
+              .fillMaxWidth()
+              .clip(cardShape)
+              .background(cardTint)
+              .border(0.8.dp, cardFg.copy(alpha = 0.14f), cardShape)
+              .padding(14.dp)
+          }
+
+        Column(
+          modifier = cardModifier,
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           Row(verticalAlignment = Alignment.CenterVertically) {
@@ -321,12 +450,12 @@ fun PluginManagerScreen(
                 text = "#${idx + 1} ${plugin.manifest.name}",
                 color = cardFg,
                 fontWeight = FontWeight.Bold,
-                fontSize = 16.sp,
+                fontSize = if (isMiuix) 16.sp else 15.sp,
               )
               Text(
-                text = "v${plugin.manifest.versionName} · ${plugin.manifest.author}",
-                color = cardFg.copy(alpha = 0.68f),
-                fontSize = 12.sp,
+                text = "v${plugin.manifest.versionName} · API v${plugin.manifest.apiVersion} · ${plugin.manifest.author}",
+                color = cardFg.copy(alpha = 0.65f),
+                fontSize = 11.sp,
               )
             }
             Switch(
@@ -356,7 +485,7 @@ fun PluginManagerScreen(
                 fontWeight = FontWeight.Bold,
                 modifier =
                   Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(if (isMiuix) 8.dp else 5.dp))
                     .background(accent.copy(alpha = 0.14f))
                     .padding(horizontal = 7.dp, vertical = 3.dp),
               )
@@ -419,7 +548,7 @@ fun PluginManagerScreen(
               modifier =
                 Modifier
                   .fillMaxWidth()
-                  .clip(RoundedCornerShape(16.dp))
+                  .clip(RoundedCornerShape(if (isMiuix) 16.dp else 10.dp))
                   .background(cardFg.copy(alpha = 0.05f))
                   .padding(12.dp),
               verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -435,6 +564,7 @@ fun PluginManagerScreen(
                   field = field,
                   currentValue = plugin.configValues[field.key] ?: field.defaultValue,
                   fg = cardFg,
+                  isMiuix = isMiuix,
                   onValueChange = { nextVal ->
                     onUpdateConfig(plugin.manifest.id, field.key, nextVal)
                   },
@@ -447,6 +577,49 @@ fun PluginManagerScreen(
     }
   }
 
+  // URL Import Dialog
+  if (showUrlImportDialog) {
+    AlertDialog(
+      onDismissRequest = { showUrlImportDialog = false },
+      title = {
+        Text(
+          when (s.lang) {
+            AppLanguage.ZH_CN -> "从 URL 安装 Lyrico 插件"
+            AppLanguage.EN -> "Install Lyrico Plugin from URL"
+            AppLanguage.JA -> "URL から Lyrico プラグインを追加"
+          }
+        )
+      },
+      text = {
+        OutlinedTextField(
+          value = urlInput,
+          onValueChange = { urlInput = it },
+          label = { Text("https://.../plugin.js or .zip") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth(),
+        )
+      },
+      confirmButton = {
+        TextButton(
+          enabled = urlInput.trim().startsWith("http"),
+          onClick = {
+            onImportPluginUrl(urlInput.trim())
+            urlInput = ""
+            showUrlImportDialog = false
+          },
+        ) {
+          Text(s.confirm)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showUrlImportDialog = false }) {
+          Text(s.cancel)
+        }
+      },
+    )
+  }
+
+  // Live QuickJS Test Dialog
   val activeTest = testingPlugin
   if (activeTest != null) {
     AlertDialog(
@@ -523,12 +696,56 @@ fun PluginManagerScreen(
   }
 }
 
+@Composable
+private fun LyricoGroupContainer(
+  title: String,
+  icon: ImageVector,
+  uiStyle: LyricoUiStyle,
+  cardTint: Color,
+  isDarkTheme: Boolean,
+  content: @Composable ColumnScope.() -> Unit,
+) {
+  val fg = AdaptiveLuminance.adaptiveForeground(cardTint)
+  val accent = MaterialTheme.colorScheme.primary
+  val isMiuix = uiStyle == LyricoUiStyle.MIUIX
+  val shape = RoundedCornerShape(if (isMiuix) 24.dp else 14.dp)
+
+  val mod =
+    if (isMiuix) {
+      Modifier
+        .fillMaxWidth()
+        .liquidGlass(style = LiquidGlassStyle(cornerRadius = 24.dp, tintColor = cardTint, isDarkBehind = isDarkTheme))
+        .padding(18.dp)
+    } else {
+      Modifier
+        .fillMaxWidth()
+        .clip(shape)
+        .background(cardTint)
+        .border(0.8.dp, fg.copy(alpha = 0.14f), shape)
+        .padding(14.dp)
+    }
+
+  Column(modifier = mod, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+      Text(
+        text = title,
+        color = fg,
+        fontSize = if (isMiuix) 15.sp else 14.sp,
+        fontWeight = FontWeight.Bold,
+      )
+    }
+    content()
+  }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DynamicPluginConfigField(
   field: PluginConfigField,
   currentValue: String,
   fg: Color,
+  isMiuix: Boolean,
   onValueChange: (String) -> Unit,
 ) {
   when (field.type.lowercase()) {
@@ -563,7 +780,7 @@ private fun DynamicPluginConfigField(
             Box(
               modifier =
                 Modifier
-                  .clip(RoundedCornerShape(10.dp))
+                  .clip(RoundedCornerShape(if (isMiuix) 10.dp else 6.dp))
                   .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else fg.copy(alpha = 0.08f))
                   .gelPress { onValueChange(opt) }
                   .padding(horizontal = 10.dp, vertical = 6.dp),

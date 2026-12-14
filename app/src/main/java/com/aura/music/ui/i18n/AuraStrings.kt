@@ -1,6 +1,8 @@
 package com.aura.music.ui.i18n
 
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.aura.audio.AudioEqPreset
+import com.aura.audio.PlaybackAudioQuality
 import com.aura.audio.RepeatMode
 import com.aura.audio.TransitionMode
 import com.aura.automix.BackgroundAnalysisStrategy
@@ -275,6 +277,21 @@ data class AuraStrings(
   val onboardingLangLabel: String,
   val onboardingNext: String,
   val onboardingFinish: String,
+
+  // iOS 27 Now Playing Popover, EQ, Audio Quality & Track Actions
+  val eqSectionTitle: String,
+  val audioQualitySectionTitle: String,
+  val playbackSpeedLabel: String,
+  val showTranslationSwitch: String,
+  val showTranslitSwitch: String,
+  val addToPlaylistMenu: String,
+  val shareSongMenu: String,
+  val choosePlaylistTitle: String,
+  val noPlaylistsHint: String,
+  val lyricsSectionLabel: String,
+  val audioSectionLabel: String,
+  val trackActionsLabel: String,
+  val airPlayOutputTitle: String,
 ) {
   val aiSettingsTitle: String get() = aiHubTitle
 
@@ -688,6 +705,19 @@ private val ZhStrings =
     onboardingLangLabel = "应用语言 / Language / 言語",
     onboardingNext = "下一步",
     onboardingFinish = "开始音乐之旅",
+    eqSectionTitle = "音效预设 (EQ)",
+    audioQualitySectionTitle = "音质与空间音频",
+    playbackSpeedLabel = "倍速",
+    showTranslationSwitch = "显示翻译歌词",
+    showTranslitSwitch = "显示音译 / 罗马音",
+    addToPlaylistMenu = "添加到歌单",
+    shareSongMenu = "分享歌曲",
+    choosePlaylistTitle = "选择要加入的歌单",
+    noPlaylistsHint = "暂无歌单，请先在资料库创建",
+    lyricsSectionLabel = "歌词与翻译",
+    audioSectionLabel = "音质、音效与播放",
+    trackActionsLabel = "歌曲与封面操作",
+    airPlayOutputTitle = "音频输出与 DSP 路由",
   )
 
 private val EnStrings =
@@ -929,6 +959,19 @@ private val EnStrings =
     onboardingLangLabel = "App Language / 语言 / 言語",
     onboardingNext = "Next",
     onboardingFinish = "Start Listening",
+    eqSectionTitle = "EQ Presets",
+    audioQualitySectionTitle = "Audio Quality & Spatial",
+    playbackSpeedLabel = "Speed",
+    showTranslationSwitch = "Show Translation",
+    showTranslitSwitch = "Show Romanization",
+    addToPlaylistMenu = "Add to Playlist",
+    shareSongMenu = "Share Song",
+    choosePlaylistTitle = "Select Playlist",
+    noPlaylistsHint = "No playlists yet — create one in Library",
+    lyricsSectionLabel = "Lyrics & Translation",
+    audioSectionLabel = "Audio, EQ & Speed",
+    trackActionsLabel = "Track & Cover Actions",
+    airPlayOutputTitle = "Audio Output & DSP Path",
   )
 
 private val JaStrings =
@@ -1170,6 +1213,19 @@ private val JaStrings =
     onboardingLangLabel = "アプリ言語 / Language / 语言",
     onboardingNext = "次へ",
     onboardingFinish = "音楽を始める",
+    eqSectionTitle = "イコライザー (EQ)",
+    audioQualitySectionTitle = "音質・空間オーディオ",
+    playbackSpeedLabel = "再生速度",
+    showTranslationSwitch = "翻訳を表示",
+    showTranslitSwitch = "ルビ・ローマ字を表示",
+    addToPlaylistMenu = "プレイリストに追加",
+    shareSongMenu = "曲を共有",
+    choosePlaylistTitle = "プレイリストを選択",
+    noPlaylistsHint = "プレイリストがありません。ライブラリで作成してください",
+    lyricsSectionLabel = "歌詞・翻訳設定",
+    audioSectionLabel = "音質・EQ・再生設定",
+    trackActionsLabel = "曲とアートワーク",
+    airPlayOutputTitle = "オーディオ出力・DSP経路",
   )
 
 fun stringsFor(language: AppLanguage): AuraStrings =
@@ -1511,3 +1567,51 @@ fun LyricTextOrder.localizedTitle(s: AuraStrings): String =
         LyricTextOrder.ORIGINAL_ONLY -> "原文のみ表示"
       }
   }
+
+fun AudioEqPreset.localizedTitle(s: AuraStrings): String =
+  when (s.lang) {
+    AppLanguage.ZH_CN ->
+      when (this) {
+        AudioEqPreset.DEFAULT -> "默认"
+        AudioEqPreset.LATE_NIGHT -> "深夜模式"
+        AudioEqPreset.VOCAL_BOOST -> "人声增强"
+        AudioEqPreset.BASS_BOOST -> "低音增强"
+      }
+    AppLanguage.EN ->
+      when (this) {
+        AudioEqPreset.DEFAULT -> "Default"
+        AudioEqPreset.LATE_NIGHT -> "Late Night"
+        AudioEqPreset.VOCAL_BOOST -> "Vocal Boost"
+        AudioEqPreset.BASS_BOOST -> "Bass Boost"
+      }
+    AppLanguage.JA ->
+      when (this) {
+        AudioEqPreset.DEFAULT -> "標準"
+        AudioEqPreset.LATE_NIGHT -> "深夜モード"
+        AudioEqPreset.VOCAL_BOOST -> "ボーカル強調"
+        AudioEqPreset.BASS_BOOST -> "低音強調"
+      }
+  }
+
+fun PlaybackAudioQuality.localizedTitle(s: AuraStrings): String =
+  when (s.lang) {
+    AppLanguage.ZH_CN ->
+      when (this) {
+        PlaybackAudioQuality.LOSSLESS_ALAC -> "无损 ALAC"
+        PlaybackAudioQuality.DOLBY_ATMOS -> "空间音频"
+        PlaybackAudioQuality.HIRES_LOSSLESS -> "高解析度无损"
+      }
+    AppLanguage.EN ->
+      when (this) {
+        PlaybackAudioQuality.LOSSLESS_ALAC -> "Lossless"
+        PlaybackAudioQuality.DOLBY_ATMOS -> "Dolby Atmos"
+        PlaybackAudioQuality.HIRES_LOSSLESS -> "Hi-Res Lossless"
+      }
+    AppLanguage.JA ->
+      when (this) {
+        PlaybackAudioQuality.LOSSLESS_ALAC -> "ロスレス"
+        PlaybackAudioQuality.DOLBY_ATMOS -> "空間オーディオ"
+        PlaybackAudioQuality.HIRES_LOSSLESS -> "ハイレゾロスレス"
+      }
+  }
+

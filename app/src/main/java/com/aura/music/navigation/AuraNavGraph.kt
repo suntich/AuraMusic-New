@@ -240,6 +240,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
           audioEnergy = if (playbackState.isPlaying) playbackState.audioEnergy else 0.08f,
           isDarkTheme = isDark,
           intensity = if (settings.dynamicAlbumTheme) 0.56f else 0.14f,
+          isPlaying = playbackState.isPlaying,
           modifier = Modifier.fillMaxSize(),
         ) {
           Scaffold(
@@ -396,6 +397,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   qqSession = qqSession,
                   isDarkTheme = isDark,
                   onImportPlugin = viewModel::importLyricoPlugin,
+                  onImportPluginUrl = viewModel::importLyricoPluginFromUrl,
                   onToggleEnabled = viewModel::togglePluginEnabled,
                   onMovePriority = viewModel::movePluginPriority,
                   onUpdateConfig = viewModel::updatePluginConfig,
@@ -404,6 +406,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   onSetPreferredFormat = viewModel::setPreferredLyricFormat,
                   onSetSaveStrategy = viewModel::setLyricoSaveStrategy,
                   onSetMatchPreferences = viewModel::setLyricoMatchPreferences,
+                  onSetLyricoUiStyle = viewModel::setLyricoUiStyle,
                   onTestPlugin = viewModel::testPluginSearch,
                   onOpenQqMusic = { showQqMusicSheet = true },
                   onBack = { navController.popBackStack() },
@@ -562,6 +565,13 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
               showNowPlaying = false
               openAlbumInLibrary(albumKey)
             },
+            positionProvider = { viewModel.livePositionMs },
+            playlists = playlists,
+            onAddToPlaylist = viewModel::addTrackToPlaylist,
+            onSetEqPreset = viewModel::setAudioEqPreset,
+            onSetAudioQuality = viewModel::setPlaybackAudioQuality,
+            onToggleShowTranslation = viewModel::toggleShowTranslation,
+            onToggleShowTransliteration = viewModel::toggleShowTransliteration,
           )
         }
 

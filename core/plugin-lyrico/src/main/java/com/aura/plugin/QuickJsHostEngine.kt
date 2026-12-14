@@ -55,6 +55,8 @@ class QuickJsHostEngine(
   private val json = Json { ignoreUnknownKeys = true; isLenient = true }
   private val execMutex = Mutex()
 
+  private val pluginCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
+
   suspend fun executePluginFunction(
     pluginCode: String,
     functionName: String,
@@ -71,18 +73,31 @@ class QuickJsHostEngine(
             jsContext.runInJsThread {
               jsContext.initialize()
               installHostBindings(jsContext)
-              jsContext.eval(pluginCode, "plugin_source.js")?.use { }
+              val normalizedCode =
+                pluginCode
+                  .replace(Regex("""^\s*export\s+default\s+""", RegexOption.MULTILINE), "module.exports = ")
+                  .replace(Regex("""^\s*export\s+async\s+function\s+""", RegexOption.MULTILINE), "async function ")
+                  .replace(Regex("""^\s*export\s+function\s+""", RegexOption.MULTILINE), "function ")
+              jsContext.eval(normalizedCode, "plugin_source.js")?.use { }
 
               val safeRequestJson = requestJson.ifBlank { "{}" }
               val fnLiteral = json.encodeToString(functionName)
               val wrapperScript =
                 """
                 (async function() {
-                  if (typeof globalThis[$fnLiteral] !== 'function') {
+                  var fn = null;
+                  if (typeof globalThis[$fnLiteral] === 'function') {
+                    fn = globalThis[$fnLiteral];
+                  } else if (globalThis.module && globalThis.module.exports) {
+                    var exp = globalThis.module.exports;
+                    if (typeof exp[$fnLiteral] === 'function') fn = exp[$fnLiteral];
+                    else if (exp.default && typeof exp.default[$fnLiteral] === 'function') fn = exp.default[$fnLiteral];
+                  }
+                  if (typeof fn !== 'function') {
                     return JSON.stringify({ __missing: true });
                   }
                   const reqObj = $safeRequestJson;
-                  const res = await Promise.resolve(globalThis[$fnLiteral](reqObj));
+                  const res = await Promise.resolve(fn(reqObj));
                   return typeof res === 'string' ? res : JSON.stringify(res ?? null);
                 })()
                 """.trimIndent()
@@ -157,6 +172,34 @@ class QuickJsHostEngine(
       runCatching { URLDecoder.decode(input, "UTF-8") }.getOrDefault(input)
     }
 
+    ctx.defineFunction("__nativeCacheGet") { args ->
+      val key = args.firstOrNull()?.toString().orEmpty()
+      val entry = pluginCache[key] ?: return@defineFunction null
+      if (entry.second > 0L && System.currentTimeMillis() > entry.second) {
+        pluginCache.remove(key)
+        null
+      } else {
+        entry.first
+      }
+    }
+
+    ctx.defineFunction("__nativeCacheSet") { args ->
+      val key = args.getOrNull(0)?.toString().orEmpty()
+      val value = args.getOrNull(1)?.toString().orEmpty()
+      val ttlMs = args.getOrNull(2)?.toString()?.toLongOrNull() ?: 300_000L
+      if (key.isNotBlank()) {
+        val expiry = if (ttlMs <= 0L) 0L else System.currentTimeMillis() + ttlMs
+        pluginCache[key] = value to expiry
+      }
+      null
+    }
+
+    ctx.defineFunction("__nativeCacheRemove") { args ->
+      val key = args.getOrNull(0)?.toString().orEmpty()
+      pluginCache.remove(key)
+      null
+    }
+
     ctx.defineFunction("__nativeLog") { args ->
       val level = args.getOrNull(0)?.toString() ?: "INFO"
       val msg = args.getOrNull(1)?.toString() ?: ""
@@ -166,6 +209,9 @@ class QuickJsHostEngine(
 
     val bootstrap =
       """
+      globalThis.module = { exports: {} };
+      globalThis.exports = globalThis.module.exports;
+
       globalThis.console = {
         log: (...a) => __nativeLog("LOG", a.map(String).join(" ")),
         warn: (...a) => __nativeLog("WARN", a.map(String).join(" ")),
@@ -198,7 +244,32 @@ class QuickJsHostEngine(
           sha256: (s) => __nativeSha256(String(s ?? "")),
           base64Encode: (s) => __nativeBase64Encode(String(s ?? "")),
           base64Decode: (s) => __nativeBase64Decode(String(s ?? ""))
-        }
+        },
+        cache: {
+          get: (k) => {
+            const raw = __nativeCacheGet(String(k ?? ""));
+            if (raw == null) return null;
+            try { return JSON.parse(raw); } catch (e) { return raw; }
+          },
+          set: (k, v, ttlMs) => {
+            const encoded = typeof v === 'string' ? v : JSON.stringify(v);
+            __nativeCacheSet(String(k ?? ""), encoded, String(ttlMs || 300000));
+          },
+          remove: (k) => __nativeCacheRemove(String(k ?? ""))
+        },
+        xml: {
+          extractAttr: (xmlStr, tagName, attrName) => {
+            const re = new RegExp("<" + tagName + "[^>]*?" + attrName + "=['\"]([^'\"]*)['\"]", "i");
+            const m = re.exec(String(xmlStr || ""));
+            return m ? m[1] : "";
+          },
+          extractTagText: (xmlStr, tagName) => {
+            const re = new RegExp("<" + tagName + "[^>]*>([\\s\\S]*?)</" + tagName + ">", "i");
+            const m = re.exec(String(xmlStr || ""));
+            return m ? m[1] : "";
+          }
+        },
+        log: (level, msg) => __nativeLog(String(level || "INFO"), String(msg || ""))
       };
 
       globalThis.fetch = async (url, init = {}) => {
@@ -211,6 +282,7 @@ class QuickJsHostEngine(
         return {
           ok: res.ok,
           status: res.status,
+          headers: res.headers || {},
           text: async () => res.body,
           json: async () => JSON.parse(res.body)
         };

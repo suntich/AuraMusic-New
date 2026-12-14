@@ -718,6 +718,7 @@ class QqMusicManager(private val context: Context) {
     withContext(Dispatchers.IO) {
       runCatching {
         val session = sessionFlow.first()
+        val cookieHeader = buildEffectiveCookieHeader(session)
         val url =
           "https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?type=1&json=1&utf8=1&onlysong=0&new_format=1&disstid=$disstid&format=json"
         val reqBuilder =
@@ -726,55 +727,128 @@ class QqMusicManager(private val context: Context) {
             .header("User-Agent", DESKTOP_UA)
             .header("Referer", "https://y.qq.com/n/ryqq/playlist/$disstid")
             .get()
-        if (session.cookie.isNotBlank()) reqBuilder.header("Cookie", session.cookie)
+        if (cookieHeader.isNotBlank()) reqBuilder.header("Cookie", cookieHeader)
 
-        val raw =
-          httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-            if (!resp.isSuccessful) error("Playlist tracks HTTP ${resp.code}")
+        val primaryTracks =
+          runCatching {
+            val raw =
+              httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                if (!resp.isSuccessful) error("Playlist tracks HTTP ${resp.code}")
+                resp.body?.string().orEmpty()
+              }
+            val root = json.parseToJsonElement(raw).jsonObject
+            val cdObj = root["cdlist"]?.jsonArray?.firstOrNull()?.jsonObject
+            val songList = cdObj?.get("songlist")?.jsonArray ?: JsonArray(emptyList())
+            parseQqSongList(songList)
+          }.getOrDefault(emptyList())
+
+        if (primaryTracks.isNotEmpty()) return@runCatching primaryTracks
+
+        // Fallback: musicu uniform_get_Dissinfo (works reliably for Liked songs & new playlists)
+        val dissIdLong = disstid.toLongOrNull() ?: return@runCatching emptyList()
+        val gTk = calculateGtk(session.qmKeyst)
+        val payload =
+          buildJsonObject {
+            put(
+              "comm",
+              buildJsonObject {
+                put("ct", 24)
+                put("cv", 0)
+                put("g_tk", gTk)
+                if (session.uin.isNotBlank()) put("uin", session.uin)
+                if (session.qmKeyst.isNotBlank()) {
+                  put("authst", session.qmKeyst)
+                  put("tmeLoginType", 2)
+                }
+                put("format", "json")
+              },
+            )
+            put(
+              "req_0",
+              buildJsonObject {
+                put("module", "music.srfDissInfo.aiDissInfo")
+                put("method", "uniform_get_Dissinfo")
+                put(
+                  "param",
+                  buildJsonObject {
+                    put("disstid", dissIdLong)
+                    put("userinfo", 1)
+                    put("tag", 1)
+                    put("song_begin", 0)
+                    put("song_num", 200)
+                    put("onlysonglist", 0)
+                  },
+                )
+              },
+            )
+          }
+        val fbReq =
+          Request.Builder()
+            .url("https://u.y.qq.com/cgi-bin/musicu.fcg")
+            .post(payload.toString().toRequestBody(jsonMediaType))
+            .header("User-Agent", DESKTOP_UA)
+            .header("Referer", "https://y.qq.com/")
+            .header("Origin", "https://y.qq.com")
+            .apply { if (cookieHeader.isNotBlank()) header("Cookie", cookieHeader) }
+            .build()
+        val fbRaw =
+          httpClient.newCall(fbReq).execute().use { resp ->
+            if (!resp.isSuccessful) error("Playlist fallback HTTP ${resp.code}")
             resp.body?.string().orEmpty()
           }
-        val root = json.parseToJsonElement(raw).jsonObject
-        val cdObj = root["cdlist"]?.jsonArray?.firstOrNull()?.jsonObject ?: return@runCatching emptyList()
-        val songList = cdObj["songlist"]?.jsonArray ?: return@runCatching emptyList()
-        songList.mapNotNull { elem ->
-          val obj = elem.jsonObject
-          val songMid = obj["mid"]?.jsonPrimitive?.contentOrNull
-            ?: obj["songmid"]?.jsonPrimitive?.contentOrNull
-            ?: return@mapNotNull null
-          val title = obj["name"]?.jsonPrimitive?.contentOrNull
-            ?: obj["songname"]?.jsonPrimitive?.contentOrNull
-            ?: return@mapNotNull null
-          val songId = obj["id"]?.jsonPrimitive?.longOrNull ?: obj["songid"]?.jsonPrimitive?.longOrNull ?: 0L
-          val singers =
-            obj["singer"]?.jsonArray?.mapNotNull {
-              it.jsonObject["name"]?.jsonPrimitive?.contentOrNull
-            }?.joinToString(" / ").orEmpty()
-          val albObj = obj["album"]?.jsonObject
-          val albumName = albObj?.get("name")?.jsonPrimitive?.contentOrNull
-            ?: obj["albumname"]?.jsonPrimitive?.contentOrNull.orEmpty()
-          val albumMid = albObj?.get("mid")?.jsonPrimitive?.contentOrNull
-            ?: obj["albummid"]?.jsonPrimitive?.contentOrNull.orEmpty()
-          val mediaMid = obj["file"]?.jsonObject?.get("media_mid")?.jsonPrimitive?.contentOrNull ?: songMid
-          val interval = obj["interval"]?.jsonPrimitive?.longOrNull ?: 210L
-          val coverUrl =
-            if (albumMid.isNotBlank()) "https://y.gtimg.cn/music/photo_new/T002R500x500M000$albumMid.jpg" else ""
-          QqTrackItem(
-            songMid = songMid,
-            mediaMid = mediaMid,
-            songId = songId,
-            title = title,
-            artist = singers,
-            album = albumName,
-            albumMid = albumMid,
-            durationMs = interval * 1000L,
-            coverUrl = coverUrl,
-          )
-        }
+        val fbRoot = json.parseToJsonElement(fbRaw).jsonObject
+        val songList =
+          fbRoot["req_0"]?.jsonObject
+            ?.get("data")?.jsonObject
+            ?.get("songlist")?.jsonArray
+            ?: JsonArray(emptyList())
+        parseQqSongList(songList)
       }
     }
 
+  private fun parseQqSongList(songList: JsonArray): List<QqTrackItem> =
+    songList.mapNotNull { elem ->
+      val obj = elem.jsonObject
+      val songMid = obj["mid"]?.jsonPrimitive?.contentOrNull
+        ?: obj["songmid"]?.jsonPrimitive?.contentOrNull
+        ?: return@mapNotNull null
+      val title = obj["name"]?.jsonPrimitive?.contentOrNull
+        ?: obj["songname"]?.jsonPrimitive?.contentOrNull
+        ?: return@mapNotNull null
+      val songId = obj["id"]?.jsonPrimitive?.longOrNull ?: obj["songid"]?.jsonPrimitive?.longOrNull ?: 0L
+      val singers =
+        obj["singer"]?.jsonArray?.mapNotNull {
+          it.jsonObject["name"]?.jsonPrimitive?.contentOrNull
+        }?.joinToString(" / ").orEmpty()
+      val albObj = obj["album"]?.jsonObject
+      val albumName = albObj?.get("name")?.jsonPrimitive?.contentOrNull
+        ?: obj["albumname"]?.jsonPrimitive?.contentOrNull.orEmpty()
+      val albumMid = albObj?.get("mid")?.jsonPrimitive?.contentOrNull
+        ?: obj["albummid"]?.jsonPrimitive?.contentOrNull.orEmpty()
+      val fileObj = obj["file"]?.jsonObject
+      val mediaMid =
+        fileObj?.get("media_mid")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+          ?: fileObj?.get("strMediaMid")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+          ?: obj["strMediaMid"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+          ?: songMid
+      val interval = obj["interval"]?.jsonPrimitive?.longOrNull ?: 210L
+      val coverUrl =
+        if (albumMid.isNotBlank()) "https://y.gtimg.cn/music/photo_new/T002R500x500M000$albumMid.jpg" else ""
+      QqTrackItem(
+        songMid = songMid,
+        mediaMid = mediaMid,
+        songId = songId,
+        title = title,
+        artist = singers,
+        album = albumName,
+        albumMid = albumMid,
+        durationMs = interval * 1000L,
+        coverUrl = coverUrl,
+      )
+    }
+
   /**
-   * Resolves a playback stream URL for `qqmusic://track/<songMid>/<mediaMid>` with automatic quality downgrade fallback.
+   * Resolves a playable stream URL for `qqmusic://track/<songMid>/<mediaMid>` with automatic quality downgrade fallback.
    */
   suspend fun resolveStreamUrl(uriString: String): String? =
     withContext(Dispatchers.IO) {
@@ -791,68 +865,114 @@ class QqMusicManager(private val context: Context) {
         return@withContext cached.first
       }
 
+      val midCandidates = listOf(mediaMid, songMid).distinct().filter { it.isNotBlank() }
       val qualitiesToTry = qualityFallbackChain(session.preferredQuality)
+
       for (q in qualitiesToTry) {
-        val resolved = requestVkeyUrl(songMid, "${q.prefix}$mediaMid${q.ext}", session)
-        if (!resolved.isNullOrBlank()) {
-          vkeyCache[cacheKey] = resolved to (System.currentTimeMillis() + 15 * 60_000L)
-          return@withContext resolved
+        for (mid in midCandidates) {
+          val resolved = requestVkeyUrl(songMid, "${q.prefix}$mid${q.ext}", session)
+          if (!resolved.isNullOrBlank()) {
+            vkeyCache[cacheKey] = resolved to (System.currentTimeMillis() + 15 * 60_000L)
+            return@withContext resolved
+          }
         }
       }
-      val m4a = requestVkeyUrl(songMid, "C400$mediaMid.m4a", session)
-      if (!m4a.isNullOrBlank()) {
-        vkeyCache[cacheKey] = m4a to (System.currentTimeMillis() + 15 * 60_000L)
+      for (mid in midCandidates) {
+        val m4a = requestVkeyUrl(songMid, "C400$mid.m4a", session)
+        if (!m4a.isNullOrBlank()) {
+          vkeyCache[cacheKey] = m4a to (System.currentTimeMillis() + 15 * 60_000L)
+          return@withContext m4a
+        }
       }
-      m4a
+      // Last-resort auto-filename request let server pick default playable purl
+      val autoResolved = requestVkeyUrl(songMid, filename = null, session = session)
+      if (!autoResolved.isNullOrBlank()) {
+        vkeyCache[cacheKey] = autoResolved to (System.currentTimeMillis() + 15 * 60_000L)
+      }
+      autoResolved
     }
 
-  private fun requestVkeyUrl(songMid: String, filename: String, session: QqSessionState): String? {
-    return runCatching {
-      val payload =
-        buildJsonObject {
-          put(
-            "req_0",
-            buildJsonObject {
-              put("module", "vkey.GetVkeyServer")
-              put("method", "CgiGetVkey")
-              put(
-                "param",
-                buildJsonObject {
-                  put("guid", "7347291408")
-                  put("songmid", JsonArray(listOf(JsonPrimitive(songMid))))
-                  put("songtype", JsonArray(listOf(JsonPrimitive(0))))
-                  put("filename", JsonArray(listOf(JsonPrimitive(filename))))
-                  put("uin", session.uin.ifBlank { "0" })
-                  put("loginflag", 1)
-                  put("platform", "20")
-                },
-              )
-            },
-          )
+  private fun requestVkeyUrl(songMid: String, filename: String?, session: QqSessionState): String? {
+    val endpoints =
+      if (filename != null) {
+        listOf(
+          "music.vkey.GetEVkey" to "CgiGetEVkey",
+          "vkey.GetVkeyServer" to "CgiGetVkey",
+          "music.vkey.GetVkey" to "CgiGetVkey",
+        )
+      } else {
+        listOf(
+          "vkey.GetVkeyServer" to "CgiGetVkey",
+          "music.vkey.GetVkey" to "CgiGetVkey",
+        )
+      }
+    val cookieHeader = buildEffectiveCookieHeader(session)
+    val guid =
+      session.uin.takeIf { it.isNotBlank() }?.let { (it.hashCode().toLong() and 0x7FFFFFFFL).plus(1000000000L).toString() }
+        ?: "7347291408"
+
+    for ((module, method) in endpoints) {
+      val candidateUrls =
+        runCatching {
+          val payload = buildVkeyRequestPayload(songMid, filename, session, module, method, guid)
+          val reqBuilder =
+            Request.Builder()
+              .url("https://u.y.qq.com/cgi-bin/musicu.fcg")
+              .post(payload.toString().toRequestBody(jsonMediaType))
+              .header("User-Agent", DESKTOP_UA)
+              .header("Referer", "https://y.qq.com/")
+              .header("Origin", "https://y.qq.com")
+          if (cookieHeader.isNotBlank()) reqBuilder.header("Cookie", cookieHeader)
+
+          val raw =
+            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+              if (!resp.isSuccessful) return@runCatching emptyList()
+              resp.body?.string().orEmpty()
+            }
+          val dataObj = json.parseToJsonElement(raw).jsonObject["req_0"]?.jsonObject?.get("data")?.jsonObject
+            ?: return@runCatching emptyList()
+          val info = dataObj["midurlinfo"]?.jsonArray?.firstOrNull()?.jsonObject ?: return@runCatching emptyList()
+          val purl = info["purl"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+          if (purl.isBlank() || isEncryptedQqStreamUrl(purl)) {
+            return@runCatching emptyList()
+          }
+          val sips =
+            dataObj["sip"]?.jsonArray
+              ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim() }
+              ?.filter { it.startsWith("http") }
+              .orEmpty()
+          buildCandidateStreamUrls(purl, sips)
+        }.getOrDefault(emptyList())
+
+      for (candidate in candidateUrls) {
+        if (probeStreamUrl(candidate)) {
+          return candidate
         }
-      val reqBuilder =
+      }
+    }
+    return null
+  }
+
+  private fun probeStreamUrl(url: String): Boolean =
+    runCatching {
+      val probeClient =
+        httpClient.newBuilder()
+          .connectTimeout(5, TimeUnit.SECONDS)
+          .readTimeout(5, TimeUnit.SECONDS)
+          .build()
+      val req =
         Request.Builder()
-          .url("https://u.y.qq.com/cgi-bin/musicu.fcg")
-          .post(payload.toString().toRequestBody(jsonMediaType))
+          .url(url)
           .header("User-Agent", DESKTOP_UA)
           .header("Referer", "https://y.qq.com/")
-      if (session.cookie.isNotBlank()) reqBuilder.header("Cookie", session.cookie)
-
-      val raw = httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-        if (!resp.isSuccessful) return null
-        resp.body?.string().orEmpty()
+          .header("Range", "bytes=0-63")
+          .get()
+          .build()
+      probeClient.newCall(req).execute().use { resp ->
+        val contentType = resp.header("Content-Type").orEmpty().lowercase()
+        (resp.code == 200 || resp.code == 206) && !contentType.contains("text/html")
       }
-      val dataObj = json.parseToJsonElement(raw).jsonObject["req_0"]?.jsonObject?.get("data")?.jsonObject
-      val info = dataObj?.get("midurlinfo")?.jsonArray?.firstOrNull()?.jsonObject
-      val purl = info?.get("purl")?.jsonPrimitive?.contentOrNull.orEmpty()
-      if (purl.isBlank()) return null
-      val sip =
-        dataObj?.get("sip")?.jsonArray?.firstOrNull()?.jsonPrimitive?.contentOrNull
-          ?.takeIf { it.startsWith("http") }
-          ?: "https://ws.stream.qqmusic.qq.com/"
-      "$sip$purl"
-    }.getOrNull()
-  }
+    }.getOrDefault(false)
 
   /**
    * Fetches official LRC + bilingual translation from QQ Music for a `songMid`.
@@ -863,13 +983,14 @@ class QqMusicManager(private val context: Context) {
         val enc = URLEncoder.encode(songMid, "UTF-8")
         val url = "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=$enc&format=json&nobase64=1"
         val session = sessionFlow.first()
+        val cookieHeader = buildEffectiveCookieHeader(session)
         val reqBuilder =
           Request.Builder()
             .url(url)
             .header("User-Agent", DESKTOP_UA)
             .header("Referer", "https://y.qq.com/")
             .get()
-        if (session.cookie.isNotBlank()) reqBuilder.header("Cookie", session.cookie)
+        if (cookieHeader.isNotBlank()) reqBuilder.header("Cookie", cookieHeader)
 
         val raw =
           httpClient.newCall(reqBuilder.build()).execute().use { resp ->
@@ -886,6 +1007,13 @@ class QqMusicManager(private val context: Context) {
   companion object {
     private const val DESKTOP_UA =
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+
+    private val FALLBACK_HTTPS_SIPS =
+      listOf(
+        "https://isure.stream.qqmusic.qq.com/",
+        "https://ws.stream.qqmusic.qq.com/",
+        "https://dl.stream.qqmusic.qq.com/",
+      )
 
     fun normalizeUin(raw: String): String {
       val stripped = raw.trim().removePrefix("o").trimStart('0')
@@ -915,5 +1043,96 @@ class QqMusicManager(private val context: Context) {
         QqAudioQuality.HQ_320 -> listOf(QqAudioQuality.HQ_320, QqAudioQuality.STANDARD_128)
         QqAudioQuality.STANDARD_128 -> listOf(QqAudioQuality.STANDARD_128)
       }
+
+    fun isEncryptedQqStreamUrl(purlOrUrl: String): Boolean {
+      val pathOnly = purlOrUrl.substringBefore('?').lowercase()
+      return pathOnly.endsWith(".mflac") || pathOnly.endsWith(".mgg")
+    }
+
+    fun buildEffectiveCookieHeader(session: QqSessionState): String {
+      val base = session.cookie.trim()
+      if (!session.isLoggedIn) return base
+      val parts = linkedMapOf<String, String>()
+      base.split(";").forEach { segment ->
+        val idx = segment.indexOf('=')
+        if (idx > 0) {
+          val k = segment.substring(0, idx).trim()
+          val v = segment.substring(idx + 1).trim()
+          if (k.isNotEmpty() && v.isNotEmpty()) parts[k] = v
+        }
+      }
+      parts.putIfAbsent("uin", "o${session.uin}")
+      parts.putIfAbsent("p_uin", "o${session.uin}")
+      parts["qm_keyst"] = session.qmKeyst
+      parts["qqmusic_key"] = session.qmKeyst
+      parts["tmeLoginType"] = "2"
+      return parts.entries.joinToString("; ") { "${it.key}=${it.value}" }
+    }
+
+    fun buildVkeyRequestPayload(
+      songMid: String,
+      filename: String?,
+      session: QqSessionState,
+      module: String = "music.vkey.GetEVkey",
+      method: String = "CgiGetEVkey",
+      guid: String = "7347291408",
+    ) = buildJsonObject {
+      put(
+        "comm",
+        buildJsonObject {
+          put("ct", "19")
+          put("cv", "1859")
+          put("format", "json")
+          put("uin", session.uin.ifBlank { "0" })
+          if (session.qmKeyst.isNotBlank()) {
+            put("authst", session.qmKeyst)
+            put("tmeLoginType", "2")
+          }
+        },
+      )
+      put(
+        "req_0",
+        buildJsonObject {
+          put("module", module)
+          put("method", method)
+          put(
+            "param",
+            buildJsonObject {
+              put("guid", guid)
+              put("songmid", JsonArray(listOf(JsonPrimitive(songMid))))
+              put("songtype", JsonArray(listOf(JsonPrimitive(0))))
+              if (filename != null) {
+                put("filename", JsonArray(listOf(JsonPrimitive(filename))))
+              }
+              put("uin", session.uin.ifBlank { "0" })
+              put("loginflag", 1)
+              put("platform", "20")
+            },
+          )
+        },
+      )
+    }
+
+    fun buildCandidateStreamUrls(purl: String, sips: List<String>): List<String> {
+      if (purl.startsWith("http://") || purl.startsWith("https://")) {
+        val httpsFirst =
+          if (purl.startsWith("http://")) listOf(purl.replaceFirst("http://", "https://"), purl)
+          else listOf(purl)
+        return httpsFirst.distinct()
+      }
+      val cleanPurl = purl.trimStart('/')
+      val normalizedSips =
+        buildList {
+          sips.forEach { raw ->
+            val withSlash = if (raw.endsWith('/')) raw else "$raw/"
+            if (withSlash.startsWith("http://")) {
+              add(withSlash.replaceFirst("http://", "https://"))
+            }
+            add(withSlash)
+          }
+          addAll(FALLBACK_HTTPS_SIPS)
+        }.distinct()
+      return normalizedSips.map { "$it$cleanPurl" }
+    }
   }
 }

@@ -90,10 +90,17 @@ class LyricoPluginManager(
   private val _plugins = MutableStateFlow<List<InstalledLyricoPlugin>>(emptyList())
   val plugins: StateFlow<List<InstalledLyricoPlugin>> = _plugins.asStateFlow()
 
+  private val httpClient: okhttp3.OkHttpClient =
+    okhttp3.OkHttpClient.Builder()
+      .connectTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+      .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+      .build()
+
   private fun createBuiltinList(): List<InstalledLyricoPlugin> =
     listOf(
       createBuiltinAmllTtmlPlugin(),
       createBuiltinNeteasePlugin(),
+      createBuiltinQqLyricsPlugin(),
       createBuiltinLrclibPlugin(),
     )
 
@@ -129,7 +136,6 @@ class LyricoPluginManager(
               }
             }.toMutableList()
 
-          // Ensure newly added AMLL TTML plugin sits at highest priority if newly upgraded
           val existingIds = updatedExisting.map { it.manifest.id }.toSet()
           val newBuiltins = builtins.filterNot { it.manifest.id in existingIds }
           val combined =
@@ -161,65 +167,85 @@ class LyricoPluginManager(
         val bytes =
           context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             ?: error("Unable to read selected plugin file")
-
-        var manifestJson: String? = null
-        var sourceJs: String? = null
-
-        if (bytes.size >= 4 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte()) {
-          ZipInputStream(bytes.inputStream()).use { zis ->
-            var entry = zis.nextEntry
-            while (entry != null) {
-              val name = entry.name.substringAfterLast('/')
-              when {
-                name.equals("manifest.json", ignoreCase = true) -> {
-                  manifestJson = zis.readBytes().toString(Charsets.UTF_8)
-                }
-                name.endsWith(".js", ignoreCase = true) && sourceJs == null -> {
-                  sourceJs = zis.readBytes().toString(Charsets.UTF_8)
-                }
-              }
-              zis.closeEntry()
-              entry = zis.nextEntry
-            }
-          }
-        } else {
-          val text = bytes.toString(Charsets.UTF_8)
-          sourceJs = text
-          manifestJson = extractEmbeddedManifest(text)
-        }
-
-        val finalJs = sourceJs?.takeIf { it.isNotBlank() } ?: error("No JavaScript plugin source found")
-        val manifest =
-          if (!manifestJson.isNullOrBlank()) {
-            json.decodeFromString<LyricoPluginManifest>(manifestJson!!)
-          } else {
-            val fallbackName =
-              uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: "Custom Plugin"
-            LyricoPluginManifest(
-              id = "custom.${fallbackName.lowercase().replace(Regex("[^a-z0-9]"), "_")}",
-              name = fallbackName,
-              description = "User imported JavaScript Lyrico plugin",
-              capabilities = listOf("lyrics", "tag", "cover"),
-            )
-          }
-
-        val defaults = manifest.configSchema.associate { it.key to it.defaultValue }
-        val current = _plugins.value.filterNot { it.manifest.id == manifest.id }.toMutableList()
-        val installed =
-          InstalledLyricoPlugin(
-            manifest = manifest,
-            sourceCode = finalJs,
-            enabled = true,
-            priority = current.size,
-            configValues = defaults,
-          )
-        current.add(installed)
-        val normalized = current.mapIndexed { idx, p -> p.copy(priority = idx) }
-        savePlugins(normalized)
-        _plugins.value = normalized
-        installed
+        val fallbackName =
+          uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: "Custom Plugin"
+        installFromBytes(bytes, fallbackName)
       }
     }
+
+  suspend fun importFromUrl(url: String): Result<InstalledLyricoPlugin> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val trimmed = url.trim()
+        require(trimmed.startsWith("http://") || trimmed.startsWith("https://")) { "Invalid plugin URL" }
+        val req = okhttp3.Request.Builder().url(trimmed).get().build()
+        val bytes =
+          httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) error("Download failed: HTTP ${resp.code}")
+            resp.body?.bytes() ?: error("Empty plugin response")
+          }
+        val fallbackName =
+          trimmed.substringBefore('?').substringAfterLast('/').substringBeforeLast('.').ifBlank { "URL Plugin" }
+        installFromBytes(bytes, fallbackName)
+      }
+    }
+
+  private fun installFromBytes(bytes: ByteArray, fallbackName: String): InstalledLyricoPlugin {
+    var manifestJson: String? = null
+    var sourceJs: String? = null
+
+    if (bytes.size >= 4 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte()) {
+      ZipInputStream(bytes.inputStream()).use { zis ->
+        var entry = zis.nextEntry
+        while (entry != null) {
+          val name = entry.name.substringAfterLast('/')
+          when {
+            name.equals("manifest.json", ignoreCase = true) -> {
+              manifestJson = zis.readBytes().toString(Charsets.UTF_8)
+            }
+            name.endsWith(".js", ignoreCase = true) && sourceJs == null -> {
+              sourceJs = zis.readBytes().toString(Charsets.UTF_8)
+            }
+          }
+          zis.closeEntry()
+          entry = zis.nextEntry
+        }
+      }
+    } else {
+      val text = bytes.toString(Charsets.UTF_8)
+      sourceJs = text
+      manifestJson = extractEmbeddedManifest(text)
+    }
+
+    val finalJs = sourceJs?.takeIf { it.isNotBlank() } ?: error("No JavaScript plugin source found")
+    val manifest =
+      if (!manifestJson.isNullOrBlank()) {
+        parseManifestJson(manifestJson!!, fallbackName)
+      } else {
+        LyricoPluginManifest(
+          id = "custom.${fallbackName.lowercase().replace(Regex("[^a-z0-9]"), "_")}",
+          name = fallbackName,
+          description = "Replica0110/Lyrico compatible JS plugin",
+          capabilities = listOf("lyrics", "tag", "cover"),
+        )
+      }
+
+    val defaults = manifest.configSchema.associate { it.key to it.defaultValue }
+    val current = _plugins.value.filterNot { it.manifest.id == manifest.id }.toMutableList()
+    val installed =
+      InstalledLyricoPlugin(
+        manifest = manifest,
+        sourceCode = finalJs,
+        enabled = true,
+        priority = current.size,
+        configValues = defaults,
+      )
+    current.add(installed)
+    val normalized = current.mapIndexed { idx, p -> p.copy(priority = idx) }
+    savePlugins(normalized)
+    _plugins.value = normalized
+    return installed
+  }
 
   suspend fun setPluginEnabled(pluginId: String, enabled: Boolean) =
     updateRegistry { list ->
@@ -831,5 +857,206 @@ class LyricoPluginManager(
           "searchLimit" to "10",
         ),
     )
+  }
+
+  private fun createBuiltinQqLyricsPlugin(): InstalledLyricoPlugin {
+    val manifest =
+      LyricoPluginManifest(
+        id = "org.qqmusic.lyrico.builtin",
+        name = "QQ 音乐歌词源 (QRC 逐字 / LRC + 译文)",
+        versionName = "1.1.0",
+        versionCode = 1,
+        author = "Replica0110/Lyrico-Plugins",
+        apiVersion = 5,
+        description = "兼容 Replica0110/Lyrico-Plugins 规范：检索 QQ 音乐官方曲库，优先提取 LRC/译文及高清专辑封面",
+        homepage = "https://github.com/Replica0110/Lyrico-Plugins",
+        capabilities = listOf("lyrics", "cover", "tag"),
+        supportedFormats = listOf("lrc", "qrc"),
+        configSchema =
+          listOf(
+            PluginConfigField(
+              key = "includeTranslation",
+              name = "合并官方双语译文",
+              type = "boolean",
+              defaultValue = "true",
+              description = "自动附带 QQ 音乐官方中文译文",
+            ),
+            PluginConfigField(
+              key = "searchLimit",
+              name = "候选曲目数量",
+              type = "select",
+              defaultValue = "8",
+              options = listOf("5", "8", "12"),
+              description = "单次关键词搜索返回的最多结果数量",
+            ),
+          ),
+      )
+
+    val source =
+      """
+      function searchSongs(request) {
+        try {
+          const limit = parseInt((request.config && request.config.searchLimit) || "8", 10) || 8;
+          const kw = request.keyword || ((request.title || "") + " " + (request.artist || "")).trim();
+          const payload = {
+            comm: { ct: "19", cv: "1859" },
+            req: {
+              module: "music.search.SearchCgiService",
+              method: "DoSearchForQQMusicDesktop",
+              param: { num_per_page: limit, page_num: 1, query: kw, search_type: 0 }
+            }
+          };
+          const resp = Platform.http.post(
+            "https://u.y.qq.com/cgi-bin/musicu.fcg",
+            JSON.stringify(payload),
+            { "Referer": "https://y.qq.com/", "Content-Type": "application/json; charset=utf-8" }
+          );
+          if (!resp.ok || !resp.body) return [];
+          const root = JSON.parse(resp.body);
+          const list = (root.req && root.req.data && root.req.data.body && root.req.data.body.song && root.req.data.body.song.list) || [];
+          return list.map(function(s) {
+            const ar = Array.isArray(s.singer) ? s.singer.map(function(a) { return a.name || ""; }).filter(Boolean).join(" / ") : "";
+            const al = s.album || {};
+            const albMid = al.mid || "";
+            return {
+              id: String(s.mid || s.songmid || ""),
+              title: String(s.name || s.songname || ""),
+              artist: ar,
+              album: String(al.name || ""),
+              durationMs: Number((s.interval || 0) * 1000),
+              coverUrl: albMid ? ("https://y.gtimg.cn/music/photo_new/T002R500x500M000" + albMid + ".jpg") : null
+            };
+          });
+        } catch (e) {
+          return [];
+        }
+      }
+
+      function getLyrics(request) {
+        try {
+          const songMid = request.songId || request.id || "";
+          if (!songMid) return { lyric: "" };
+          const withTrans = !request.config || request.config.includeTranslation !== "false";
+          const url = "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=" +
+            encodeURIComponent(songMid) + "&format=json&nobase64=1";
+          const resp = Platform.http.get(url, { "Referer": "https://y.qq.com/" });
+          if (!resp.ok || !resp.body) return { lyric: "" };
+          const data = JSON.parse(resp.body);
+          return {
+            lyric: String(data.lyric || ""),
+            translation: withTrans ? (data.trans || null) : null
+          };
+        } catch (e) {
+          return { lyric: "" };
+        }
+      }
+
+      function searchCovers(request) {
+        return searchSongs(request);
+      }
+      """.trimIndent()
+
+    return InstalledLyricoPlugin(
+      manifest = manifest,
+      sourceCode = source,
+      enabled = true,
+      priority = 2,
+      configValues =
+        mapOf(
+          "includeTranslation" to "true",
+          "searchLimit" to "8",
+        ),
+    )
+  }
+
+  companion object {
+    private val lenientJson = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    /**
+     * Parses both AuraMusic native manifests and upstream Replica0110/Lyrico `manifest.json`
+     * (`fields`, `label`, `hint`, `version`, `capabilities`, `formats`).
+     */
+    fun parseManifestJson(rawJson: String, fallbackName: String = "Custom Plugin"): LyricoPluginManifest {
+      val direct = runCatching { lenientJson.decodeFromString<LyricoPluginManifest>(rawJson) }.getOrNull()
+      val root = runCatching { lenientJson.parseToJsonElement(rawJson) }.getOrNull() as? kotlinx.serialization.json.JsonObject
+      if (root == null) {
+        return direct ?: LyricoPluginManifest(
+          id = "custom.${fallbackName.lowercase().replace(Regex("[^a-z0-9]"), "_")}",
+          name = fallbackName,
+        )
+      }
+
+      fun str(vararg keys: String): String? =
+        keys.firstNotNullOfOrNull { k ->
+          (root[k] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+        }
+
+      fun strList(vararg keys: String): List<String>? =
+        keys.firstNotNullOfOrNull { k ->
+          val arr = root[k] as? kotlinx.serialization.json.JsonArray ?: return@firstNotNullOfOrNull null
+          arr.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { s -> s.isNotBlank() } }
+        }
+
+      val fieldsArr =
+        (root["configSchema"] as? kotlinx.serialization.json.JsonArray)
+          ?: (root["fields"] as? kotlinx.serialization.json.JsonArray)
+
+      val parsedSchema =
+        fieldsArr?.mapNotNull { elem ->
+          val obj = elem as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+          val key = (obj["key"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return@mapNotNull null
+          val label =
+            (obj["name"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+              ?: (obj["label"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+              ?: key
+          val type = (obj["type"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "string"
+          val defVal =
+            (obj["defaultValue"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+              ?: (obj["default"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+              ?: ""
+          val desc =
+            (obj["description"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+              ?: (obj["hint"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+              ?: ""
+          val opts =
+            (obj["options"] as? kotlinx.serialization.json.JsonArray)
+              ?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+              .orEmpty()
+          PluginConfigField(
+            key = key,
+            name = label,
+            type = type,
+            defaultValue = defVal,
+            description = desc,
+            options = opts,
+          )
+        } ?: direct?.configSchema.orEmpty()
+
+      val id = str("id") ?: direct?.id ?: "custom.${fallbackName.lowercase().replace(Regex("[^a-z0-9]"), "_")}"
+      val name = str("name", "label") ?: direct?.name ?: fallbackName
+      val verName = str("versionName", "version") ?: direct?.versionName ?: "1.0.0"
+      val verCode =
+        (root["versionCode"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+          ?: direct?.versionCode
+          ?: 1
+      val apiVer =
+        (root["apiVersion"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+          ?: direct?.apiVersion
+          ?: 5
+
+      return LyricoPluginManifest(
+        id = id,
+        name = name,
+        versionName = verName,
+        versionCode = verCode,
+        author = str("author") ?: direct?.author ?: "Replica0110/Lyrico",
+        apiVersion = apiVer,
+        description = str("description", "hint") ?: direct?.description.orEmpty(),
+        homepage = str("homepage", "url") ?: direct?.homepage.orEmpty(),
+        capabilities = strList("capabilities") ?: direct?.capabilities ?: listOf("lyrics"),
+        supportedFormats = strList("supportedFormats", "formats") ?: direct?.supportedFormats ?: listOf("ttml", "lrc"),
+        configSchema = parsedSchema,
+      )
+    }
   }
 }

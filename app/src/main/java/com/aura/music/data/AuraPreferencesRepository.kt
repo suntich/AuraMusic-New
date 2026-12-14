@@ -33,6 +33,11 @@ enum class AppearanceMode(val displayName: String, val subtitle: String) {
   FROSTED_LIGHT("冰霜日光浅色", "通透浅色磨砂玻璃搭配深色高对比排版"),
 }
 
+enum class LyricoUiStyle(val displayName: String) {
+  MIUIX("Miuix 圆润卡片风"),
+  SALT_UI("SaltUI 极简列表风"),
+}
+
 enum class HalcyonCoverStyle(val displayName: String) {
   ROUNDED_SQUARE("经典圆角封面"),
   IMMERSIVE_LARGE("iOS 27 沉浸大图"),
@@ -166,6 +171,7 @@ data class AuraSettingsState(
   val lyricoPreferredFormat: PreferredLyricFormat = PreferredLyricFormat.TTML,
   val lyricoAutoFetchCover: Boolean = true,
   val lyricoMinMatchScore: Int = 45,
+  val lyricoUiStyle: LyricoUiStyle = LyricoUiStyle.MIUIX,
   val transitionMode: TransitionMode = TransitionMode.AUTO_MIX,
   val crossfadeSeconds: Int = 6,
   val protectSameAlbumGapless: Boolean = true,
@@ -178,6 +184,8 @@ data class AuraSettingsState(
   val activeAiProfileId: String = AiPresetType.DEEPSEEK.id,
   val translationStrategy: TranslationStrategy = TranslationStrategy.AI_FIRST_FALLBACK_LOCAL,
   val translationTargetLanguage: AppLanguage = AppLanguage.ZH_CN,
+  val audioEqPreset: com.aura.audio.AudioEqPreset = com.aura.audio.AudioEqPreset.DEFAULT,
+  val playbackAudioQuality: com.aura.audio.PlaybackAudioQuality = com.aura.audio.PlaybackAudioQuality.LOSSLESS_ALAC,
 ) {
   val activeAiProfile: AiProviderProfile?
     get() = aiProfiles.firstOrNull { it.id == activeAiProfileId } ?: aiProfiles.firstOrNull()
@@ -197,6 +205,7 @@ class AuraPreferencesRepository(private val context: Context) {
     val LYRICO_PREFERRED_FORMAT = stringPreferencesKey("lyrico_preferred_format")
     val LYRICO_AUTO_COVER = booleanPreferencesKey("lyrico_auto_cover")
     val LYRICO_MIN_SCORE = intPreferencesKey("lyrico_min_score")
+    val LYRICO_UI_STYLE = stringPreferencesKey("lyrico_ui_style")
     val TRANSITION_MODE = stringPreferencesKey("transition_mode")
     val CROSSFADE_SECONDS = intPreferencesKey("crossfade_seconds")
     val PROTECT_SAME_ALBUM = booleanPreferencesKey("protect_same_album")
@@ -209,6 +218,8 @@ class AuraPreferencesRepository(private val context: Context) {
     val ACTIVE_AI_PROFILE_ID = stringPreferencesKey("active_ai_profile_id")
     val TRANSLATION_STRATEGY = stringPreferencesKey("translation_strategy")
     val TRANSLATION_TARGET_LANG = stringPreferencesKey("translation_target_lang")
+    val AUDIO_EQ_PRESET = stringPreferencesKey("audio_eq_preset")
+    val PLAYBACK_AUDIO_QUALITY = stringPreferencesKey("playback_audio_quality")
   }
 
   val settingsFlow: Flow<AuraSettingsState> =
@@ -302,6 +313,21 @@ class AuraPreferencesRepository(private val context: Context) {
           AppLanguage.valueOf(prefs[Keys.TRANSLATION_TARGET_LANG] ?: appLanguage.name)
         }.getOrDefault(appLanguage)
 
+      val lyricoUiStyle =
+        runCatching {
+          LyricoUiStyle.valueOf(prefs[Keys.LYRICO_UI_STYLE] ?: LyricoUiStyle.MIUIX.name)
+        }.getOrDefault(LyricoUiStyle.MIUIX)
+
+      val eqPreset =
+        runCatching {
+          com.aura.audio.AudioEqPreset.valueOf(prefs[Keys.AUDIO_EQ_PRESET] ?: com.aura.audio.AudioEqPreset.DEFAULT.name)
+        }.getOrDefault(com.aura.audio.AudioEqPreset.DEFAULT)
+
+      val playbackQuality =
+        runCatching {
+          com.aura.audio.PlaybackAudioQuality.valueOf(prefs[Keys.PLAYBACK_AUDIO_QUALITY] ?: com.aura.audio.PlaybackAudioQuality.LOSSLESS_ALAC.name)
+        }.getOrDefault(com.aura.audio.PlaybackAudioQuality.LOSSLESS_ALAC)
+
       AuraSettingsState(
         onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
         appLanguage = appLanguage,
@@ -313,6 +339,7 @@ class AuraPreferencesRepository(private val context: Context) {
         lyricoPreferredFormat = preferredFormat,
         lyricoAutoFetchCover = prefs[Keys.LYRICO_AUTO_COVER] ?: true,
         lyricoMinMatchScore = prefs[Keys.LYRICO_MIN_SCORE] ?: 45,
+        lyricoUiStyle = lyricoUiStyle,
         transitionMode = transitionMode,
         crossfadeSeconds = prefs[Keys.CROSSFADE_SECONDS] ?: 6,
         protectSameAlbumGapless = prefs[Keys.PROTECT_SAME_ALBUM] ?: true,
@@ -325,6 +352,8 @@ class AuraPreferencesRepository(private val context: Context) {
         activeAiProfileId = activeAiId,
         translationStrategy = translationStrategy,
         translationTargetLanguage = translationTarget,
+        audioEqPreset = eqPreset,
+        playbackAudioQuality = playbackQuality,
       )
     }
 
@@ -397,6 +426,18 @@ class AuraPreferencesRepository(private val context: Context) {
       prefs[Keys.LYRICO_AUTO_COVER] = autoFetchCover
       prefs[Keys.LYRICO_MIN_SCORE] = minMatchScore.coerceIn(0, 90)
     }
+  }
+
+  suspend fun setLyricoUiStyle(style: LyricoUiStyle) {
+    context.auraDataStore.edit { it[Keys.LYRICO_UI_STYLE] = style.name }
+  }
+
+  suspend fun setAudioEqPreset(preset: com.aura.audio.AudioEqPreset) {
+    context.auraDataStore.edit { it[Keys.AUDIO_EQ_PRESET] = preset.name }
+  }
+
+  suspend fun setPlaybackAudioQuality(quality: com.aura.audio.PlaybackAudioQuality) {
+    context.auraDataStore.edit { it[Keys.PLAYBACK_AUDIO_QUALITY] = quality.name }
   }
 
   suspend fun setTransitionSettings(mode: TransitionMode, crossfadeSeconds: Int, protectSameAlbum: Boolean) {

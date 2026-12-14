@@ -22,6 +22,22 @@ enum class BiquadMode {
   BYPASS,
   HIGH_PASS,
   LOW_PASS,
+  LOW_SHELF,
+  HIGH_SHELF,
+  PEAKING,
+}
+
+enum class AudioEqPreset(val gainDbSummary: String) {
+  DEFAULT("Flat 0 dB"),
+  LATE_NIGHT("Soft Night Compression + Warm Shelf"),
+  VOCAL_BOOST("+3.5 dB @ 2.4 kHz Presence"),
+  BASS_BOOST("+5.0 dB @ 95 Hz Sub-Bass"),
+}
+
+enum class PlaybackAudioQuality(val badgeText: String) {
+  LOSSLESS_ALAC("无损 / ALAC"),
+  DOLBY_ATMOS("空间音频 / Dolby Atmos"),
+  HIRES_LOSSLESS("高解析度无损 / Hi-Res"),
 }
 
 /**
@@ -69,9 +85,9 @@ class LockFreePcmRingBuffer(private val capacityFrames: Int, private val channel
 }
 
 /**
- * 2nd-order Butterworth Biquad filter (per-channel state) for Auto Mix Bass Swap:
- * - High-pass (~250Hz) strips conflicting sub-bass from incoming Deck B before the drop
- * - Low-pass sweeps outgoing Deck A smoothly during transition
+ * 2nd-order Butterworth / RBJ Audio EQ Biquad filter (per-channel state):
+ * - High-pass / Low-pass for Auto Mix Bass Swap
+ * - Low-shelf / High-shelf / Peaking for user EQ presets
  */
 class StereoBiquadFilter(private val channels: Int) {
   private var b0 = 1.0
@@ -93,10 +109,15 @@ class StereoBiquadFilter(private val channels: Int) {
   var cutoffHz: Double = 250.0
     private set
 
-  fun configure(newMode: BiquadMode, sampleRate: Int, cutoff: Double) {
-    if (newMode == mode && abs(cutoff - cutoffHz) < 1.0) return
+  @Volatile
+  var gainDb: Double = 0.0
+    private set
+
+  fun configure(newMode: BiquadMode, sampleRate: Int, cutoff: Double, gainDbParam: Double = 0.0) {
+    if (newMode == mode && abs(cutoff - cutoffHz) < 1.0 && abs(gainDbParam - gainDb) < 0.05) return
     mode = newMode
     cutoffHz = cutoff.coerceIn(30.0, (sampleRate * 0.45).coerceAtLeast(100.0))
+    gainDb = gainDbParam
     if (newMode == BiquadMode.BYPASS || sampleRate <= 0) {
       b0 = 1.0; b1 = 0.0; b2 = 0.0; a1 = 0.0; a2 = 0.0
       return
@@ -107,19 +128,54 @@ class StereoBiquadFilter(private val channels: Int) {
     val cosW = cos(omega)
     val q = 0.70710678 // Butterworth Q = 1 / sqrt(2)
     val alpha = sinW / (2.0 * q)
-    val a0 = 1.0 + alpha
+    val aAmp = Math.pow(10.0, gainDbParam / 40.0)
 
-    if (newMode == BiquadMode.HIGH_PASS) {
-      b0 = ((1.0 + cosW) / 2.0) / a0
-      b1 = (-(1.0 + cosW)) / a0
-      b2 = ((1.0 + cosW) / 2.0) / a0
-    } else {
-      b0 = ((1.0 - cosW) / 2.0) / a0
-      b1 = (1.0 - cosW) / a0
-      b2 = ((1.0 - cosW) / 2.0) / a0
+    when (newMode) {
+      BiquadMode.HIGH_PASS -> {
+        val a0 = 1.0 + alpha
+        b0 = ((1.0 + cosW) / 2.0) / a0
+        b1 = (-(1.0 + cosW)) / a0
+        b2 = ((1.0 + cosW) / 2.0) / a0
+        a1 = (-2.0 * cosW) / a0
+        a2 = (1.0 - alpha) / a0
+      }
+      BiquadMode.LOW_PASS -> {
+        val a0 = 1.0 + alpha
+        b0 = ((1.0 - cosW) / 2.0) / a0
+        b1 = (1.0 - cosW) / a0
+        b2 = ((1.0 - cosW) / 2.0) / a0
+        a1 = (-2.0 * cosW) / a0
+        a2 = (1.0 - alpha) / a0
+      }
+      BiquadMode.PEAKING -> {
+        val peakAlpha = sinW / (2.0 * 1.1)
+        val a0 = 1.0 + peakAlpha / aAmp
+        b0 = (1.0 + peakAlpha * aAmp) / a0
+        b1 = (-2.0 * cosW) / a0
+        b2 = (1.0 - peakAlpha * aAmp) / a0
+        a1 = (-2.0 * cosW) / a0
+        a2 = (1.0 - peakAlpha / aAmp) / a0
+      }
+      BiquadMode.LOW_SHELF -> {
+        val twoSqrtAAlpha = 2.0 * sqrt(aAmp) * alpha
+        val a0 = (aAmp + 1.0) + (aAmp - 1.0) * cosW + twoSqrtAAlpha
+        b0 = (aAmp * ((aAmp + 1.0) - (aAmp - 1.0) * cosW + twoSqrtAAlpha)) / a0
+        b1 = (2.0 * aAmp * ((aAmp - 1.0) - (aAmp + 1.0) * cosW)) / a0
+        b2 = (aAmp * ((aAmp + 1.0) - (aAmp - 1.0) * cosW - twoSqrtAAlpha)) / a0
+        a1 = (-2.0 * ((aAmp - 1.0) + (aAmp + 1.0) * cosW)) / a0
+        a2 = ((aAmp + 1.0) + (aAmp - 1.0) * cosW - twoSqrtAAlpha) / a0
+      }
+      BiquadMode.HIGH_SHELF -> {
+        val twoSqrtAAlpha = 2.0 * sqrt(aAmp) * alpha
+        val a0 = (aAmp + 1.0) - (aAmp - 1.0) * cosW + twoSqrtAAlpha
+        b0 = (aAmp * ((aAmp + 1.0) + (aAmp - 1.0) * cosW + twoSqrtAAlpha)) / a0
+        b1 = (-2.0 * aAmp * ((aAmp - 1.0) + (aAmp + 1.0) * cosW)) / a0
+        b2 = (aAmp * ((aAmp + 1.0) + (aAmp - 1.0) * cosW - twoSqrtAAlpha)) / a0
+        a1 = (2.0 * ((aAmp - 1.0) - (aAmp + 1.0) * cosW)) / a0
+        a2 = ((aAmp + 1.0) - (aAmp - 1.0) * cosW - twoSqrtAAlpha) / a0
+      }
+      BiquadMode.BYPASS -> Unit
     }
-    a1 = (-2.0 * cosW) / a0
-    a2 = (1.0 - alpha) / a0
   }
 
   fun resetState() {
@@ -139,9 +195,9 @@ class StereoBiquadFilter(private val channels: Int) {
 }
 
 /**
- * Media3 AudioProcessor powering AuraMusic's Auto Mix DSP:
+ * Media3 AudioProcessor powering AuraMusic's Auto Mix DSP + EQ Presets:
  * - Lock-free ring buffer + OLA/WSOLA pitch-preserving time-stretch (`tempoRatio`)
- * - Real-time Biquad HPF/LPF Bass-Swap filtering
+ * - Real-time Biquad HPF/LPF Bass-Swap filtering + 2-band EQ presets
  * - ReplayGain + crossfade gain envelope
  * - Live RMS audio energy telemetry for AGSL Liquid Glass & Mesh Gradient UI
  */
@@ -163,6 +219,13 @@ class AutoMixAudioProcessor : BaseAudioProcessor() {
   var replayGainLinear: Float = 1.0f
 
   @Volatile
+  var eqPreset: AudioEqPreset = AudioEqPreset.DEFAULT
+    set(value) {
+      field = value
+      applyEqPresetConfig()
+    }
+
+  @Volatile
   private var targetFilterMode: BiquadMode = BiquadMode.BYPASS
 
   @Volatile
@@ -173,6 +236,8 @@ class AutoMixAudioProcessor : BaseAudioProcessor() {
 
   private var ringBuffer = LockFreePcmRingBuffer(16_384, 2)
   private var biquad = StereoBiquadFilter(2)
+  private var eqLowBand = StereoBiquadFilter(2)
+  private var eqHighBand = StereoBiquadFilter(2)
   private var frameScratch = FloatArray(2)
   private var sampleRateHz = 44100
   private var channels = 2
@@ -186,6 +251,27 @@ class AutoMixAudioProcessor : BaseAudioProcessor() {
     targetFilterMode = mode
     targetFilterCutoffHz = cutoffHz
     biquad.configure(mode, sampleRateHz, cutoffHz)
+  }
+
+  private fun applyEqPresetConfig() {
+    when (eqPreset) {
+      AudioEqPreset.DEFAULT -> {
+        eqLowBand.configure(BiquadMode.BYPASS, sampleRateHz, 100.0, 0.0)
+        eqHighBand.configure(BiquadMode.BYPASS, sampleRateHz, 4000.0, 0.0)
+      }
+      AudioEqPreset.LATE_NIGHT -> {
+        eqLowBand.configure(BiquadMode.LOW_SHELF, sampleRateHz, 95.0, -3.5)
+        eqHighBand.configure(BiquadMode.HIGH_SHELF, sampleRateHz, 5500.0, -2.5)
+      }
+      AudioEqPreset.VOCAL_BOOST -> {
+        eqLowBand.configure(BiquadMode.LOW_SHELF, sampleRateHz, 120.0, -1.5)
+        eqHighBand.configure(BiquadMode.PEAKING, sampleRateHz, 2400.0, 3.5)
+      }
+      AudioEqPreset.BASS_BOOST -> {
+        eqLowBand.configure(BiquadMode.LOW_SHELF, sampleRateHz, 95.0, 5.0)
+        eqHighBand.configure(BiquadMode.HIGH_SHELF, sampleRateHz, 6500.0, 1.2)
+      }
+    }
   }
 
   fun setReplayGainDb(db: Double?) {
@@ -205,6 +291,9 @@ class AutoMixAudioProcessor : BaseAudioProcessor() {
     ringBuffer = LockFreePcmRingBuffer(16_384, channels)
     biquad = StereoBiquadFilter(channels)
     biquad.configure(targetFilterMode, sampleRateHz, targetFilterCutoffHz)
+    eqLowBand = StereoBiquadFilter(channels)
+    eqHighBand = StereoBiquadFilter(channels)
+    applyEqPresetConfig()
     frameScratch = FloatArray(channels)
     winLen = (sampleRateHz / 40).coerceIn(256, 2048) // ~25ms Hann window
     olaTail = FloatArray((winLen / 2) * channels)
@@ -214,11 +303,23 @@ class AutoMixAudioProcessor : BaseAudioProcessor() {
 
   private var lastRmsEmitMs = 0L
 
+  private fun processDspSample(channel: Int, raw: Float): Float {
+    val eqPreGain =
+      when (eqPreset) {
+        AudioEqPreset.LATE_NIGHT -> 0.85f
+        AudioEqPreset.BASS_BOOST -> 0.86f
+        else -> 1.0f
+      }
+    val afterEq = eqHighBand.processSample(channel, eqLowBand.processSample(channel, raw * eqPreGain))
+    return biquad.processSample(channel, afterEq) * gain * replayGainLinear
+  }
+
   override fun queueInput(inputBuffer: ByteBuffer) {
     val remaining = inputBuffer.remaining()
     if (remaining == 0) return
 
     biquad.configure(targetFilterMode, sampleRateHz, targetFilterCutoffHz)
+    applyEqPresetConfig()
     val inEncoding = inputAudioFormat.encoding
     val bytesPerSample = if (inEncoding == C.ENCODING_PCM_FLOAT) 4 else 2
     val bytesPerFrame = bytesPerSample * channels
@@ -239,7 +340,7 @@ class AutoMixAudioProcessor : BaseAudioProcessor() {
           val raw =
             if (inEncoding == C.ENCODING_PCM_FLOAT) inputBuffer.float
             else inputBuffer.short / 32768f
-          val filtered = biquad.processSample(c, raw) * gain * replayGainLinear
+          val filtered = processDspSample(c, raw)
           sqSum += filtered * filtered
           val clamped = (filtered * 32767f).coerceIn(-32768f, 32767f).toInt().toShort()
           outBuf.putShort(clamped)
@@ -308,7 +409,7 @@ class AutoMixAudioProcessor : BaseAudioProcessor() {
           val blended =
             if (hasOlaTail) olaTail[i * channels + c] * (1f - wIn) + cur * wIn
             else cur
-          val processed = biquad.processSample(c, blended) * gain * replayGainLinear
+          val processed = processDspSample(c, blended)
           sqSum += processed * processed
           sampleCounter++
           outBuf.putShort((processed * 32767f).coerceIn(-32768f, 32767f).toInt().toShort())
@@ -334,12 +435,16 @@ class AutoMixAudioProcessor : BaseAudioProcessor() {
   override fun onFlush() {
     ringBuffer.clear()
     biquad.resetState()
+    eqLowBand.resetState()
+    eqHighBand.resetState()
     hasOlaTail = false
   }
 
   override fun onReset() {
     ringBuffer.clear()
     biquad.resetState()
+    eqLowBand.resetState()
+    eqHighBand.resetState()
     hasOlaTail = false
   }
 }

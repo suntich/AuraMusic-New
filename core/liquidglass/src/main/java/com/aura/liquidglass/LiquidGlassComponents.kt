@@ -485,7 +485,7 @@ fun AnimatedWaveformBars(
 }
 
 /**
- * Elastic Apple Music-style scrub bar that expands thickness with spring physics while dragged.
+ * Elastic Apple Music-style scrub bar that expands thickness (4dp -> 8dp) with spring physics while dragged.
  */
 @Composable
 fun GelProgressSlider(
@@ -494,6 +494,7 @@ fun GelProgressSlider(
   activeColor: Color,
   trackColor: Color,
   modifier: Modifier = Modifier,
+  onDraggingChanged: ((Boolean, Float) -> Unit)? = null,
 ) {
   var isDragging by remember { mutableStateOf(false) }
   var dragProgress by remember { mutableStateOf(progress) }
@@ -502,7 +503,7 @@ fun GelProgressSlider(
 
   val trackHeightRaw by
     animateDpAsState(
-      targetValue = if (isDragging) 9.dp else 4.dp,
+      targetValue = if (isDragging) 8.dp else 4.dp,
       animationSpec = spring(dampingRatio = 0.62f, stiffness = 360f),
       label = "sliderHeight",
     )
@@ -512,7 +513,7 @@ fun GelProgressSlider(
     modifier =
       modifier
         .fillMaxWidth()
-        .height(38.dp)
+        .height(34.dp)
         .pointerInput(Unit) {
           detectTapGestures { offset ->
             val ratio = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -525,17 +526,23 @@ fun GelProgressSlider(
             onDragStart = { offset ->
               isDragging = true
               dragProgress = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+              onDraggingChanged?.invoke(true, dragProgress)
               haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             },
             onHorizontalDrag = { change, _ ->
               change.consume()
               dragProgress = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+              onDraggingChanged?.invoke(true, dragProgress)
             },
             onDragEnd = {
               isDragging = false
+              onDraggingChanged?.invoke(false, dragProgress)
               onSeek(dragProgress)
             },
-            onDragCancel = { isDragging = false },
+            onDragCancel = {
+              isDragging = false
+              onDraggingChanged?.invoke(false, dragProgress)
+            },
           )
         }
         .testTag("gel_progress_slider"),
@@ -621,5 +628,33 @@ fun LiquidGlassPillButton(
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
     )
+  }
+}
+
+/**
+ * iOS 27 Liquid Glass anchored floating popover container with translucent blur backdrop and 1px specular rim.
+ */
+@Composable
+fun LiquidGlassFloatingPopover(
+  isDarkTheme: Boolean,
+  modifier: Modifier = Modifier,
+  content: @Composable () -> Unit,
+) {
+  val tint = if (isDarkTheme) Color(0xEB1B1E29) else Color(0xF2F7F9FF)
+  val rimColor = if (isDarkTheme) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.90f)
+  Box(
+    modifier =
+      modifier
+        .liquidGlass(
+          style =
+            LiquidGlassStyle(
+              cornerRadius = 22.dp,
+              tintColor = tint,
+              rimHighlightColor = rimColor,
+              isDarkBehind = isDarkTheme,
+            ),
+        ),
+  ) {
+    content()
   }
 }

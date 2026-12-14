@@ -110,6 +110,8 @@ data class PlayerPlaybackState(
   val isShuffleEnabled: Boolean = false,
   val repeatMode: RepeatMode = RepeatMode.ALL,
   val playbackSpeed: Float = 1.0f,
+  val eqPreset: AudioEqPreset = AudioEqPreset.DEFAULT,
+  val audioQuality: PlaybackAudioQuality = PlaybackAudioQuality.LOSSLESS_ALAC,
   val autoMixState: AutoMixLiveState = AutoMixLiveState(),
   val signalPath: SignalPathInfo = SignalPathInfo(),
   val playbackError: String? = null,
@@ -146,6 +148,10 @@ class DualDeckPlayerManager(private val context: Context) {
 
   private val _state = MutableStateFlow(PlayerPlaybackState())
   val state: StateFlow<PlayerPlaybackState> = _state.asStateFlow()
+
+  // High-frequency (~50-60fps) clock updated independently so main UI tree never recomposes 60x/sec
+  private val _positionMsFlow = MutableStateFlow(0L)
+  val positionMsFlow: StateFlow<Long> = _positionMsFlow.asStateFlow()
 
   val activePlayer: ExoPlayer
     get() = if (activeIsA) deckA else deckB
@@ -211,6 +217,8 @@ class DualDeckPlayerManager(private val context: Context) {
     val httpFactory =
       DefaultHttpDataSource.Factory()
         .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+        .setConnectTimeoutMs(12_000)
+        .setReadTimeoutMs(20_000)
         .setDefaultRequestProperties(
           mapOf(
             "Referer" to "https://y.qq.com/",
@@ -315,12 +323,25 @@ class DualDeckPlayerManager(private val context: Context) {
     refreshSignalPath()
   }
 
+  fun setEqPreset(preset: AudioEqPreset) {
+    processorA.eqPreset = preset
+    processorB.eqPreset = preset
+    _state.value = _state.value.copy(eqPreset = preset)
+    refreshSignalPath()
+  }
+
+  fun setAudioQuality(quality: PlaybackAudioQuality) {
+    _state.value = _state.value.copy(audioQuality = quality)
+    refreshSignalPath()
+  }
+
   fun playQueue(tracks: List<PlayableTrack>, startIndex: Int = 0) {
     if (tracks.isEmpty()) return
     val idx = startIndex.coerceIn(tracks.indices)
     cancelOngoingTransition()
 
     val track = tracks[idx]
+    _positionMsFlow.value = 0L
     _state.value =
       _state.value.copy(
         queue = tracks,
@@ -394,6 +415,7 @@ class DualDeckPlayerManager(private val context: Context) {
   fun seekTo(positionMs: Long) {
     val clamped = positionMs.coerceAtLeast(0L)
     activePlayer.seekTo(clamped)
+    _positionMsFlow.value = clamped
     _state.value = _state.value.copy(positionMs = clamped)
   }
 
@@ -605,11 +627,16 @@ class DualDeckPlayerManager(private val context: Context) {
         val dur = player.duration.takeIf { it > 0L } ?: _state.value.currentTrack?.durationMs ?: 0L
         val rms = if (player.isPlaying) activeProcessor.rmsEnergy.value else 0f
 
+        if (_positionMsFlow.value != pos) {
+          _positionMsFlow.value = pos
+        }
+
         val cur = _state.value
-        if (cur.positionMs != pos || cur.durationMs != dur || cur.isPlaying != playing || abs(cur.audioEnergy - rms) > 0.005f) {
+        val coarsePosChanged = abs(cur.positionMs - pos) >= 1000L || !playing && cur.positionMs != pos
+        if (coarsePosChanged || cur.durationMs != dur || cur.isPlaying != playing || abs(cur.audioEnergy - rms) > 0.015f) {
           _state.value =
             cur.copy(
-              positionMs = pos,
+              positionMs = if (coarsePosChanged) pos else cur.positionMs,
               durationMs = dur,
               audioEnergy = rms,
               isPlaying = playing,
@@ -618,9 +645,9 @@ class DualDeckPlayerManager(private val context: Context) {
 
         if (playing) {
           maybeTriggerDeckTransition(pos, dur)
-          delay(100L)
+          delay(18L)
         } else {
-          delay(400L)
+          delay(250L)
         }
       }
     }
@@ -926,28 +953,33 @@ class DualDeckPlayerManager(private val context: Context) {
     val rgStr =
       track?.replayGainDb?.let { "ReplayGain ${"%.1f".format(it)} dB" } ?: "ReplayGain Flat (0.0 dB)"
 
+    val eqSuffix =
+      if (_state.value.eqPreset != AudioEqPreset.DEFAULT) " · EQ: ${_state.value.eqPreset.gainDbSummary}"
+      else ""
+
     val dspStr =
       when {
         _state.value.autoMixState.isTransitioning ->
-          "Dual-Deck WSOLA + Biquad Bass-Swap Active"
+          "Dual-Deck WSOLA + Biquad Bass-Swap Active$eqSuffix"
         _state.value.transitionMode == TransitionMode.AUTO_MIX ->
-          "Auto Mix DSP Ready (32-bit Float RingBuffer)"
+          "Auto Mix DSP Ready (32-bit Float RingBuffer)$eqSuffix"
         _state.value.transitionMode == TransitionMode.FIXED_CROSSFADE ->
-          "Equal-Power Crossfade DSP (${_state.value.crossfadeSeconds}s)"
-        else -> "Direct Bit-Transparent PCM Pass-Through"
+          "Equal-Power Crossfade DSP (${_state.value.crossfadeSeconds}s)$eqSuffix"
+        else -> "Direct Bit-Transparent PCM Pass-Through$eqSuffix"
       }
 
     val isLossless =
-      (track?.codecName?.contains("FLAC", true) == true) ||
-        (track?.codecName?.contains("ALAC", true) == true) ||
-        (track?.codecName?.contains("WAV", true) == true) ||
-        (track?.codecName?.contains("DSD", true) == true)
+      (_state.value.audioQuality != PlaybackAudioQuality.DOLBY_ATMOS) &&
+        ((track?.codecName?.contains("FLAC", true) == true) ||
+          (track?.codecName?.contains("ALAC", true) == true) ||
+          (track?.codecName?.contains("WAV", true) == true) ||
+          (track?.codecName?.contains("DSD", true) == true))
 
     _state.value =
       _state.value.copy(
         signalPath =
           SignalPathInfo(
-            sourceFormat = sourceStr,
+            sourceFormat = "$sourceStr · ${_state.value.audioQuality.badgeText}",
             decoderStage = "Media3 ExoPlayer 1.5 · 32-bit PCM",
             replayGainStage = rgStr,
             dspStage = dspStr,

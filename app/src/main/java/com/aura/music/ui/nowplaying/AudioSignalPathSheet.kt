@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,7 +14,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowDownward
@@ -21,6 +25,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SurroundSound
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -33,23 +38,31 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aura.audio.AudioEqPreset
+import com.aura.audio.PlaybackAudioQuality
 import com.aura.audio.SignalPathInfo
 import com.aura.liquidglass.AdaptiveLuminance
 import com.aura.liquidglass.LiquidGlassPillButton
 import com.aura.liquidglass.LiquidGlassStyle
 import com.aura.liquidglass.liquidGlass
 import com.aura.music.ui.i18n.LocalAuraStrings
+import com.aura.music.ui.i18n.localizedTitle
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AudioSignalPathSheet(
   signalPath: SignalPathInfo,
   playbackSpeed: Float,
+  eqPreset: AudioEqPreset = AudioEqPreset.DEFAULT,
+  audioQuality: PlaybackAudioQuality = PlaybackAudioQuality.LOSSLESS_ALAC,
   isDarkTheme: Boolean,
   onSetPlaybackSpeed: (Float) -> Unit,
+  onSetEqPreset: (AudioEqPreset) -> Unit = {},
+  onSetAudioQuality: (PlaybackAudioQuality) -> Unit = {},
   onDismiss: () -> Unit,
 ) {
   val s = LocalAuraStrings.current
@@ -63,7 +76,12 @@ fun AudioSignalPathSheet(
     containerColor = sheetBg,
   ) {
     Column(
-      modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .verticalScroll(rememberScrollState())
+          .navigationBarsPadding()
+          .padding(horizontal = 20.dp, vertical = 8.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -76,9 +94,9 @@ fun AudioSignalPathSheet(
         )
         Spacer(Modifier.width(8.dp))
         Text(
-          text = s.signalPathTitle,
+          text = s.airPlayOutputTitle,
           color = fg,
-          fontSize = 20.sp,
+          fontSize = 19.sp,
           fontWeight = FontWeight.Bold,
         )
       }
@@ -87,7 +105,7 @@ fun AudioSignalPathSheet(
         color = fg.copy(alpha = 0.65f),
         fontSize = 13.sp,
       )
-      Spacer(Modifier.height(6.dp))
+      Spacer(Modifier.height(4.dp))
 
       SignalStageNode(s.signalStageSource, signalPath.sourceFormat, Icons.Rounded.Album, cardTint, isDarkTheme)
       SignalConnector(fg)
@@ -100,6 +118,56 @@ fun AudioSignalPathSheet(
       SignalStageNode(s.signalStageOutput, signalPath.outputDevice, Icons.Rounded.Headphones, cardTint, isDarkTheme)
 
       Spacer(Modifier.height(6.dp))
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Icon(Icons.Rounded.SurroundSound, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(s.audioQualitySectionTitle, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+      }
+      FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        PlaybackAudioQuality.entries.forEach { q ->
+          LiquidGlassPillButton(
+            text = q.localizedTitle(s),
+            isDarkTheme = isDarkTheme,
+            highlighted = audioQuality == q,
+            modifier = Modifier.testTag("sheet_quality_${q.name.lowercase()}"),
+            onClick = { onSetAudioQuality(q) },
+          )
+        }
+      }
+
+      Spacer(Modifier.height(4.dp))
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Icon(Icons.Rounded.Equalizer, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(s.eqSectionTitle, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+      }
+      FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        AudioEqPreset.entries.forEach { preset ->
+          LiquidGlassPillButton(
+            text = preset.localizedTitle(s),
+            isDarkTheme = isDarkTheme,
+            highlighted = eqPreset == preset,
+            modifier = Modifier.testTag("sheet_eq_${preset.name.lowercase()}"),
+            onClick = { onSetEqPreset(preset) },
+          )
+        }
+      }
+
+      Spacer(Modifier.height(4.dp))
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -127,7 +195,7 @@ fun AudioSignalPathSheet(
         }
       }
 
-      Spacer(Modifier.height(16.dp))
+      Spacer(Modifier.height(14.dp))
     }
   }
 }

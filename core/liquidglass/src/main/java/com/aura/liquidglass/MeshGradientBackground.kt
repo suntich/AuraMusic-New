@@ -3,11 +3,7 @@ package com.aura.liquidglass
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
@@ -15,13 +11,19 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.palette.graphics.Palette
 import kotlin.math.cos
 import kotlin.math.sin
@@ -76,7 +78,10 @@ object AlbumPaletteExtractor {
 }
 
 /**
- * Real-time fluid mesh gradient background driven by album artwork colors and audio RMS energy.
+ * Real-time AMLL-inspired fluid mesh gradient background:
+ * - 4-5 palette colors extracted from artwork with smooth 800ms crossfade
+ * - Velocity smoothly decelerates to near-still when paused with zero phase jump
+ * - Static cached film grain + subtle adaptive dark vignette scrim for crisp foreground legibility
  */
 @Composable
 fun MeshGradientBackground(
@@ -85,21 +90,59 @@ fun MeshGradientBackground(
   isDarkTheme: Boolean,
   modifier: Modifier = Modifier,
   intensity: Float = 1f,
+  isPlaying: Boolean = true,
   content: @Composable BoxScope.() -> Unit = {},
 ) {
-  val c0 by animateColorAsState(palette.primary, animationSpec = tween(900), label = "meshC0")
-  val c1 by animateColorAsState(palette.secondary, animationSpec = tween(900), label = "meshC1")
-  val c2 by animateColorAsState(palette.tertiary, animationSpec = tween(900), label = "meshC2")
-  val c3 by animateColorAsState(palette.quaternary, animationSpec = tween(900), label = "meshC3")
+  val c0 by animateColorAsState(palette.primary, animationSpec = tween(800), label = "meshC0")
+  val c1 by animateColorAsState(palette.secondary, animationSpec = tween(800), label = "meshC1")
+  val c2 by animateColorAsState(palette.tertiary, animationSpec = tween(800), label = "meshC2")
+  val c3 by animateColorAsState(palette.quaternary, animationSpec = tween(800), label = "meshC3")
 
-  val infiniteTransition = rememberInfiniteTransition(label = "meshPhase")
-  val time by
-    infiniteTransition.animateFloat(
-      initialValue = 0f,
-      targetValue = 62.8318f,
-      animationSpec = infiniteRepeatable(animation = tween(24000, easing = LinearEasing), repeatMode = RepeatMode.Restart),
-      label = "meshTime",
+  val motionSpeed by
+    animateFloatAsState(
+      targetValue = if (isPlaying) 1.0f else 0.06f,
+      animationSpec = tween(durationMillis = 700),
+      label = "meshMotionSpeed",
     )
+
+  var fluidTime by remember { mutableFloatStateOf(0f) }
+  LaunchedEffect(Unit) {
+    var lastNanos = 0L
+    while (true) {
+      withFrameNanos { frameNanos ->
+        if (lastNanos != 0L) {
+          val dtSec = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+          fluidTime = (fluidTime + dtSec * 0.85f * motionSpeed) % 628.318f
+        }
+        lastNanos = frameNanos
+      }
+    }
+  }
+
+  // Pre-generated lightweight 128x128 monochrome film grain texture (zero per-frame alloc)
+  val grainBitmap =
+    remember {
+      val sz = 128
+      val bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
+      val pixels = IntArray(sz * sz)
+      val rnd = java.util.Random(202607L)
+      for (i in pixels.indices) {
+        val v = 112 + rnd.nextInt(32)
+        val alpha = 10 + rnd.nextInt(14)
+        pixels[i] = (alpha shl 24) or (v shl 16) or (v shl 8) or v
+      }
+      bmp.setPixels(pixels, 0, sz, 0, 0, sz, sz)
+      bmp.asImageBitmap()
+    }
+  val grainBrush = remember(grainBitmap) {
+    ShaderBrush(
+      android.graphics.BitmapShader(
+        grainBitmap.asAndroidBitmap(),
+        android.graphics.Shader.TileMode.REPEAT,
+        android.graphics.Shader.TileMode.REPEAT,
+      )
+    )
+  }
 
   val meshShader =
     remember {
@@ -117,7 +160,7 @@ fun MeshGradientBackground(
           val ok =
             runCatching {
               meshShader.setFloatUniform("uResolution", size.width, size.height)
-              meshShader.setFloatUniform("uTime", time)
+              meshShader.setFloatUniform("uTime", fluidTime)
               meshShader.setFloatUniform("uEnergy", (audioEnergy * intensity).coerceIn(0f, 1f))
               meshShader.setFloatUniform("uColor0", c0.red, c0.green, c0.blue, 1f)
               meshShader.setFloatUniform("uColor1", c1.red, c1.green, c1.blue, 1f)
@@ -129,20 +172,35 @@ fun MeshGradientBackground(
           if (!ok) {
             drawRect(if (isDarkTheme) Color(0xFF090A0F) else Color(0xFFF3F5FA))
           }
+          // Adaptive dark vignette scrim + subtle static film grain
+          if (isDarkTheme) {
+            drawRect(
+              brush =
+                Brush.verticalGradient(
+                  colors =
+                    listOf(
+                      Color.Black.copy(alpha = 0.24f),
+                      Color.Black.copy(alpha = 0.14f),
+                      Color.Black.copy(alpha = 0.36f),
+                    ),
+                ),
+            )
+          }
+          drawRect(brush = grainBrush, alpha = if (isDarkTheme) 0.55f else 0.35f)
         }
       }
     } else {
       Canvas(modifier = Modifier.fillMaxSize()) {
         val base = if (isDarkTheme) Color(0xFF090A0F) else Color(0xFFF3F5FA)
         drawRect(base)
-        val radius = maxOf(size.width, size.height) * (0.65f + audioEnergy * 0.16f)
-        val alphaBoost = (if (isDarkTheme) 0.42f + audioEnergy * 0.16f else 0.30f) * intensity.coerceIn(0.3f, 1f)
+        val radius = maxOf(size.width, size.height) * (0.68f + audioEnergy * 0.16f)
+        val alphaBoost = (if (isDarkTheme) 0.44f + audioEnergy * 0.16f else 0.32f) * intensity.coerceIn(0.3f, 1f)
 
         drawCircle(
           brush =
             Brush.radialGradient(
               colors = listOf(c0.copy(alpha = alphaBoost), Color.Transparent),
-              center = Offset(size.width * (0.25f + 0.12f * sin(time * 0.35f)), size.height * 0.25f),
+              center = Offset(size.width * (0.25f + 0.12f * sin(fluidTime * 0.45f)), size.height * 0.25f),
               radius = radius,
             ),
           radius = radius,
@@ -151,7 +209,7 @@ fun MeshGradientBackground(
           brush =
             Brush.radialGradient(
               colors = listOf(c1.copy(alpha = alphaBoost), Color.Transparent),
-              center = Offset(size.width * (0.78f + 0.10f * cos(time * 0.28f)), size.height * 0.30f),
+              center = Offset(size.width * (0.78f + 0.10f * cos(fluidTime * 0.36f)), size.height * 0.30f),
               radius = radius,
             ),
           radius = radius,
@@ -160,7 +218,7 @@ fun MeshGradientBackground(
           brush =
             Brush.radialGradient(
               colors = listOf(c2.copy(alpha = alphaBoost * 0.9f), Color.Transparent),
-              center = Offset(size.width * 0.30f, size.height * (0.75f + 0.10f * sin(time * 0.31f))),
+              center = Offset(size.width * 0.30f, size.height * (0.75f + 0.10f * sin(fluidTime * 0.41f))),
               radius = radius,
             ),
           radius = radius,
@@ -174,6 +232,15 @@ fun MeshGradientBackground(
             ),
           radius = radius,
         )
+        if (isDarkTheme) {
+          drawRect(
+            brush =
+              Brush.verticalGradient(
+                colors = listOf(Color.Black.copy(alpha = 0.22f), Color.Black.copy(alpha = 0.12f), Color.Black.copy(alpha = 0.34f)),
+              ),
+          )
+        }
+        drawRect(brush = grainBrush, alpha = if (isDarkTheme) 0.5f else 0.3f)
       }
     }
     content()

@@ -55,6 +55,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -73,7 +74,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -107,12 +107,11 @@ data class LyricsUiLabels(
 )
 
 /**
- * Apple Music + AMLL (amll-dev/applemusic-like-lyrics) grade lyric stage:
- * - Continuous progressive karaoke sweep with optical glow & spring baseline float
+ * Apple Music + AMLL (amll-dev/applemusic-like-lyrics) 60fps lyric stage:
+ * - High-frequency millisecond clock read strictly inside active karaoke line & interlude (zero outer tree churn)
+ * - Zero-reflow progressive word-by-word sweep with subtle lift + optical glow
  * - Breathing interlude dots (•••) during long intros and instrumental breaks
- * - Distance-based depth-of-field blur (cleared on touch/scroll with floating resync pill)
- * - Duet left/right agent alignment & x-bg parenthesized backing vocals
- * - Multi-select lyric quote card, per-song offset bar & Manual Lyric Search trigger
+ * - Fixed-tier distance DoF blur (0dp / 1.5dp / 3.5dp) cleared immediately on scroll with 3s auto-resync
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -134,11 +133,32 @@ fun AppleMusicLyricsView(
   labels: LyricsUiLabels = LyricsUiLabels(),
   showOffsetControlsExternal: Boolean? = null,
   onToggleOffsetControlsExternal: (() -> Unit)? = null,
+  positionProvider: (() -> Long)? = null,
+  isPlaying: Boolean = true,
 ) {
   val listState = rememberLazyListState()
   val scope = rememberCoroutineScope()
   val haptic = LocalHapticFeedback.current
-  val effectivePosMs = (currentPositionMs + trackOffsetMs).coerceAtLeast(0L)
+
+  val livePositionMs = remember { mutableLongStateOf(currentPositionMs) }
+  LaunchedEffect(currentPositionMs) {
+    if (positionProvider == null || !isPlaying) {
+      livePositionMs.longValue = currentPositionMs
+    }
+  }
+  LaunchedEffect(positionProvider, isPlaying) {
+    if (positionProvider != null && isPlaying) {
+      while (true) {
+        withFrameNanos {
+          livePositionMs.longValue = positionProvider()
+        }
+      }
+    }
+  }
+
+  val effectivePosProvider: () -> Long = remember(trackOffsetMs) {
+    { (livePositionMs.longValue + trackOffsetMs).coerceAtLeast(0L) }
+  }
 
   var internalShowOffsetControls by remember { mutableStateOf(false) }
   val showOffsetControls = showOffsetControlsExternal ?: internalShowOffsetControls
@@ -166,11 +186,12 @@ fun AppleMusicLyricsView(
 
   val lines = lyrics?.lines.orEmpty()
   val activeIndex by
-    remember(lines, effectivePosMs) {
+    remember(lines, trackOffsetMs) {
       derivedStateOf {
         if (lines.isEmpty()) -1
         else {
-          val idx = lines.indexOfLast { line -> effectivePosMs >= line.startMs }
+          val pos = (livePositionMs.longValue + trackOffsetMs).coerceAtLeast(0L)
+          val idx = lines.indexOfLast { line -> pos >= line.startMs }
           idx.coerceAtLeast(0)
         }
       }
@@ -234,10 +255,15 @@ fun AppleMusicLyricsView(
         verticalArrangement = Arrangement.spacedBy(config.lineSpacingDp.dp),
       ) {
         val firstLineStart = lines.firstOrNull()?.startMs ?: 0L
-        if (lyrics?.isSynced == true && firstLineStart >= 2500L && effectivePosMs < firstLineStart) {
+        val showIntroDots =
+          lyrics?.isSynced == true &&
+            firstLineStart >= 2500L &&
+            activeIndex <= 0 &&
+            effectivePosProvider() < firstLineStart
+        if (showIntroDots) {
           item(key = "intro_interlude") {
             InterludeBreathingDots(
-              progress = (effectivePosMs.toFloat() / firstLineStart.toFloat()).coerceIn(0f, 1f),
+              progressProvider = { (effectivePosProvider().toFloat() / firstLineStart.toFloat()).coerceIn(0f, 1f) },
               baseFg = baseFg,
             )
           }
@@ -248,14 +274,18 @@ fun AppleMusicLyricsView(
           val distance = abs(idx - activeIndex).coerceAtLeast(0)
           val isSelected = selectedLineIds.contains(line.id)
 
+          // Fixed-tier AMLL Depth-of-Field blur: 0dp active, 1.5dp adjacent, 3.5dp distant
           val targetBlurDp =
-            if (isActive || blurSuppressed || lyrics?.isSynced != true) 0.dp
-            else (distance * 1.45f).coerceAtMost(config.maxBlurDp).dp
+            when {
+              isActive || blurSuppressed || lyrics?.isSynced != true -> 0.dp
+              distance == 1 -> minOf(1.5f, config.maxBlurDp).dp
+              else -> minOf(3.5f, config.maxBlurDp).dp
+            }
 
           val animatedBlur by
             animateDpAsState(
               targetValue = targetBlurDp,
-              animationSpec = spring(dampingRatio = 0.8f, stiffness = 300f),
+              animationSpec = spring(dampingRatio = 0.82f, stiffness = 320f),
               label = "lyricBlur",
             )
 
@@ -354,7 +384,7 @@ fun AppleMusicLyricsView(
               if (line.hasWordTiming && isActive && lyrics?.isSynced == true) {
                 SyllableProgressLine(
                   line = line,
-                  effectivePosMs = effectivePosMs,
+                  positionProvider = effectivePosProvider,
                   baseFg = baseFg,
                   textStyle = mainStyle,
                 )
@@ -437,15 +467,17 @@ fun AppleMusicLyricsView(
             }
 
             val nextStart = lines.getOrNull(idx + 1)?.startMs
-            if (lyrics?.isSynced == true &&
-              nextStart != null &&
-              nextStart - line.endMs >= 4500L &&
-              effectivePosMs in line.endMs until nextStart
-            ) {
-              val gapFrac =
-                ((effectivePosMs - line.endMs).toFloat() / (nextStart - line.endMs).toFloat()).coerceIn(0f, 1f)
+            val showMidInterlude =
+              lyrics?.isSynced == true &&
+                isActive &&
+                nextStart != null &&
+                nextStart - line.endMs >= 4500L &&
+                effectivePosProvider() in line.endMs until nextStart
+            if (showMidInterlude && nextStart != null) {
               InterludeBreathingDots(
-                progress = gapFrac,
+                progressProvider = {
+                  ((effectivePosProvider() - line.endMs).toFloat() / (nextStart - line.endMs).toFloat()).coerceIn(0f, 1f)
+                },
                 baseFg = baseFg,
                 modifier = Modifier.padding(top = 10.dp),
               )
@@ -620,10 +652,11 @@ fun AppleMusicLyricsView(
 
 @Composable
 private fun InterludeBreathingDots(
-  progress: Float,
+  progressProvider: () -> Float,
   baseFg: Color,
   modifier: Modifier = Modifier,
 ) {
+  val progress = progressProvider()
   val inf = rememberInfiniteTransition(label = "interlude")
   val pulse by inf.animateFloat(
     initialValue = 0.78f,
@@ -651,17 +684,22 @@ private fun InterludeBreathingDots(
 }
 
 /**
- * AMLL continuous liquid light sweep across syllables and sub-characters:
- * - Already-sung syllables remain full luminance
- * - Currently singing syllable interpolates smoothly character-by-character with spring float & optical glow
+ * AMLL continuous 60fps liquid light sweep across syllables with zero text reflow:
+ * - Uniform FontWeight prevents line re-wrapping jitter during singing
+ * - Character-level alpha/luminance sweep + optical glow + gentle graphicsLayer float
  */
 @Composable
 private fun SyllableProgressLine(
   line: LyricLine,
-  effectivePosMs: Long,
+  positionProvider: () -> Long,
   baseFg: Color,
   textStyle: TextStyle,
 ) {
+  val effectivePosMs = positionProvider()
+  val lineDur = (line.endMs - line.startMs).coerceAtLeast(1L)
+  val lineFrac = ((effectivePosMs - line.startMs).toFloat() / lineDur.toFloat()).coerceIn(0f, 1f)
+  val gentleFloatPx = -3.5f * kotlin.math.sin(lineFrac * Math.PI).toFloat()
+
   val annotated =
     buildAnnotatedString {
       line.syllables.forEach { syl ->
@@ -676,29 +714,27 @@ private fun SyllableProgressLine(
               SpanStyle(
                 color = baseFg,
                 fontWeight = FontWeight.Bold,
-                shadow = Shadow(color = baseFg.copy(alpha = 0.28f), blurRadius = 10f),
+                shadow = Shadow(color = baseFg.copy(alpha = 0.30f), blurRadius = 10f),
               ),
             ) {
               append(syl.text)
             }
           }
           isFuture -> {
-            withStyle(SpanStyle(color = baseFg.copy(alpha = 0.36f), fontWeight = textStyle.fontWeight)) {
+            withStyle(SpanStyle(color = baseFg.copy(alpha = 0.36f), fontWeight = FontWeight.Bold)) {
               append(syl.text)
             }
           }
           else -> {
             val chars = syl.text
             val len = chars.length.coerceAtLeast(1)
-            val floatLift = 0.08f * kotlin.math.sin(fraction * Math.PI).toFloat()
             if (len == 1) {
               val alpha = (0.38f + 0.62f * fraction).coerceIn(0.38f, 1f)
               withStyle(
                 SpanStyle(
                   color = baseFg.copy(alpha = alpha),
-                  fontWeight = FontWeight.ExtraBold,
-                  shadow = Shadow(color = baseFg.copy(alpha = 0.60f * fraction), blurRadius = 16f),
-                  baselineShift = BaselineShift(floatLift),
+                  fontWeight = FontWeight.Bold,
+                  shadow = Shadow(color = baseFg.copy(alpha = 0.62f * fraction), blurRadius = 16f),
                 ),
               ) {
                 append(chars)
@@ -712,14 +748,13 @@ private fun SyllableProgressLine(
                 val alpha = 0.38f + 0.62f * localProgress
                 val charGlow =
                   if (localProgress > 0.1f) {
-                    Shadow(color = baseFg.copy(alpha = 0.55f * localProgress), blurRadius = 14f)
+                    Shadow(color = baseFg.copy(alpha = 0.56f * localProgress), blurRadius = 14f)
                   } else null
                 withStyle(
                   SpanStyle(
                     color = baseFg.copy(alpha = alpha),
-                    fontWeight = if (localProgress > 0.25f) FontWeight.ExtraBold else textStyle.fontWeight,
+                    fontWeight = FontWeight.Bold,
                     shadow = charGlow,
-                    baselineShift = BaselineShift(floatLift * localProgress),
                   ),
                 ) {
                   append(ch)
@@ -733,7 +768,8 @@ private fun SyllableProgressLine(
 
   Text(
     text = annotated,
-    style = textStyle,
+    style = textStyle.copy(fontWeight = FontWeight.Bold),
+    modifier = Modifier.graphicsLayer { translationY = gentleFloatPx },
   )
 }
 

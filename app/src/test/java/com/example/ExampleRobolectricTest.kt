@@ -186,4 +186,99 @@ class ExampleRobolectricTest {
     assertEquals(2, toggledCount)
     assertEquals(false, isPlaying)
   }
+
+  @Test
+  fun `now playing enforces 3-button bottom bar whitelist and opens floating popover`() {
+    val track =
+      com.aura.audio.PlayableTrack(
+        id = "t2",
+        uriString = "file:///tmp/test2.flac",
+        title = "Midnight Prism",
+        artist = "Aura Ensemble",
+        album = "Liquid Glass Sessions",
+        durationMs = 28_000L,
+      )
+    composeRule.setContent {
+      com.aura.music.ui.theme.AuraMusicTheme {
+        androidx.compose.runtime.CompositionLocalProvider(
+          com.aura.music.ui.i18n.LocalAuraStrings provides com.aura.music.ui.i18n.stringsFor(com.aura.music.data.AppLanguage.ZH_CN)
+        ) {
+          com.aura.music.ui.nowplaying.NowPlayingScreen(
+            playbackState =
+              com.aura.audio.PlayerPlaybackState(
+                currentTrack = track,
+                queue = listOf(track),
+                currentIndex = 0,
+                isPlaying = false,
+                positionMs = 5_000L,
+                durationMs = 28_000L,
+              ),
+            activeAlbum = null,
+            activeLyrics = null,
+            trackOffsetMs = 0L,
+            isCurrentTrackFavorite = false,
+            isTranslatingLyrics = false,
+            coverStyle = com.aura.music.data.HalcyonCoverStyle.ROUNDED_SQUARE,
+            lyricConfig = com.aura.lyrics.model.LyricCustomizationConfig(),
+            meshPalette = com.aura.liquidglass.AlbumMeshPalette(),
+            isDarkTheme = true,
+            plugins = emptyList(),
+            manualSearchResults = emptyList(),
+            isSearchingManualLyrics = false,
+            sleepTimerRemainingMs = null,
+            sleepAtEndOfTrack = false,
+            onDismiss = {},
+            onTogglePlayPause = {},
+            onSeekToMs = {},
+            onSkipNext = {},
+            onSkipPrevious = {},
+            onToggleShuffle = {},
+            onCycleRepeatMode = {},
+            onToggleFavorite = {},
+            onToggleCoverStyle = {},
+            onSetPlaybackSpeed = {},
+            onCycleTransitionMode = {},
+            onAdjustLyricOffset = {},
+            onResetLyricOffset = {},
+            onFetchLyricsWithLyrico = {},
+            onSearchLyricsManually = { _, _, _, _ -> },
+            onApplyManualLyricCandidate = { _, _ -> },
+            onTranslateOrToggleLyrics = {},
+            onRefreshAnimatedCover = {},
+            onPlayQueueIndex = {},
+            onStartSleepTimerMinutes = {},
+            onSleepAtEndOfTrack = {},
+            onCancelSleepTimer = {},
+            onOpenAiSettings = {},
+            onOpenAlbumInLibrary = {},
+          )
+        }
+      }
+    }
+    composeRule.waitForIdle()
+
+    // Strict 3-button bottom bar whitelist: Lyrics, AirPlay/Audio Output, Queue (Translate moved to ••• popover)
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("tab_lyrics")).assertExists()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("now_playing_audio_path_btn")).assertExists()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("tab_queue")).assertExists()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("now_playing_translate_btn")).assertDoesNotExist()
+
+    // Clicking ••• opens the anchored Liquid Glass floating popover with EQ & Audio Quality controls
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("now_playing_more_btn")).performClick()
+    composeRule.waitForIdle()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("now_playing_more_popover")).assertExists()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("popover_eq_vocal_boost")).assertExists()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("popover_quality_dolby_atmos")).assertExists()
+  }
+
+  @Test
+  fun `procedural artwork generator renders distinct covers for all 3 demo indices`() {
+    val bmp0 = com.aura.music.data.ProceduralArtworkGenerator.renderArtBitmap(0, 128)
+    val bmp1 = com.aura.music.data.ProceduralArtworkGenerator.renderArtBitmap(1, 128)
+    val bmp2 = com.aura.music.data.ProceduralArtworkGenerator.renderArtBitmap(2, 128)
+    assertEquals(128, bmp0.width)
+    assertEquals(128, bmp1.width)
+    assertEquals(128, bmp2.width)
+    assertEquals(true, bmp0.getPixel(16, 16) != bmp1.getPixel(16, 16))
+  }
 }

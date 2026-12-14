@@ -421,17 +421,33 @@ class LocalLibraryScanner(
             durationSec = 28,
             ttml = DEMO_TTML_TWO,
           ),
+          DemoSpec(
+            id = "demo_velvet_echo",
+            title = "Emerald Tide (Demo)",
+            artist = "Aura Ensemble feat. Kaito",
+            albumArtist = "Aura Ensemble",
+            album = "Solstice Acoustics",
+            genre = "Spatial Neo-Classical",
+            bpm = 118.0,
+            key = "9A",
+            baseFreqHz = 196.0,
+            durationSec = 28,
+            ttml = DEMO_TTML_THREE,
+          ),
         )
 
       val albumAggregates = linkedMapOf<String, MutableList<TrackEntity>>()
       val entities =
-        demoSpecs.map { spec ->
+        demoSpecs.mapIndexed { idx, spec ->
           val wavFile = File(demoDir, "${spec.id}.wav")
           if (!wavFile.exists()) {
             writeSynthesizedAmbientWav(wavFile, spec.baseFreqHz, spec.bpm, spec.durationSec)
           }
           val split = SmartArtistSplitter.split(spec.artist)
           val albumKey = AlbumKeyHelper.compute(spec.album, spec.albumArtist)
+          val generatedCover =
+            existingAlbums[albumKey]?.staticCoverPath?.takeIf { File(it).exists() }
+              ?: ProceduralArtworkGenerator.ensureGeneratedCoverFile(coverDir, albumKey, seedIndex = idx)
           val entity =
             TrackEntity(
               id = spec.id,
@@ -446,7 +462,7 @@ class LocalLibraryScanner(
               genre = spec.genre,
               trackNumber = 1,
               year = 2026,
-              isrc = "AURA2600001",
+              isrc = "AURA260000${idx + 1}",
               durationMs = spec.durationSec * 1000L,
               bitrateKbps = 1411,
               sampleRateHz = 44100,
@@ -457,7 +473,7 @@ class LocalLibraryScanner(
               initialKey = spec.key,
               replayGainDb = -1.2,
               embeddedLyrics = spec.ttml,
-              coverPath = existingAlbums[albumKey]?.staticCoverPath,
+              coverPath = generatedCover,
             )
           albumAggregates.getOrPut(albumKey) { mutableListOf() }.add(entity)
           entity
@@ -717,6 +733,50 @@ class LocalLibraryScanner(
             <span begin="00:18.000" end="00:21.500">the rhythm </span>
             <span begin="00:21.500" end="00:25.000">home</span>
             <span ttm:role="x-translation">伴随律动归航</span>
+          </p>
+        </div></body>
+      </tt>
+      """.trimIndent()
+
+    private val DEMO_TTML_THREE =
+      """
+      <?xml version="1.0" encoding="UTF-8"?>
+      <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+        <head>
+          <metadata>
+            <ttm:agent xml:id="v1" type="person"/>
+            <ttm:agent xml:id="v2" type="person"/>
+          </metadata>
+        </head>
+        <body><div>
+          <p begin="00:00.600" end="00:06.800" ttm:agent="v1">
+            <span begin="00:00.600" end="00:02.100">Emerald </span>
+            <span begin="00:02.100" end="00:03.700">tide </span>
+            <span begin="00:03.700" end="00:05.200">moves </span>
+            <span begin="00:05.200" end="00:06.800">softly</span>
+            <span ttm:role="x-bg" begin="00:04.900" end="00:06.700">under glass</span>
+            <span ttm:role="x-translation">翡翠般的潮汐在玻璃穹顶下轻柔涌动</span>
+            <span ttm:role="x-roman">e-me-ra-ru-do tai-do</span>
+          </p>
+          <p begin="00:07.000" end="00:13.600" ttm:agent="v2">
+            <span begin="00:07.000" end="00:09.000">Silver </span>
+            <span begin="00:09.000" end="00:11.200">strings </span>
+            <span begin="00:11.200" end="00:13.600">echo far</span>
+            <span ttm:role="x-translation">银色弦音在静谧声场中悠远回响</span>
+            <span ttm:role="x-roman">shi-ru-ba su-to-rin-gu-su</span>
+          </p>
+          <p begin="00:13.900" end="00:20.400" ttm:agent="v1">
+            <span begin="00:13.900" end="00:16.000">Breathing </span>
+            <span begin="00:16.000" end="00:18.100">with </span>
+            <span begin="00:18.100" end="00:20.400">northern light</span>
+            <span ttm:role="x-bg" begin="00:18.200" end="00:20.200">still glowing</span>
+            <span ttm:role="x-translation">与极光共呼吸，余韵微光未散</span>
+          </p>
+          <p begin="00:20.600" end="00:27.200" ttm:agent="v1">
+            <span begin="00:20.600" end="00:22.800">Until </span>
+            <span begin="00:22.800" end="00:25.000">silence </span>
+            <span begin="00:25.000" end="00:27.200">blooms</span>
+            <span ttm:role="x-translation">直至静谧在夜色里绽放</span>
           </p>
         </div></body>
       </tt>

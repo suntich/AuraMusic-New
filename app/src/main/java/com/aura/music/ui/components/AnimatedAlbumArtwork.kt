@@ -98,9 +98,14 @@ fun TrackArtworkBox(
       )
     }
     else -> {
+      val fallbackBmp =
+        remember {
+          com.aura.music.data.ProceduralArtworkGenerator.renderArtBitmap(sizePx = 320, seedIndex = 0)
+            .let { androidx.compose.ui.graphics.asImageBitmap(it) }
+        }
       Image(
-        painter = painterResource(R.drawable.img_default_album_art_1797180667532),
-        contentDescription = "Default Album Artwork",
+        bitmap = fallbackBmp,
+        contentDescription = "Album Artwork",
         contentScale = ContentScale.Crop,
         modifier = modifier,
       )
