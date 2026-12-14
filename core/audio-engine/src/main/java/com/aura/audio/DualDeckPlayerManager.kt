@@ -131,13 +131,17 @@ class DualDeckPlayerManager(private val context: Context) {
   val processorA = AutoMixAudioProcessor()
   val processorB = AutoMixAudioProcessor()
 
-  val deckA: ExoPlayer = createDeckPlayer(processorA)
-  val deckB: ExoPlayer = createDeckPlayer(processorB)
+  private val httpFactoryA: DefaultHttpDataSource.Factory = createHttpFactory()
+  private val httpFactoryB: DefaultHttpDataSource.Factory = createHttpFactory()
+
+  val deckA: ExoPlayer = createDeckPlayer(processorA, httpFactoryA)
+  val deckB: ExoPlayer = createDeckPlayer(processorB, httpFactoryB)
 
   private var activeIsA = true
   private var transitionJob: Job? = null
   private var resolveTrackJob: Job? = null
   private var isTransitionScheduledForTrackId: String? = null
+  private val retriedStreamTrackIds = mutableSetOf<String>()
   private var resumeOnFocusGain = false
   private var desiredPlaying = false
   private var hasAudioFocus = false
@@ -145,6 +149,8 @@ class DualDeckPlayerManager(private val context: Context) {
 
   var onActivePlayerChanged: ((ExoPlayer) -> Unit)? = null
   var trackUriResolver: (suspend (PlayableTrack) -> String?)? = null
+  var trackCookieProvider: (suspend (PlayableTrack) -> String?)? = null
+  var onStreamFailure: ((PlayableTrack) -> Unit)? = null
 
   private val _state = MutableStateFlow(PlayerPlaybackState())
   val state: StateFlow<PlayerPlaybackState> = _state.asStateFlow()
@@ -200,7 +206,37 @@ class DualDeckPlayerManager(private val context: Context) {
   }
 
   @OptIn(UnstableApi::class)
-  private fun createDeckPlayer(processor: AutoMixAudioProcessor): ExoPlayer {
+  private fun createHttpFactory(): DefaultHttpDataSource.Factory =
+    DefaultHttpDataSource.Factory()
+      .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+      .setConnectTimeoutMs(12_000)
+      .setReadTimeoutMs(20_000)
+      .setDefaultRequestProperties(
+        mapOf(
+          "Referer" to "https://y.qq.com/",
+          "Origin" to "https://y.qq.com",
+        )
+      )
+      .setAllowCrossProtocolRedirects(true)
+
+  @OptIn(UnstableApi::class)
+  private fun updateHttpHeaders(factory: DefaultHttpDataSource.Factory, cookieHeader: String?) {
+    val headers =
+      buildMap {
+        put("Referer", "https://y.qq.com/")
+        put("Origin", "https://y.qq.com")
+        if (!cookieHeader.isNullOrBlank()) {
+          put("Cookie", cookieHeader)
+        }
+      }
+    factory.setDefaultRequestProperties(headers)
+  }
+
+  @OptIn(UnstableApi::class)
+  private fun createDeckPlayer(
+    processor: AutoMixAudioProcessor,
+    httpFactory: DefaultHttpDataSource.Factory,
+  ): ExoPlayer {
     val renderersFactory =
       object : DefaultRenderersFactory(context) {
         override fun buildAudioSink(
@@ -214,18 +250,6 @@ class DualDeckPlayerManager(private val context: Context) {
             .build()
         }
       }
-    val httpFactory =
-      DefaultHttpDataSource.Factory()
-        .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
-        .setConnectTimeoutMs(12_000)
-        .setReadTimeoutMs(20_000)
-        .setDefaultRequestProperties(
-          mapOf(
-            "Referer" to "https://y.qq.com/",
-            "Origin" to "https://y.qq.com",
-          )
-        )
-        .setAllowCrossProtocolRedirects(true)
     val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
     val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
 
@@ -339,6 +363,7 @@ class DualDeckPlayerManager(private val context: Context) {
     if (tracks.isEmpty()) return
     val idx = startIndex.coerceIn(tracks.indices)
     cancelOngoingTransition()
+    retriedStreamTrackIds.clear()
 
     val track = tracks[idx]
     _positionMsFlow.value = 0L
@@ -501,6 +526,7 @@ class DualDeckPlayerManager(private val context: Context) {
       resolveTrackJob =
         scope.launch {
           val resolvedUri = runCatching { resolver.invoke(track) }.getOrNull()
+          val cookieHeader = runCatching { trackCookieProvider?.invoke(track) }.getOrNull()
           if (_state.value.currentTrack?.id != track.id) return@launch
           if (resolvedUri.isNullOrBlank()) {
             desiredPlaying = false
@@ -511,7 +537,7 @@ class DualDeckPlayerManager(private val context: Context) {
               )
             return@launch
           }
-          prepareAndStartTrack(track, resolvedUri, autoPlay = desiredPlaying)
+          prepareAndStartTrack(track, resolvedUri, autoPlay = desiredPlaying, cookieHeader = cookieHeader)
         }
       return
     }
@@ -523,7 +549,11 @@ class DualDeckPlayerManager(private val context: Context) {
     track: PlayableTrack,
     playbackUriString: String,
     autoPlay: Boolean = true,
+    cookieHeader: String? = null,
   ) {
+    val activeFactory = if (activeIsA) httpFactoryA else httpFactoryB
+    updateHttpHeaders(activeFactory, cookieHeader)
+
     val prepared =
       runCatching {
         val uri = Uri.parse(playbackUriString)
@@ -591,15 +621,42 @@ class DualDeckPlayerManager(private val context: Context) {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-          if (isDeckA == activeIsA && playbackState == Player.STATE_ENDED && transitionJob == null) {
-            skipNext(fromAutoEnd = true)
+          if (isDeckA == activeIsA) {
+            if (playbackState == Player.STATE_READY) {
+              _state.value.currentTrack?.id?.let { retriedStreamTrackIds.remove(it) }
+            }
+            if (playbackState == Player.STATE_ENDED && transitionJob == null) {
+              skipNext(fromAutoEnd = true)
+            }
           }
         }
 
         override fun onPlayerError(error: PlaybackException) {
           if (isDeckA == activeIsA) {
+            val curTrack = _state.value.currentTrack
+            if (curTrack != null && curTrack.uriString.startsWith("qqmusic://") && retriedStreamTrackIds.add(curTrack.id)) {
+              onStreamFailure?.invoke(curTrack)
+              resolveTrackJob?.cancel()
+              resolveTrackJob =
+                scope.launch {
+                  val retryUri = runCatching { trackUriResolver?.invoke(curTrack) }.getOrNull()
+                  val retryCookie = runCatching { trackCookieProvider?.invoke(curTrack) }.getOrNull()
+                  if (_state.value.currentTrack?.id != curTrack.id) return@launch
+                  if (!retryUri.isNullOrBlank()) {
+                    prepareAndStartTrack(curTrack, retryUri, autoPlay = true, cookieHeader = retryCookie)
+                    return@launch
+                  }
+                  desiredPlaying = false
+                  _state.value =
+                    _state.value.copy(
+                      isPlaying = false,
+                      playbackError = "${curTrack.title} (${error.errorCodeName})",
+                    )
+                }
+              return
+            }
             desiredPlaying = false
-            val title = _state.value.currentTrack?.title ?: "Track"
+            val title = curTrack?.title ?: "Track"
             _state.value =
               _state.value.copy(
                 isPlaying = false,
@@ -743,6 +800,15 @@ class DualDeckPlayerManager(private val context: Context) {
         inProc.setFilter(BiquadMode.HIGH_PASS, 250.0)
         inProc.setReplayGainDb(nextTrack.replayGainDb)
 
+        val standbyFactory = if (activeIsA) httpFactoryB else httpFactoryA
+        val cookieHeader =
+          if (nextTrack.uriString.startsWith("qqmusic://")) {
+            runCatching { trackCookieProvider?.invoke(nextTrack) }.getOrNull()
+          } else {
+            null
+          }
+        updateHttpHeaders(standbyFactory, cookieHeader)
+
         inPlayer.setMediaItem(
           MediaItem.Builder().setUri(Uri.parse(resolvedNextUri)).setMediaId(nextTrack.id).build()
         )
@@ -877,6 +943,15 @@ class DualDeckPlayerManager(private val context: Context) {
         inProc.tempoRatio = 1.0f
         inProc.setFilter(BiquadMode.BYPASS)
         inProc.setReplayGainDb(nextTrack.replayGainDb)
+
+        val standbyFactory = if (activeIsA) httpFactoryB else httpFactoryA
+        val cookieHeader =
+          if (nextTrack.uriString.startsWith("qqmusic://")) {
+            runCatching { trackCookieProvider?.invoke(nextTrack) }.getOrNull()
+          } else {
+            null
+          }
+        updateHttpHeaders(standbyFactory, cookieHeader)
 
         inPlayer.setMediaItem(
           MediaItem.Builder().setUri(Uri.parse(resolvedNextUri)).setMediaId(nextTrack.id).build()

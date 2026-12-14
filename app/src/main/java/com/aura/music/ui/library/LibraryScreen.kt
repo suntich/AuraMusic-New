@@ -7,6 +7,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -72,15 +74,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.aura.automix.TrackAudioFeatures
-import com.aura.liquidglass.AdaptiveLuminance
 import com.aura.liquidglass.LiquidGlassPillButton
-import com.aura.liquidglass.LiquidGlassStyle
 import com.aura.liquidglass.gelPress
-import com.aura.liquidglass.liquidGlass
 import com.aura.music.data.AlbumEntity
 import com.aura.music.data.PlaylistEntity
 import com.aura.music.data.TrackEntity
 import com.aura.music.ui.components.AnimatedAlbumArtwork
+import com.aura.music.ui.components.HairlineDivider
+import com.aura.music.ui.components.InsetGroupedSection
 import com.aura.music.ui.components.TrackArtworkBox
 import com.aura.music.ui.i18n.LocalAuraStrings
 import kotlin.math.roundToInt
@@ -145,7 +146,8 @@ fun LibraryScreen(
 
   val fg = MaterialTheme.colorScheme.onBackground
   val subFg = MaterialTheme.colorScheme.onSurfaceVariant
-  val cardTint = if (isDarkTheme) Color(0xAA171B26) else Color(0xDCFFFFFF)
+  val surfaceBg = if (isDarkTheme) Color(0xD6141722) else Color(0xF2FFFFFF)
+  val hairlineColor = if (isDarkTheme) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f)
   val accent = MaterialTheme.colorScheme.primary
 
   val audioPermission =
@@ -300,20 +302,20 @@ fun LibraryScreen(
       }
     }
 
-    // 液态玻璃快捷搜索栏
+    // SwiftUI 风格简洁搜索栏
     item {
       Row(
         modifier =
           Modifier
             .fillMaxWidth()
-            .height(50.dp)
-            .liquidGlass(
-              style = LiquidGlassStyle(cornerRadius = 25.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
-            )
-            .padding(horizontal = 16.dp),
+            .height(48.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(surfaceBg)
+            .border(0.6.dp, hairlineColor, RoundedCornerShape(16.dp))
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Icon(Icons.Rounded.Search, contentDescription = null, tint = subFg, modifier = Modifier.size(20.dp))
+        Icon(Icons.Rounded.Search, contentDescription = null, tint = subFg, modifier = Modifier.size(19.dp))
         Spacer(Modifier.width(10.dp))
         Box(modifier = Modifier.weight(1f)) {
           if (searchQuery.isEmpty()) {
@@ -340,7 +342,7 @@ fun LibraryScreen(
       }
     }
 
-    // 6大分类入口网格（2x3）
+    // 6大分类入口网格（2x3 干净分组卡片）
     item {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val rows = LibraryCategory.entries.chunked(2)
@@ -351,7 +353,8 @@ fun LibraryScreen(
           ) {
             pair.forEach { cat ->
               val selected = selectedCategory == cat
-              val tileTint = if (selected) accent.copy(alpha = 0.24f) else cardTint
+              val tileBg = if (selected) accent.copy(alpha = if (isDarkTheme) 0.22f else 0.14f) else surfaceBg
+              val tileBorder = if (selected) accent.copy(alpha = 0.45f) else hairlineColor
               val catLabel =
                 when (cat) {
                   LibraryCategory.ALL -> s.catAll
@@ -365,10 +368,10 @@ fun LibraryScreen(
                 modifier =
                   Modifier
                     .weight(1f)
-                    .height(52.dp)
-                    .liquidGlass(
-                      style = LiquidGlassStyle(cornerRadius = 18.dp, tintColor = tileTint, isDarkBehind = isDarkTheme)
-                    )
+                    .height(50.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(tileBg)
+                    .border(0.75.dp, tileBorder, RoundedCornerShape(16.dp))
                     .gelPress {
                       selectedCategory = cat
                       selectedFilterValue = null
@@ -383,13 +386,13 @@ fun LibraryScreen(
                 Icon(
                   imageVector = cat.icon,
                   contentDescription = catLabel,
-                  tint = if (selected) accent else fg.copy(alpha = 0.85f),
-                  modifier = Modifier.size(20.dp),
+                  tint = if (selected) accent else fg.copy(alpha = 0.80f),
+                  modifier = Modifier.size(19.dp),
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
                   text = catLabel,
-                  color = fg,
+                  color = if (selected) accent else fg,
                   fontSize = 14.sp,
                   fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                   maxLines = 1,
@@ -401,18 +404,17 @@ fun LibraryScreen(
       }
     }
 
-    // 专辑库包列表视图
+    // 专辑库包列表视图（编辑态双列网格，无多余外层边框）
     if (selectedCategory == LibraryCategory.ALBUMS && selectedAlbumKey == null) {
       if (filteredAlbums.isEmpty()) {
         item {
-          Box(
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .liquidGlass(style = LiquidGlassStyle(cornerRadius = 22.dp, tintColor = cardTint, isDarkBehind = isDarkTheme))
-                .padding(20.dp),
-          ) {
-            Text(s.searchEmptyTracks, color = subFg, fontSize = 13.sp)
+          InsetGroupedSection(isDarkTheme = isDarkTheme) {
+            Text(
+              text = s.searchEmptyTracks,
+              color = subFg,
+              fontSize = 13.sp,
+              modifier = Modifier.padding(20.dp),
+            )
           }
         }
       } else {
@@ -420,7 +422,7 @@ fun LibraryScreen(
         itemsIndexed(albumPairs, key = { idx, pair -> "${idx}_${pair.first().albumKey}" }) { _, pair ->
           Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
           ) {
             pair.forEach { album ->
               val hasCachedMotion = !album.animatedCoverPath.isNullOrBlank()
@@ -429,14 +431,17 @@ fun LibraryScreen(
                 modifier =
                   Modifier
                     .weight(1f)
-                    .liquidGlass(
-                      style = LiquidGlassStyle(cornerRadius = 22.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
-                    )
                     .gelPress { selectedAlbumKey = album.albumKey }
-                    .padding(10.dp)
                     .testTag("album_package_${album.albumKey}"),
               ) {
-                Box(modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp))) {
+                Box(
+                  modifier =
+                    Modifier
+                      .fillMaxWidth()
+                      .aspectRatio(1f)
+                      .shadow(8.dp, RoundedCornerShape(16.dp))
+                      .clip(RoundedCornerShape(16.dp)),
+                ) {
                   TrackArtworkBox(coverPath = album.staticCoverPath, modifier = Modifier.fillMaxSize())
                   if (hasCachedMotion || hasStream) {
                     Row(
@@ -463,7 +468,7 @@ fun LibraryScreen(
                   text = album.albumName,
                   color = fg,
                   fontSize = 14.sp,
-                  fontWeight = FontWeight.Bold,
+                  fontWeight = FontWeight.SemiBold,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                 )
@@ -478,6 +483,7 @@ fun LibraryScreen(
                   text = s.playlistTracksCount(album.trackCount),
                   color = if (hasCachedMotion) accent else subFg,
                   fontSize = 11.sp,
+                  style = TextStyle(fontFeatureSettings = "tnum"),
                   maxLines = 1,
                 )
               }
@@ -492,71 +498,67 @@ fun LibraryScreen(
     if (selectedCategory == LibraryCategory.ALBUMS && selectedAlbum != null) {
       item {
         val alb = selectedAlbum
-        Column(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .liquidGlass(
-                style = LiquidGlassStyle(cornerRadius = 26.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
+        InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 24.dp) {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              IconButton(
+                onClick = { selectedAlbumKey = null },
+                modifier = Modifier.size(40.dp),
+              ) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = s.back, tint = fg)
+              }
+              Spacer(Modifier.width(6.dp))
+              Text(s.albumDetailTitle, color = accent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Box(modifier = Modifier.size(112.dp).clip(RoundedCornerShape(20.dp))) {
+                AnimatedAlbumArtwork(
+                  staticCoverPath = alb.staticCoverPath,
+                  animatedCoverPath = alb.animatedCoverPath,
+                  animatedCoverUrl = alb.animatedCoverUrl,
+                  isPlaying = true,
+                  modifier = Modifier.fillMaxSize(),
+                )
+              }
+              Spacer(Modifier.width(14.dp))
+              Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(alb.albumName, color = fg, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 2)
+                Text(alb.albumArtist, color = subFg, fontSize = 13.sp, maxLines = 1)
+              }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              LiquidGlassPillButton(
+                text = s.playAlbumBtn,
+                icon = Icons.Rounded.PlayArrow,
+                isDarkTheme = isDarkTheme,
+                highlighted = true,
+                modifier = Modifier.weight(1f),
+                onClick = {
+                  if (filteredTracks.isNotEmpty()) onPlayQueue(filteredTracks, 0)
+                },
               )
-              .padding(16.dp),
-          verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(
-              onClick = { selectedAlbumKey = null },
-              modifier = Modifier.size(40.dp),
-            ) {
-              Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = s.back, tint = fg)
-            }
-            Spacer(Modifier.width(6.dp))
-            Text(s.albumDetailTitle, color = accent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-          }
-
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(modifier = Modifier.size(112.dp).clip(RoundedCornerShape(22.dp))) {
-              AnimatedAlbumArtwork(
-                staticCoverPath = alb.staticCoverPath,
-                animatedCoverPath = alb.animatedCoverPath,
-                animatedCoverUrl = alb.animatedCoverUrl,
-                isPlaying = true,
-                modifier = Modifier.fillMaxSize(),
+              LiquidGlassPillButton(
+                text = s.detectAnimatedCoverBtn,
+                icon = Icons.Rounded.AutoAwesome,
+                isDarkTheme = isDarkTheme,
+                modifier = Modifier.weight(1f),
+                onClick = { onRefreshAlbumAnimatedCover(alb) },
               )
             }
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-              Text(alb.albumName, color = fg, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 2)
-              Text(alb.albumArtist, color = subFg, fontSize = 13.sp, maxLines = 1)
-            }
-          }
 
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LiquidGlassPillButton(
-              text = s.playAlbumBtn,
-              icon = Icons.Rounded.PlayArrow,
+              text = s.importMp4CoverBtn,
+              icon = Icons.Rounded.VideoLibrary,
               isDarkTheme = isDarkTheme,
-              highlighted = true,
-              modifier = Modifier.weight(1f),
-              onClick = {
-                if (filteredTracks.isNotEmpty()) onPlayQueue(filteredTracks, 0)
-              },
-            )
-            LiquidGlassPillButton(
-              text = s.detectAnimatedCoverBtn,
-              icon = Icons.Rounded.AutoAwesome,
-              isDarkTheme = isDarkTheme,
-              modifier = Modifier.weight(1f),
-              onClick = { onRefreshAlbumAnimatedCover(alb) },
+              modifier = Modifier.fillMaxWidth(),
+              onClick = { mp4Picker.launch(arrayOf("video/mp4")) },
             )
           }
-
-          LiquidGlassPillButton(
-            text = s.importMp4CoverBtn,
-            icon = Icons.Rounded.VideoLibrary,
-            isDarkTheme = isDarkTheme,
-            modifier = Modifier.fillMaxWidth(),
-            onClick = { mp4Picker.launch(arrayOf("video/mp4")) },
-          )
         }
       }
     }
@@ -585,102 +587,109 @@ fun LibraryScreen(
             onClick = onOpenQqMusic,
           )
         }
-        itemsIndexed(playlists, key = { _, pl -> "pl_${pl.id}" }) { _, pl ->
-          val count = playlistTrackCounts[pl.id] ?: 0
-          Row(
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .liquidGlass(
-                  style = LiquidGlassStyle(cornerRadius = 18.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
-                )
-                .gelPress {
-                  selectedPlaylistId = pl.id
-                  onSelectPlaylist(pl.id)
-                }
-                .padding(horizontal = 16.dp, vertical = 14.dp)
-                .testTag("playlist_row_${pl.id}"),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Icon(
-              imageVector = if (pl.isAiGenerated) Icons.Rounded.AutoAwesome else Icons.AutoMirrored.Rounded.QueueMusic,
-              contentDescription = null,
-              tint = accent,
-              modifier = Modifier.size(22.dp),
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                  text = pl.name,
-                  color = fg,
-                  fontWeight = FontWeight.SemiBold,
-                  fontSize = 15.sp,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-                if (pl.isAiGenerated) {
-                  Text(
-                    text = s.aiGeneratedBadge,
-                    color = accent,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier =
-                      Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(accent.copy(alpha = 0.16f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+        if (playlists.isNotEmpty()) {
+          item {
+            InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
+              playlists.forEachIndexed { idx, pl ->
+                val count = playlistTrackCounts[pl.id] ?: 0
+                Row(
+                  modifier =
+                    Modifier
+                      .fillMaxWidth()
+                      .gelPress(pressedScale = 0.985f) {
+                        selectedPlaylistId = pl.id
+                        onSelectPlaylist(pl.id)
+                      }
+                      .padding(horizontal = 16.dp, vertical = 14.dp)
+                      .testTag("playlist_row_${pl.id}"),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Icon(
+                    imageVector = if (pl.isAiGenerated) Icons.Rounded.AutoAwesome else Icons.AutoMirrored.Rounded.QueueMusic,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(22.dp),
                   )
+                  Spacer(Modifier.width(12.dp))
+                  Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                      Text(
+                        text = pl.name,
+                        color = fg,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                      if (pl.isAiGenerated) {
+                        Text(
+                          text = s.aiGeneratedBadge,
+                          color = accent,
+                          fontSize = 10.sp,
+                          fontWeight = FontWeight.Bold,
+                          modifier =
+                            Modifier
+                              .clip(RoundedCornerShape(6.dp))
+                              .background(accent.copy(alpha = 0.16f))
+                              .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                      }
+                    }
+                    if (pl.description.isNotBlank()) {
+                      Text(pl.description, color = subFg, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(
+                      s.playlistTracksCount(count),
+                      color = subFg,
+                      fontSize = 12.sp,
+                      style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                  }
+                  IconButton(
+                    onClick = { onDeletePlaylist(pl.id) },
+                    modifier = Modifier.size(44.dp),
+                  ) {
+                    Icon(Icons.Rounded.Delete, contentDescription = s.deletePackBtn, tint = subFg)
+                  }
+                }
+                if (idx < playlists.lastIndex) {
+                  HairlineDivider(fg = fg, startPadding = 50.dp)
                 }
               }
-              if (pl.description.isNotBlank()) {
-                Text(pl.description, color = subFg, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-              }
-              Text(s.playlistTracksCount(count), color = subFg, fontSize = 12.sp)
-            }
-            IconButton(
-              onClick = { onDeletePlaylist(pl.id) },
-              modifier = Modifier.size(44.dp),
-            ) {
-              Icon(Icons.Rounded.Delete, contentDescription = s.deletePackBtn, tint = subFg)
             }
           }
         }
       } else {
         item {
-          Row(
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .liquidGlass(
-                  style = LiquidGlassStyle(cornerRadius = 20.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
-                )
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            IconButton(
-              onClick = {
-                selectedPlaylistId = null
-                onSelectPlaylist(null)
-              },
-              modifier = Modifier.size(44.dp),
+          InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(12.dp),
+              verticalAlignment = Alignment.CenterVertically,
             ) {
-              Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = s.back, tint = fg)
-            }
-            Column(modifier = Modifier.weight(1f)) {
-              Text(selectedPlaylist.name, color = fg, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-              if (selectedPlaylist.description.isNotBlank()) {
-                Text(selectedPlaylist.description, color = subFg, fontSize = 12.sp, maxLines = 2)
+              IconButton(
+                onClick = {
+                  selectedPlaylistId = null
+                  onSelectPlaylist(null)
+                },
+                modifier = Modifier.size(44.dp),
+              ) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = s.back, tint = fg)
               }
-            }
-            if (filteredTracks.isNotEmpty()) {
-              LiquidGlassPillButton(
-                text = s.playAlbumBtn,
-                icon = Icons.Rounded.PlayArrow,
-                isDarkTheme = isDarkTheme,
-                highlighted = true,
-                onClick = { onPlayQueue(filteredTracks, 0) },
-              )
+              Column(modifier = Modifier.weight(1f)) {
+                Text(selectedPlaylist.name, color = fg, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                if (selectedPlaylist.description.isNotBlank()) {
+                  Text(selectedPlaylist.description, color = subFg, fontSize = 12.sp, maxLines = 2)
+                }
+              }
+              if (filteredTracks.isNotEmpty()) {
+                LiquidGlassPillButton(
+                  text = s.playAlbumBtn,
+                  icon = Icons.Rounded.PlayArrow,
+                  isDarkTheme = isDarkTheme,
+                  highlighted = true,
+                  onClick = { onPlayQueue(filteredTracks, 0) },
+                )
+              }
             }
           }
         }
@@ -691,28 +700,38 @@ fun LibraryScreen(
     if (selectedCategory != LibraryCategory.ALL &&
       selectedCategory != LibraryCategory.ALBUMS &&
       selectedCategory != LibraryCategory.PLAYLISTS &&
-      selectedFilterValue == null
+      selectedFilterValue == null &&
+      distinctBuckets.isNotEmpty()
     ) {
-      itemsIndexed(distinctBuckets, key = { idx, pair -> "${selectedCategory.name}_${idx}_${pair.first}" }) { _, (rawKey, count) ->
-        val displayLabel =
-          if (selectedCategory == LibraryCategory.FOLDERS) {
-            runCatching { Uri.parse(rawKey).lastPathSegment ?: rawKey }.getOrDefault(rawKey)
-          } else rawKey
-        Row(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .liquidGlass(
-                style = LiquidGlassStyle(cornerRadius = 18.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
-              )
-              .gelPress { selectedFilterValue = rawKey }
-              .padding(horizontal = 16.dp, vertical = 14.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-          Text(text = displayLabel, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
-          if (count > 0) {
-            Text(text = s.playlistTracksCount(count), color = subFg, fontSize = 12.sp)
+      item {
+        InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
+          distinctBuckets.forEachIndexed { idx, (rawKey, count) ->
+            val displayLabel =
+              if (selectedCategory == LibraryCategory.FOLDERS) {
+                runCatching { Uri.parse(rawKey).lastPathSegment ?: rawKey }.getOrDefault(rawKey)
+              } else rawKey
+            Row(
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .gelPress(pressedScale = 0.985f) { selectedFilterValue = rawKey }
+                  .padding(horizontal = 16.dp, vertical = 14.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Text(text = displayLabel, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
+              if (count > 0) {
+                Text(
+                  text = s.playlistTracksCount(count),
+                  color = subFg,
+                  fontSize = 12.sp,
+                  style = TextStyle(fontFeatureSettings = "tnum"),
+                )
+              }
+            }
+            if (idx < distinctBuckets.lastIndex) {
+              HairlineDivider(fg = fg, startPadding = 16.dp)
+            }
           }
         }
       }
@@ -749,17 +768,12 @@ fun LibraryScreen(
     // 空状态引导
     if (distinctTracks.isEmpty()) {
       item {
-        Column(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .liquidGlass(
-                style = LiquidGlassStyle(cornerRadius = 26.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
-              )
-              .padding(24.dp),
-          horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 24.dp) {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
           Icon(
             imageVector = Icons.Rounded.LibraryMusic,
             contentDescription = null,
@@ -805,6 +819,7 @@ fun LibraryScreen(
             modifier = Modifier.fillMaxWidth(),
             onClick = onOpenQqMusic,
           )
+          }
         }
       }
     } else if (selectedCategory == LibraryCategory.ALL && selectedFilterValue == null && searchQuery.isBlank()) {
@@ -867,7 +882,7 @@ fun LibraryScreen(
       }
     }
 
-    // 歌曲行列表
+    // 歌曲行列表（干净扁平插槽 + 0.5dp 发丝分隔线）
     if (selectedCategory == LibraryCategory.ALL ||
       selectedFilterValue != null ||
       selectedAlbumKey != null ||
@@ -877,57 +892,72 @@ fun LibraryScreen(
       itemsIndexed(filteredTracks, key = { _, t -> "track_${t.id}" }) { idx, track ->
         val isActive = track.id == activeTrackId
         val feat = features[track.id]
-        val rowTint = if (isActive) accent.copy(alpha = 0.22f) else cardTint
-        val rowFg = AdaptiveLuminance.adaptiveForeground(rowTint)
+        val rowBg =
+          when {
+            isActive -> accent.copy(alpha = if (isDarkTheme) 0.16f else 0.11f)
+            else -> surfaceBg.copy(alpha = if (isDarkTheme) 0.78f else 0.88f)
+          }
 
-        Row(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .liquidGlass(
-                style = LiquidGlassStyle(cornerRadius = 18.dp, tintColor = rowTint, isDarkBehind = isDarkTheme)
+        Column(modifier = Modifier.fillMaxWidth()) {
+          Row(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(rowBg)
+                .gelPress(pressedScale = 0.985f) { onPlayQueue(filteredTracks, idx) }
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .testTag("track_row_${track.id}"),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            if (isActive) {
+              Box(
+                modifier =
+                  Modifier
+                    .width(3.dp)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(accent),
               )
-              .gelPress { onPlayQueue(filteredTracks, idx) }
-              .padding(10.dp)
-              .testTag("track_row_${track.id}"),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          TrackArtworkBox(
-            coverPath = track.coverPath,
-            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)),
-          )
-          Spacer(Modifier.width(12.dp))
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = track.title,
-              color = if (isActive) accent else rowFg,
-              fontSize = 15.sp,
-              fontWeight = FontWeight.SemiBold,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
+              Spacer(Modifier.width(10.dp))
+            }
+            TrackArtworkBox(
+              coverPath = track.coverPath,
+              modifier = Modifier.size(50.dp).clip(RoundedCornerShape(11.dp)),
             )
-            Text(
-              text = "${track.artist} · ${track.album}",
-              color = rowFg.copy(alpha = 0.68f),
-              fontSize = 12.sp,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            val bpmText = feat?.bpm?.roundToInt()?.let { "$it BPM · ${feat.camelotKey}" }
-              ?: track.bpm?.roundToInt()?.let { "$it BPM" }
-            val specText =
-              listOfNotNull(
-                track.codecName,
-                "${track.bitDepth}b/${track.sampleRateHz / 1000}k",
-                bpmText,
-              ).joinToString(" · ")
-            Text(
-              text = specText,
-              style = MaterialTheme.typography.labelMedium,
-              color = accent.copy(alpha = 0.88f),
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = track.title,
+                color = if (isActive) accent else fg,
+                fontSize = 15.sp,
+                fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Text(
+                text = "${track.artist} · ${track.album}",
+                color = subFg,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              val bpmText = feat?.bpm?.roundToInt()?.let { "$it BPM · ${feat.camelotKey}" }
+                ?: track.bpm?.roundToInt()?.let { "$it BPM" }
+              val specText =
+                listOfNotNull(
+                  track.codecName,
+                  "${track.bitDepth}b/${track.sampleRateHz / 1000}k",
+                  bpmText,
+                ).joinToString(" · ")
+              Text(
+                text = specText,
+                style = MaterialTheme.typography.labelMedium,
+                color = accent.copy(alpha = 0.88f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
           }
         }
       }

@@ -171,33 +171,33 @@ object LiquidGlassShader {
 
         float2 normal = evalNormal(fragCoord);
         float2 lightDir = normalize(float2(
-            uTilt.x * 0.9 + sin(uScrollOffset * 0.008 + uvNorm.x * 0.15) * 0.35,
-            -0.75 + uTilt.y * 0.65
+            uTilt.x * 0.92 + sin(uScrollOffset * 0.008 + uvNorm.x * 0.18) * 0.32,
+            -0.78 + uTilt.y * 0.62
         ));
-        float spec = pow(max(dot(normal, lightDir), 0.0), 2.8);
-        float rim = smoothstep(-3.0, -0.3, dist) * (1.0 - smoothstep(-0.3, 1.1, dist));
-        float edgeGlow = smoothstep(-22.0, 0.0, dist);
+        float spec = pow(max(dot(normal, lightDir), 0.0), 3.2);
+        float rim = smoothstep(-2.4, -0.25, dist) * (1.0 - smoothstep(-0.25, 1.0, dist));
+        float fresnel = pow(smoothstep(-16.0, 0.0, dist), 1.85);
 
-        // Subtle chromatic dispersion tint along outer rim
+        // Crisp chromatic edge refraction tint along bevel rim
         half3 dispTint = half3(
-            0.98 + 0.08 * normal.x,
-            0.96,
-            0.98 - 0.08 * normal.x
+            0.99 + 0.07 * normal.x,
+            0.97,
+            0.99 - 0.07 * normal.x
         );
 
         half3 baseTint = uTintColor.rgb;
-        float bodyAlpha = mix(0.20, 0.44, 1.0 - uIsDarkBehind) * uTintColor.a;
-        float rimAlpha = rim * (0.28 + 0.55 * spec);
-        float topSheen = max(0.0, -normal.y) * edgeGlow * 0.14;
+        float bodyAlpha = mix(0.16, 0.38, 1.0 - uIsDarkBehind) * uTintColor.a;
+        float rimAlpha = rim * (0.34 + 0.56 * spec);
+        float topSheen = max(0.0, -normal.y) * fresnel * 0.16;
 
-        half3 outRgb = mix(baseTint, dispTint, half(clamp(rim + topSheen, 0.0, 1.0)));
-        float outAlpha = clamp(bodyAlpha + rimAlpha + topSheen, 0.0, 0.92) * alphaMask;
+        half3 outRgb = mix(baseTint, dispTint, half(clamp(rim + topSheen * 1.4, 0.0, 1.0)));
+        float outAlpha = clamp(bodyAlpha + rimAlpha + topSheen, 0.0, 0.94) * alphaMask;
         return half4(outRgb * outAlpha, outAlpha);
     }
   """
 
   /**
-   * Album-reactive animated fluid mesh gradient AGSL shader.
+   * Album-reactive animated Liquid Aurora Mesh AGSL shader (zero-strobe, rich saturated jewel tones).
    */
   const val MESH_GRADIENT_AGSL: String = """
     uniform float2 uResolution;
@@ -211,18 +211,18 @@ object LiquidGlassShader {
 
     half4 main(float2 fragCoord) {
         float2 uv = fragCoord / max(uResolution, float2(1.0));
-        float t = uTime * 0.35;
-        float pulse = 1.0 + clamp(uEnergy, 0.0, 1.0) * 0.32;
+        float t = uTime * 0.24;
+        float gentleBreath = 1.0 + clamp(uEnergy, 0.0, 1.0) * 0.08;
 
-        float2 p0 = float2(0.22 + 0.18 * sin(t * 1.1), 0.25 + 0.16 * cos(t * 0.9));
-        float2 p1 = float2(0.78 + 0.15 * cos(t * 0.8), 0.28 + 0.20 * sin(t * 1.3));
-        float2 p2 = float2(0.28 + 0.22 * cos(t * 1.4), 0.78 + 0.14 * sin(t * 0.7));
-        float2 p3 = float2(0.76 + 0.16 * sin(t * 1.0), 0.75 + 0.18 * cos(t * 1.2));
+        float2 p0 = float2(0.24 + 0.14 * sin(t * 0.90), 0.22 + 0.12 * cos(t * 0.72));
+        float2 p1 = float2(0.78 + 0.13 * cos(t * 0.68), 0.28 + 0.14 * sin(t * 0.96));
+        float2 p2 = float2(0.26 + 0.15 * cos(t * 0.84), 0.76 + 0.12 * sin(t * 0.64));
+        float2 p3 = float2(0.74 + 0.14 * sin(t * 0.78), 0.74 + 0.13 * cos(t * 0.88));
 
-        float w0 = exp(-dot(uv - p0, uv - p0) * (2.6 / pulse));
-        float w1 = exp(-dot(uv - p1, uv - p1) * (2.4 / pulse));
-        float w2 = exp(-dot(uv - p2, uv - p2) * (2.5 / pulse));
-        float w3 = exp(-dot(uv - p3, uv - p3) * (2.3 / pulse));
+        float w0 = exp(-dot(uv - p0, uv - p0) * (2.1 / gentleBreath));
+        float w1 = exp(-dot(uv - p1, uv - p1) * (1.95 / gentleBreath));
+        float w2 = exp(-dot(uv - p2, uv - p2) * (2.05 / gentleBreath));
+        float w3 = exp(-dot(uv - p3, uv - p3) * (1.90 / gentleBreath));
         float wSum = max(w0 + w1 + w2 + w3, 0.001);
 
         half3 blended = (
@@ -232,9 +232,8 @@ object LiquidGlassShader {
             uColor3.rgb * half(w3)
         ) / half(wSum);
 
-        // Deepen contrast for dark mode or brighten into pastel mist for light mode
-        half3 anchor = uIsDark > 0.5 ? half3(0.035, 0.04, 0.065) : half3(0.94, 0.95, 0.98);
-        float mixAmt = uIsDark > 0.5 ? (0.48 + 0.24 * clamp(uEnergy, 0.0, 1.0)) : 0.38;
+        half3 anchor = uIsDark > 0.5 ? half3(0.032, 0.036, 0.056) : half3(0.95, 0.96, 0.985);
+        float mixAmt = uIsDark > 0.5 ? (0.76 + 0.04 * clamp(uEnergy, 0.0, 1.0)) : 0.42;
         half3 finalCol = mix(anchor, blended, half(mixAmt));
         return half4(finalCol, 1.0);
     }

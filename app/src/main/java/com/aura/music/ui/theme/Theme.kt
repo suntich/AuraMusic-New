@@ -44,7 +44,7 @@ val AuraTypography =
         fontWeight = FontWeight.Bold,
         fontSize = 32.sp,
         lineHeight = 38.sp,
-        letterSpacing = (-0.4).sp,
+        letterSpacing = (-0.6).sp,
       ),
     headlineMedium =
       TextStyle(
@@ -52,6 +52,7 @@ val AuraTypography =
         fontWeight = FontWeight.Bold,
         fontSize = 24.sp,
         lineHeight = 30.sp,
+        letterSpacing = (-0.3).sp,
       ),
     titleLarge =
       TextStyle(
@@ -59,6 +60,7 @@ val AuraTypography =
         fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp,
         lineHeight = 26.sp,
+        letterSpacing = (-0.2).sp,
       ),
     titleMedium =
       TextStyle(
@@ -87,6 +89,7 @@ val AuraTypography =
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 14.sp,
+        fontFeatureSettings = "tnum",
       ),
   )
 

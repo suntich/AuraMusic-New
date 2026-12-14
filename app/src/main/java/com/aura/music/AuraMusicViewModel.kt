@@ -283,6 +283,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     )
 
   private var lastBroadcastLineId: String? = null
+  private var lastPaletteKey: String? = null
   private var sleepTimerJob: Job? = null
   private var qqPollJob: Job? = null
   private var sleepEndTrackId: String? = null
@@ -301,6 +302,16 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
 
     playerManager.trackUriResolver = { playable ->
       qqMusicManager.resolveStreamUrl(playable.uriString)
+    }
+    playerManager.trackCookieProvider = { playable ->
+      if (playable.uriString.startsWith("qqmusic://")) {
+        qqMusicManager.getCookieHeader()
+      } else {
+        null
+      }
+    }
+    playerManager.onStreamFailure = { playable ->
+      qqMusicManager.invalidateStreamCache(playable.uriString)
     }
 
     // Bind MediaController to MediaSessionService up front so background playback never loses foreground protection
@@ -356,7 +367,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    // Keep global color theme synchronized with active track cover OR featured library album cover when idle
+    // Keep global color theme synchronized with active track cover OR featured library album cover when idle (strictly keyed & cached)
     viewModelScope.launch(safeHandler) {
       combine(
         playbackState.map { it.currentTrack }.distinctUntilChanged { a, b ->
@@ -364,14 +375,14 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
         },
         albums,
         tracks,
-        settingsState.map { it.appearanceMode to it.dynamicAlbumTheme }.distinctUntilChanged(),
-      ) { curTrack, albumList, trackList, _ ->
+        settingsState.map { (it.appearanceMode != AppearanceMode.FROSTED_LIGHT) to it.dynamicAlbumTheme }.distinctUntilChanged(),
+      ) { curTrack, albumList, trackList, (isDark, _) ->
         val fallbackCover =
           albumList.firstOrNull { !it.staticCoverPath.isNullOrBlank() }?.staticCoverPath
             ?: trackList.firstOrNull { !it.coverPath.isNullOrBlank() }?.coverPath
-        curTrack?.coverPath ?: fallbackCover
-      }.distinctUntilChanged().collect { coverPath ->
-        updateMeshPaletteForTrack(coverPath)
+        Triple(curTrack?.id ?: "__idle__", curTrack?.coverPath ?: fallbackCover, isDark)
+      }.distinctUntilChanged().collect { (trackKey, coverPath, _) ->
+        updateMeshPaletteForTrack(coverPath, trackId = trackKey)
       }
     }
 
@@ -509,7 +520,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
       if (!outcome.coverFilePath.isNullOrBlank()) {
         trackDao.updateCoverPath(playable.id, outcome.coverFilePath!!)
         albumDao.updateStaticCover(albumKey, outcome.coverFilePath!!)
-        updateMeshPaletteForTrack(outcome.coverFilePath)
+        updateMeshPaletteForTrack(outcome.coverFilePath, trackId = playable.id)
       }
       if (outcome.matchedPluginName != null) {
         val tagInfo =
@@ -541,7 +552,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
           },
         )
       if (!result.staticCoverPath.isNullOrBlank()) {
-        updateMeshPaletteForTrack(result.staticCoverPath)
+        updateMeshPaletteForTrack(result.staticCoverPath, trackId = playable.id)
       }
       if (!result.animatedCoverPath.isNullOrBlank() && !result.fromLocalCache) {
         showMessage(
@@ -601,9 +612,22 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     }
   }
 
-  private fun updateMeshPaletteForTrack(coverPath: String?) {
+  private fun updateMeshPaletteForTrack(
+    coverPath: String?,
+    trackId: String? = playbackState.value.currentTrack?.id,
+  ) {
+    val isDark = settingsState.value.appearanceMode != AppearanceMode.FROSTED_LIGHT
+    val cacheKey = "${trackId ?: "__idle__"}|${coverPath ?: "__default__"}"
+    val fullKey = "$cacheKey|$isDark"
+    if (lastPaletteKey == fullKey) return
+    lastPaletteKey = fullKey
+
+    AlbumPaletteExtractor.getCached(cacheKey, isDark)?.let { cached ->
+      _meshPalette.value = cached
+      return
+    }
+
     viewModelScope.launch(Dispatchers.IO + safeHandler) {
-      val isDark = settingsState.value.appearanceMode != AppearanceMode.FROSTED_LIGHT
       val bmp: Bitmap? =
         runCatching {
           when {
@@ -640,7 +664,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
           )
         }.getOrNull()
 
-      _meshPalette.value = AlbumPaletteExtractor.extractFromBitmap(bmp, isDark)
+      _meshPalette.value = AlbumPaletteExtractor.extractFromBitmap(bmp, isDark, cacheKey = cacheKey)
       if (bmp != null && !bmp.isRecycled) {
         runCatching { bmp.recycle() }
       }

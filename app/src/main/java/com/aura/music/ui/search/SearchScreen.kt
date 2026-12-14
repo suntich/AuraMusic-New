@@ -1,6 +1,7 @@
 package com.aura.music.ui.search
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,15 +51,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aura.automix.TrackAudioFeatures
-import com.aura.liquidglass.AdaptiveLuminance
 import com.aura.liquidglass.LiquidGlassPillButton
-import com.aura.liquidglass.LiquidGlassStyle
 import com.aura.liquidglass.gelPress
-import com.aura.liquidglass.liquidGlass
 import com.aura.music.data.AlbumEntity
 import com.aura.music.data.TrackEntity
 import com.aura.music.qq.QqSessionState
 import com.aura.music.qq.QqTrackItem
+import com.aura.music.ui.components.InsetGroupedSection
 import com.aura.music.ui.components.TrackArtworkBox
 import com.aura.music.ui.i18n.LocalAuraStrings
 import kotlin.math.roundToInt
@@ -94,7 +93,8 @@ fun SearchScreen(
   val fg = MaterialTheme.colorScheme.onBackground
   val subFg = MaterialTheme.colorScheme.onSurfaceVariant
   val accent = MaterialTheme.colorScheme.primary
-  val cardTint = if (isDarkTheme) Color(0xAA171B26) else Color(0xDCFFFFFF)
+  val surfaceBg = if (isDarkTheme) Color(0xD6141722) else Color(0xF2FFFFFF)
+  val hairlineColor = if (isDarkTheme) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f)
 
   val distinctTracks = remember(tracks) { tracks.distinctBy { it.id } }
   val animatedAlbumKeys =
@@ -152,20 +152,20 @@ fun SearchScreen(
       )
     }
 
-    // 液态玻璃搜索框
+    // 简洁 SwiftUI 风格搜索栏
     item {
       Row(
         modifier =
           Modifier
             .fillMaxWidth()
-            .height(52.dp)
-            .liquidGlass(
-              style = LiquidGlassStyle(cornerRadius = 26.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
-            )
-            .padding(horizontal = 16.dp),
+            .height(48.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(surfaceBg)
+            .border(0.6.dp, hairlineColor, RoundedCornerShape(16.dp))
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Icon(Icons.Rounded.Search, contentDescription = s.navSearch, tint = accent, modifier = Modifier.size(20.dp))
+        Icon(Icons.Rounded.Search, contentDescription = s.navSearch, tint = accent, modifier = Modifier.size(19.dp))
         Spacer(Modifier.width(10.dp))
         Box(modifier = Modifier.weight(1f)) {
           if (query.isEmpty()) {
@@ -221,13 +221,14 @@ fun SearchScreen(
       LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(SearchFilterChip.entries) { chip ->
           val selected = selectedFilter == chip
-          val tint = if (selected) accent.copy(alpha = 0.25f) else cardTint
+          val chipBg = if (selected) accent.copy(alpha = if (isDarkTheme) 0.22f else 0.14f) else surfaceBg
+          val chipBorder = if (selected) accent.copy(alpha = 0.45f) else hairlineColor
           Row(
             modifier =
               Modifier
-                .liquidGlass(
-                  style = LiquidGlassStyle(cornerRadius = 18.dp, tintColor = tint, isDarkBehind = isDarkTheme)
-                )
+                .clip(RoundedCornerShape(14.dp))
+                .background(chipBg)
+                .border(0.75.dp, chipBorder, RoundedCornerShape(14.dp))
                 .gelPress { selectedFilter = chip }
                 .padding(horizontal = 14.dp, vertical = 9.dp)
                 .testTag("search_chip_${chip.name}"),
@@ -261,29 +262,29 @@ fun SearchScreen(
       }
       itemsIndexed(qqSearchResults, key = { _, item -> "qq_${item.songMid}" }) { idx, item ->
         val isActive = "qq_${item.songMid}" == activeTrackId
-        val rowTint = if (isActive) accent.copy(alpha = 0.22f) else cardTint
-        val rowFg = AdaptiveLuminance.adaptiveForeground(rowTint)
+        val rowBg =
+          if (isActive) accent.copy(alpha = if (isDarkTheme) 0.16f else 0.11f)
+          else surfaceBg.copy(alpha = if (isDarkTheme) 0.78f else 0.88f)
         Row(
           modifier =
             Modifier
               .fillMaxWidth()
-              .liquidGlass(
-                style = LiquidGlassStyle(cornerRadius = 18.dp, tintColor = rowTint, isDarkBehind = isDarkTheme)
-              )
-              .gelPress { onPlayQqTracks(qqSearchResults, idx) }
-              .padding(10.dp)
+              .clip(RoundedCornerShape(14.dp))
+              .background(rowBg)
+              .gelPress(pressedScale = 0.985f) { onPlayQqTracks(qqSearchResults, idx) }
+              .padding(horizontal = 12.dp, vertical = 10.dp)
               .testTag("qq_search_row_${item.songMid}"),
           verticalAlignment = Alignment.CenterVertically,
         ) {
           TrackArtworkBox(
             coverPath = item.coverUrl,
-            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)),
+            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(11.dp)),
           )
           Spacer(Modifier.width(12.dp))
           Column(modifier = Modifier.weight(1f)) {
             Text(
               text = item.title,
-              color = if (isActive) accent else rowFg,
+              color = if (isActive) accent else fg,
               fontSize = 14.sp,
               fontWeight = FontWeight.SemiBold,
               maxLines = 1,
@@ -291,7 +292,7 @@ fun SearchScreen(
             )
             Text(
               text = "${item.artist} · ${item.album}",
-              color = rowFg.copy(alpha = 0.68f),
+              color = subFg,
               fontSize = 12.sp,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
@@ -308,29 +309,28 @@ fun SearchScreen(
         Text(s.albumPackagesCount(matchedAlbums.size), style = MaterialTheme.typography.titleMedium, color = fg)
       }
       items(matchedAlbums.take(10), key = { it.albumKey }) { album ->
-        val rowFg = AdaptiveLuminance.adaptiveForeground(cardTint)
         Row(
           modifier =
             Modifier
               .fillMaxWidth()
-              .liquidGlass(
-                style = LiquidGlassStyle(cornerRadius = 18.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
-              )
-              .gelPress { onOpenAlbum(album.albumKey) }
-              .padding(10.dp),
+              .clip(RoundedCornerShape(14.dp))
+              .background(surfaceBg.copy(alpha = if (isDarkTheme) 0.78f else 0.88f))
+              .gelPress(pressedScale = 0.985f) { onOpenAlbum(album.albumKey) }
+              .padding(horizontal = 12.dp, vertical = 10.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
           TrackArtworkBox(
             coverPath = album.staticCoverPath,
-            modifier = Modifier.size(50.dp).clip(RoundedCornerShape(13.dp)),
+            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(11.dp)),
           )
           Spacer(Modifier.width(12.dp))
           Column(modifier = Modifier.weight(1f)) {
-            Text(album.albumName, color = rowFg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
+            Text(album.albumName, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
             Text(
               "${album.albumArtist} · ${s.playlistTracksCount(album.trackCount)}",
-              color = rowFg.copy(alpha = 0.68f),
+              color = subFg,
               fontSize = 12.sp,
+              style = TextStyle(fontFeatureSettings = "tnum"),
               maxLines = 1,
             )
           }
@@ -350,50 +350,46 @@ fun SearchScreen(
 
     if (matchedTracks.isEmpty()) {
       item {
-        Box(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .liquidGlass(
-                style = LiquidGlassStyle(cornerRadius = 22.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
-              )
-              .padding(24.dp),
-          contentAlignment = Alignment.Center,
-        ) {
-          Text(
-            text = if (distinctTracks.isEmpty()) s.searchEmptyTracks else s.searchNoResult,
-            color = subFg,
-            fontSize = 13.sp,
-          )
+        InsetGroupedSection(isDarkTheme = isDarkTheme) {
+          Box(
+            modifier = Modifier.fillMaxWidth().padding(24.dp),
+            contentAlignment = Alignment.Center,
+          ) {
+            Text(
+              text = if (distinctTracks.isEmpty()) s.searchEmptyTracks else s.searchNoResult,
+              color = subFg,
+              fontSize = 13.sp,
+            )
+          }
         }
       }
     } else {
       itemsIndexed(matchedTracks, key = { _, t -> t.id }) { idx, track ->
         val isActive = track.id == activeTrackId
         val feat = features[track.id]
-        val rowTint = if (isActive) accent.copy(alpha = 0.22f) else cardTint
-        val rowFg = AdaptiveLuminance.adaptiveForeground(rowTint)
+        val rowBg =
+          if (isActive) accent.copy(alpha = if (isDarkTheme) 0.16f else 0.11f)
+          else surfaceBg.copy(alpha = if (isDarkTheme) 0.78f else 0.88f)
 
         Row(
           modifier =
             Modifier
               .fillMaxWidth()
-              .liquidGlass(
-                style = LiquidGlassStyle(cornerRadius = 18.dp, tintColor = rowTint, isDarkBehind = isDarkTheme)
-              )
-              .gelPress { onPlayQueue(matchedTracks, idx) }
-              .padding(10.dp),
+              .clip(RoundedCornerShape(14.dp))
+              .background(rowBg)
+              .gelPress(pressedScale = 0.985f) { onPlayQueue(matchedTracks, idx) }
+              .padding(horizontal = 12.dp, vertical = 10.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
           TrackArtworkBox(
             coverPath = track.coverPath,
-            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)),
+            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(11.dp)),
           )
           Spacer(Modifier.width(12.dp))
           Column(modifier = Modifier.weight(1f)) {
             Text(
               text = track.title,
-              color = if (isActive) accent else rowFg,
+              color = if (isActive) accent else fg,
               fontSize = 14.sp,
               fontWeight = FontWeight.SemiBold,
               maxLines = 1,
@@ -401,7 +397,7 @@ fun SearchScreen(
             )
             Text(
               text = "${track.artist} · ${track.album}",
-              color = rowFg.copy(alpha = 0.68f),
+              color = subFg,
               fontSize = 12.sp,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,

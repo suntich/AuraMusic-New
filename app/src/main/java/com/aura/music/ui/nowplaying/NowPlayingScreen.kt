@@ -1,12 +1,7 @@
 package com.aura.music.ui.nowplaying
 
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.media.AudioManager
 import android.net.Uri
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -19,12 +14,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -53,12 +46,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.automirrored.rounded.VolumeDown
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -74,7 +67,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -85,15 +77,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -102,6 +97,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -137,15 +133,11 @@ enum class NowPlayingTab { COVER, LYRICS, QUEUE }
 
 /**
  * 1:1 Apple Music (iOS 27 Liquid Glass) Fullscreen Now Playing Screen + AMLL 60fps Engine:
- * - Strict 3-section locked viewport (`fillMaxSize()`, no page scroll):
- *   1. Fixed top centered pill grabber (swipe-down or tap to dismiss)
- *   2. Center stage (`weight(1f)`) smoothly crossfading between Cover Art / AMLL Lyrics / Queue
- *      (Landscape/wide `>= 900.dp` switches to 2-column layout: Left = Cover + Deck, Right = AMLL Lyrics)
- *   3. Fixed lower deck: Info bar (Title/Artist + ONLY Favorite Star & `•••` button) ->
- *      Isolated 60fps elastic scrubber + elapsed/`-remaining` + plain centered micro-label ->
- *      3 transport buttons (Prev | Play/Pause | Next) -> System volume row ->
- *      Strictly 3 bottom utility buttons (`Lyrics | AirPlay / Audio Output | Queue`)
- * - Anchored Liquid Glass floating popover for `•••` (Quality, Speed, EQ, Sleep Timer, Lyrics & AI Translate, Track Actions)
+ * - Full-bleed edge-to-edge animated cover melting smoothly via DstIn alpha mask into the aurora mesh
+ * - Clean sticky mini header in Lyrics & Queue modes with Star & `•••` Liquid Glass circles
+ * - Ultra-clean Lyrics canvas (all secondary options live in `•••` popover)
+ * - 1:1 Lower Control Deck: Info bar (Cover mode) -> Elastic scrubber + elapsed / Codec Pill / -remaining ->
+ *   3 transport buttons (`<<` | `▶/❚❚` | `>>`) -> Strictly 3 bottom utility icons (`Lyrics | AirPlay | Queue`)
  */
 @Composable
 fun NowPlayingScreen(
@@ -208,7 +200,6 @@ fun NowPlayingScreen(
   var showManualSearchSheet by remember { mutableStateOf(false) }
   var showSleepTimerSheet by remember { mutableStateOf(false) }
   var showAddToPlaylistSheet by remember { mutableStateOf(false) }
-  var showOffsetControls by remember { mutableStateOf(false) }
   var shareLines by remember { mutableStateOf<List<LyricLine>?>(null) }
 
   BackHandler(enabled = showMoreMenuSheet) {
@@ -222,50 +213,19 @@ fun NowPlayingScreen(
     label = "nowPlayingDrag",
   )
 
-  // Live Android STREAM_MUSIC Volume Sync
-  val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
-  val maxVolume = remember(audioManager) { (audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15).coerceAtLeast(1) }
-  var volumeFraction by remember {
-    val cur = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 8
-    mutableFloatStateOf((cur.toFloat() / maxVolume.toFloat()).coerceIn(0f, 1f))
-  }
-
-  DisposableEffect(context, audioManager, maxVolume) {
-    val receiver =
-      object : BroadcastReceiver() {
-        override fun onReceive(ctx: Context?, intent: Intent?) {
-          if (intent?.action == "android.media.VOLUME_CHANGED_ACTION") {
-            val cur = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: return
-            volumeFraction = (cur.toFloat() / maxVolume.toFloat()).coerceIn(0f, 1f)
-          }
-        }
-      }
-    val filter = IntentFilter("android.media.VOLUME_CHANGED_ACTION")
-    runCatching {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-      } else {
-        context.registerReceiver(receiver, filter)
-      }
-    }
-    onDispose {
-      runCatching { context.unregisterReceiver(receiver) }
-    }
-  }
-
   val track = playbackState.currentTrack
   val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
   val subFg = fg.copy(alpha = 0.68f)
   val accent = MaterialTheme.colorScheme.primary
-  val liquidCircleBg = fg.copy(alpha = if (isDarkTheme) 0.16f else 0.09f)
-  val liquidCircleBorder = Color.White.copy(alpha = if (isDarkTheme) 0.24f else 0.48f)
-  val energyForMesh = if (lyricConfig.backgroundBreathingSync && playbackState.isPlaying) playbackState.audioEnergy else 0.1f
+  val liquidCircleBg = fg.copy(alpha = if (isDarkTheme) 0.16f else 0.10f)
+  val liquidCircleBorder = Color.White.copy(alpha = if (isDarkTheme) 0.26f else 0.56f)
+  val energyForMesh = if (lyricConfig.backgroundBreathingSync && playbackState.isPlaying) playbackState.audioEnergy else 0.08f
 
-  val fadeBottomBg: Color =
-    if (isDarkTheme) {
-      lerp(Color(0xFF0A0D18), meshPalette.secondary, 0.28f).copy(alpha = 0.96f)
-    } else {
-      lerp(Color(0xFFF3F6FC), meshPalette.tertiary, 0.14f)
+  val lyricSourceSummary =
+    remember(activeLyrics?.rawFormat, activeLyrics?.sourceType, s) {
+      activeLyrics?.let { lyr ->
+        "${lyr.rawFormat} · ${lyr.sourceType.localizedTitle(s)}"
+      }
     }
 
   val lyricsLabels =
@@ -303,67 +263,68 @@ fun NowPlayingScreen(
         val effectiveCoverMode = if (isWideLandscape) true else currentTab == NowPlayingTab.COVER
         val isImmersiveCover = !isWideLandscape && effectiveCoverMode && coverStyle == HalcyonCoverStyle.IMMERSIVE_LARGE
 
-        // iOS 27 Full-Bleed Immersive Animated Cover Layer (Edge-to-Edge behind top bar, melting downward)
+        // iOS 27 Immersive Blurred Cover Atmosphere Backdrop (softly blurred artwork halo dissolving via DstIn into aurora mesh; zero distortion on crisp foreground cover)
         if (isImmersiveCover) {
-          val artHeight = (maxHeight * 0.56f).coerceAtLeast(260.dp)
-          val artScale by
+          val haloHeight = (maxHeight * 0.62f).coerceAtLeast(300.dp)
+          val glowAlpha by
             animateFloatAsState(
-              targetValue = if (playbackState.isPlaying) 1.0f else 0.96f,
-              animationSpec = spring(dampingRatio = 0.72f, stiffness = 280f),
-              label = "immersiveScale",
+              targetValue = if (playbackState.isPlaying) 0.56f else 0.30f,
+              animationSpec = tween(600),
+              label = "immersiveGlow",
             )
+
           Box(
             modifier =
               Modifier
                 .fillMaxWidth()
-                .height(artHeight)
+                .height(haloHeight)
                 .align(Alignment.TopCenter)
-                .graphicsLayer {
-                  scaleX = artScale
-                  scaleY = artScale
+                .drawBehind {
+                  drawRect(
+                    brush =
+                      Brush.radialGradient(
+                        colors = listOf(meshPalette.primary.copy(alpha = glowAlpha), Color.Transparent),
+                        center = center,
+                        radius = size.maxDimension * 0.90f,
+                      )
+                  )
                 },
           ) {
-            AnimatedAlbumArtwork(
-              staticCoverPath = activeAlbum?.staticCoverPath ?: track?.coverPath,
-              animatedCoverPath = activeAlbum?.animatedCoverPath,
-              animatedCoverUrl = activeAlbum?.animatedCoverUrl,
-              isPlaying = playbackState.isPlaying,
-              modifier = Modifier.fillMaxSize(),
-            )
             Box(
               modifier =
                 Modifier
-                  .fillMaxWidth()
-                  .height(72.dp)
-                  .align(Alignment.TopCenter)
-                  .background(
-                    Brush.verticalGradient(
-                      listOf(Color.Black.copy(alpha = 0.36f), Color.Transparent)
+                  .fillMaxSize()
+                  .graphicsLayer {
+                    compositingStrategy = CompositingStrategy.Offscreen
+                    alpha = if (isDarkTheme) 0.72f else 0.52f
+                  }
+                  .drawWithContent {
+                    drawContent()
+                    drawRect(
+                      brush =
+                        Brush.verticalGradient(
+                          0.00f to Color.Black,
+                          0.44f to Color.Black,
+                          0.76f to Color.Black.copy(alpha = 0.42f),
+                          1.00f to Color.Transparent,
+                        ),
+                      blendMode = BlendMode.DstIn,
                     )
-                  ),
-            )
-            Box(
-              modifier =
-                Modifier
-                  .fillMaxWidth()
-                  .height(artHeight * 0.42f)
-                  .align(Alignment.BottomCenter)
-                  .background(
-                    Brush.verticalGradient(
-                      listOf(
-                        Color.Transparent,
-                        fadeBottomBg.copy(alpha = 0.52f),
-                        fadeBottomBg.copy(alpha = 0.92f),
-                        fadeBottomBg,
-                      )
-                    )
-                  ),
-            )
+                  },
+            ) {
+              TrackArtworkBox(
+                coverPath = activeAlbum?.staticCoverPath ?: track?.coverPath,
+                modifier =
+                  Modifier
+                    .fillMaxSize()
+                    .blur(radius = 52.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded),
+              )
+            }
           }
         }
 
         if (isWideLandscape) {
-          // Responsive Wide / Tablet / Landscape 2-Column Layout: Left = Cover + Controls, Right = Fullscreen AMLL Lyrics
+          // Responsive Wide / Tablet / Landscape 2-Column Layout
           Row(
             modifier =
               Modifier
@@ -448,14 +409,6 @@ fun NowPlayingScreen(
                 liquidCircleBg = liquidCircleBg,
                 liquidCircleBorder = liquidCircleBorder,
                 isDarkTheme = isDarkTheme,
-                volumeFraction = volumeFraction,
-                onVolumeChange = { frac ->
-                  volumeFraction = frac
-                  val targetStep = (frac * maxVolume).roundToInt().coerceIn(0, maxVolume)
-                  runCatching {
-                    audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, targetStep, 0)
-                  }
-                },
                 onToggleFavorite = { track?.id?.let(onToggleFavorite) },
                 onOpenMorePopover = { showMoreMenuSheet = true },
                 onSeekToMs = onSeekToMs,
@@ -484,21 +437,15 @@ fun NowPlayingScreen(
                 trackTitle = track?.title ?: s.selectTrackTitle,
                 trackArtist = track?.artist ?: "",
                 onSeekToMs = onSeekToMs,
-                onAdjustOffsetMs = onAdjustLyricOffset,
-                onResetOffsetMs = onResetLyricOffset,
-                onFetchWithLyrico = onFetchLyricsWithLyrico,
-                onManualSearchLyrics = { showManualSearchSheet = true },
                 onShareSelectedLyrics = { lines -> shareLines = lines },
                 labels = lyricsLabels,
-                showOffsetControlsExternal = showOffsetControls,
-                onToggleOffsetControlsExternal = { showOffsetControls = !showOffsetControls },
                 positionProvider = positionProvider,
                 isPlaying = playbackState.isPlaying,
               )
             }
           }
         } else {
-          // Handheld Portrait 1:1 Apple Music Locked 3-Section Viewport
+          // Handheld Portrait 1:1 Apple Music Locked Viewport
           Column(
             modifier =
               Modifier
@@ -521,22 +468,22 @@ fun NowPlayingScreen(
               },
             )
 
-            // Sticky 40dp Mini Header in Lyrics / Queue Mode
+            // Sticky Mini Header in Lyrics / Queue Mode (1:1 screenshot match: 46dp cover + Title/Artist + Star + •••)
             AnimatedVisibility(visible = currentTab != NowPlayingTab.COVER && track != null) {
               Row(
                 modifier =
                   Modifier
                     .fillMaxWidth()
-                    .padding(top = 2.dp, bottom = 10.dp),
+                    .padding(top = 2.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
                 TrackArtworkBox(
                   coverPath = activeAlbum?.staticCoverPath ?: track?.coverPath,
                   modifier =
                     Modifier
-                      .size(40.dp)
-                      .shadow(8.dp, RoundedCornerShape(8.dp))
-                      .clip(RoundedCornerShape(8.dp))
+                      .size(46.dp)
+                      .shadow(10.dp, RoundedCornerShape(10.dp))
+                      .clip(RoundedCornerShape(10.dp))
                       .gelPress { currentTab = NowPlayingTab.COVER },
                 )
                 Spacer(Modifier.width(12.dp))
@@ -545,33 +492,32 @@ fun NowPlayingScreen(
                     text = track?.title.orEmpty(),
                     color = fg,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
+                    fontSize = 16.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                   )
                   Text(
                     text = track?.artist.orEmpty(),
                     color = subFg,
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                   )
                 }
                 AppleLiquidCircleChip(
                   onClick = { track?.id?.let(onToggleFavorite) },
-                  bgColor = liquidCircleBg,
-                  borderColor = liquidCircleBorder,
+                  bgColor = if (isCurrentTrackFavorite) fg else liquidCircleBg,
+                  borderColor = if (isCurrentTrackFavorite) Color.Transparent else liquidCircleBorder,
                   contentDescription = s.favoriteLabel,
                   modifier = Modifier.testTag("sticky_favorite_btn"),
                 ) {
                   Icon(
                     imageVector = if (isCurrentTrackFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                     contentDescription = null,
-                    tint = if (isCurrentTrackFavorite) accent else fg,
+                    tint = if (isCurrentTrackFavorite) (if (isDarkTheme) Color(0xFF141824) else Color.White) else fg,
                     modifier = Modifier.size(18.dp),
                   )
                 }
-                Spacer(Modifier.width(6.dp))
                 AppleLiquidCircleChip(
                   onClick = { showMoreMenuSheet = true },
                   bgColor = liquidCircleBg,
@@ -589,7 +535,7 @@ fun NowPlayingScreen(
               }
             }
 
-            // Section 2: Center Stage (`weight(1f)`) with smooth crossfade; inactive layers do not compose or intercept
+            // Section 2: Center Stage (`weight(1f)`)
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
               AnimatedContent(
                 targetState = currentTab,
@@ -601,68 +547,29 @@ fun NowPlayingScreen(
               ) { tab ->
                 when (tab) {
                   NowPlayingTab.COVER -> {
-                    if (!isImmersiveCover) {
-                      FloatingRoundedCoverStage(
-                        trackId = track?.id,
-                        staticCoverPath = activeAlbum?.staticCoverPath ?: track?.coverPath,
-                        animatedCoverPath = activeAlbum?.animatedCoverPath,
-                        animatedCoverUrl = activeAlbum?.animatedCoverUrl,
-                        isPlaying = playbackState.isPlaying,
-                        primaryShadowColor = meshPalette.primary,
-                        onSkipNext = {
-                          haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                          onSkipNext()
-                        },
-                        onSkipPrevious = {
-                          haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                          onSkipPrevious()
-                        },
-                        onDragDelta = { dragOffsetY = (dragOffsetY + it).coerceAtLeast(0f) },
-                        onDragFinish = {
-                          if (dragOffsetY > 200f) onDismiss()
-                          dragOffsetY = 0f
-                        },
-                      )
-                    } else {
-                      var swipeAccumX by remember { mutableFloatStateOf(0f) }
-                      Box(
-                        modifier =
-                          Modifier
-                            .fillMaxSize()
-                            .pointerInput(track?.id) {
-                              detectVerticalDragGestures(
-                                onDragEnd = {
-                                  if (dragOffsetY > 200f) {
-                                    dragOffsetY = 0f
-                                    onDismiss()
-                                  } else {
-                                    dragOffsetY = 0f
-                                  }
-                                },
-                                onDragCancel = { dragOffsetY = 0f },
-                                onVerticalDrag = { _, dragAmount ->
-                                  dragOffsetY = (dragOffsetY + dragAmount).coerceAtLeast(0f)
-                                },
-                              )
-                            }
-                            .pointerInput(track?.id) {
-                              detectHorizontalDragGestures(
-                                onDragStart = { swipeAccumX = 0f },
-                                onHorizontalDrag = { _, dragAmount -> swipeAccumX += dragAmount },
-                                onDragEnd = {
-                                  if (swipeAccumX < -120f) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onSkipNext()
-                                  } else if (swipeAccumX > 120f) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onSkipPrevious()
-                                  }
-                                  swipeAccumX = 0f
-                                },
-                              )
-                            },
-                      )
-                    }
+                    // Render crisp static/animated cover preserving exact natural aspect ratio
+                    FloatingRoundedCoverStage(
+                      trackId = track?.id,
+                      staticCoverPath = activeAlbum?.staticCoverPath ?: track?.coverPath,
+                      animatedCoverPath = activeAlbum?.animatedCoverPath,
+                      animatedCoverUrl = activeAlbum?.animatedCoverUrl,
+                      isPlaying = playbackState.isPlaying,
+                      primaryShadowColor = meshPalette.primary,
+                      maxWidthFraction = if (isImmersiveCover) 0.94f else 0.88f,
+                      onSkipNext = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSkipNext()
+                      },
+                      onSkipPrevious = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSkipPrevious()
+                      },
+                      onDragDelta = { dragOffsetY = (dragOffsetY + it).coerceAtLeast(0f) },
+                      onDragFinish = {
+                        if (dragOffsetY > 200f) onDismiss()
+                        dragOffsetY = 0f
+                      },
+                    )
                   }
 
                   NowPlayingTab.LYRICS -> {
@@ -675,14 +582,8 @@ fun NowPlayingScreen(
                       trackTitle = track?.title ?: s.selectTrackTitle,
                       trackArtist = track?.artist ?: "",
                       onSeekToMs = onSeekToMs,
-                      onAdjustOffsetMs = onAdjustLyricOffset,
-                      onResetOffsetMs = onResetLyricOffset,
-                      onFetchWithLyrico = onFetchLyricsWithLyrico,
-                      onManualSearchLyrics = { showManualSearchSheet = true },
                       onShareSelectedLyrics = { lines -> shareLines = lines },
                       labels = lyricsLabels,
-                      showOffsetControlsExternal = showOffsetControls,
-                      onToggleOffsetControlsExternal = { showOffsetControls = !showOffsetControls },
                       positionProvider = positionProvider,
                       isPlaying = playbackState.isPlaying,
                     )
@@ -707,7 +608,7 @@ fun NowPlayingScreen(
               }
             }
 
-            // Section 3: Fixed Lower Control Deck
+            // Section 3: Fixed Lower Control Deck (1:1 Apple Music proportions)
             LowerControlDeck(
               playbackState = playbackState,
               positionProvider = positionProvider,
@@ -720,14 +621,6 @@ fun NowPlayingScreen(
               liquidCircleBg = liquidCircleBg,
               liquidCircleBorder = liquidCircleBorder,
               isDarkTheme = isDarkTheme,
-              volumeFraction = volumeFraction,
-              onVolumeChange = { frac ->
-                volumeFraction = frac
-                val targetStep = (frac * maxVolume).roundToInt().coerceIn(0, maxVolume)
-                runCatching {
-                  audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, targetStep, 0)
-                }
-              },
               onToggleFavorite = { track?.id?.let(onToggleFavorite) },
               onOpenMorePopover = { showMoreMenuSheet = true },
               onSeekToMs = onSeekToMs,
@@ -768,6 +661,8 @@ fun NowPlayingScreen(
         showTranslation = lyricConfig.showTranslation,
         showTransliteration = lyricConfig.showTransliteration,
         isTranslatingLyrics = isTranslatingLyrics,
+        lyricSourceSummary = lyricSourceSummary,
+        trackOffsetMs = trackOffsetMs,
         sleepTimerRemainingMs = sleepTimerRemainingMs,
         sleepAtEndOfTrack = sleepAtEndOfTrack,
         hasAlbum = resolvedAlbumKey.isNotBlank(),
@@ -787,10 +682,8 @@ fun NowPlayingScreen(
         },
         onToggleCoverStyle = onToggleCoverStyle,
         onOpenManualLyricSearch = { showManualSearchSheet = true },
-        onOpenLyricOffset = {
-          currentTab = NowPlayingTab.LYRICS
-          showOffsetControls = true
-        },
+        onAdjustLyricOffset = onAdjustLyricOffset,
+        onResetLyricOffset = onResetLyricOffset,
         onOpenLyricCustomization = {
           onDismiss()
           onOpenLyricCustomization()
@@ -916,7 +809,7 @@ private fun TopGrabberPill(
     modifier =
       Modifier
         .fillMaxWidth()
-        .height(34.dp)
+        .height(30.dp)
         .pointerInput(Unit) {
           detectVerticalDragGestures(
             onDragEnd = onDragFinish,
@@ -939,7 +832,7 @@ private fun TopGrabberPill(
           .width(38.dp)
           .height(5.dp)
           .clip(CircleShape)
-          .background(if (isImmersive) Color.White.copy(alpha = 0.62f) else fg.copy(alpha = 0.32f)),
+          .background(fg.copy(alpha = if (isImmersive) 0.45f else 0.30f)),
     )
   }
 }
@@ -952,13 +845,23 @@ private fun FloatingRoundedCoverStage(
   animatedCoverUrl: String?,
   isPlaying: Boolean,
   primaryShadowColor: Color,
+  maxWidthFraction: Float = 0.88f,
   onSkipNext: () -> Unit,
   onSkipPrevious: () -> Unit,
   onDragDelta: (Float) -> Unit,
   onDragFinish: () -> Unit,
 ) {
   var swipeAccumX by remember { mutableFloatStateOf(0f) }
-  Box(
+  var detectedAspectRatio by remember(trackId, staticCoverPath, animatedCoverPath, animatedCoverUrl) {
+    mutableFloatStateOf(1f)
+  }
+  val smoothAspectRatio by animateFloatAsState(
+    targetValue = detectedAspectRatio.coerceIn(0.45f, 2.2f),
+    animationSpec = spring(dampingRatio = 0.85f, stiffness = 280f),
+    label = "coverNaturalAspectRatio",
+  )
+
+  BoxWithConstraints(
     modifier =
       Modifier
         .fillMaxSize()
@@ -985,34 +888,43 @@ private fun FloatingRoundedCoverStage(
     val artScale by
       animateFloatAsState(
         targetValue = if (isPlaying) 1.0f else 0.78f,
-        animationSpec = spring(dampingRatio = 0.66f, stiffness = 290f),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 320f),
         label = "amCoverScale",
       )
     val shadowElev by
       animateDpAsState(
         targetValue = if (isPlaying) 28.dp else 4.dp,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 280f),
+        animationSpec = spring(dampingRatio = 0.74f, stiffness = 300f),
         label = "amCoverShadow",
       )
+
+    // Fit tightly inside available vertical & horizontal bounds while strictly honoring natural aspect ratio
+    val maxW = maxWidth * maxWidthFraction
+    val maxH = (maxHeight * 0.94f).coerceAtLeast(160.dp)
+    val widthFromHeight = maxH * smoothAspectRatio
+    val targetBaseW = minOf(maxW, widthFromHeight)
+    val scaledW = (targetBaseW * artScale).coerceAtLeast(120.dp)
 
     Box(
       modifier =
         Modifier
-          .fillMaxWidth((0.90f * artScale).coerceIn(0.45f, 1f))
-          .aspectRatio(1f)
+          .width(scaledW)
+          .aspectRatio(smoothAspectRatio)
           .shadow(
             elevation = shadowElev,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             ambientColor = primaryShadowColor,
             spotColor = primaryShadowColor,
           )
-          .clip(RoundedCornerShape(14.dp)),
+          .clip(RoundedCornerShape(16.dp)),
     ) {
       AnimatedAlbumArtwork(
         staticCoverPath = staticCoverPath,
         animatedCoverPath = animatedCoverPath,
         animatedCoverUrl = animatedCoverUrl,
         isPlaying = isPlaying,
+        preserveAspectRatio = true,
+        onAspectRatioDetected = { ratio -> detectedAspectRatio = ratio },
         modifier = Modifier.fillMaxSize(),
       )
     }
@@ -1034,52 +946,39 @@ private fun PlayingNextQueueView(
   onPlayQueueIndex: (Int) -> Unit,
 ) {
   val s = LocalAuraStrings.current
+  val total = playbackState.queue.size
+  val displayIdx = if (total > 0) (playbackState.currentIndex.coerceAtLeast(0) + 1) else 0
+  val invertedIcon = if (isDarkTheme) Color(0xFF141824) else Color.White
+
   Column(modifier = Modifier.fillMaxSize()) {
     Row(
       modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-      Text(
-        text = s.playingNextHeader,
-        color = fg,
-        fontSize = 16.sp,
-        fontWeight = FontWeight.Bold,
-      )
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        AppleLiquidCircleChip(
-          onClick = onToggleShuffle,
-          bgColor = if (playbackState.isShuffleEnabled) accent.copy(alpha = 0.28f) else liquidCircleBg,
-          borderColor = liquidCircleBorder,
-          contentDescription = s.shuffleLabel,
-          modifier = Modifier.testTag("now_playing_shuffle"),
-        ) {
-          Icon(
-            Icons.Rounded.Shuffle,
-            contentDescription = null,
-            tint = if (playbackState.isShuffleEnabled) accent else fg,
-            modifier = Modifier.size(18.dp),
+      Column {
+        Text(
+          text = s.playingNextHeader,
+          color = fg,
+          fontSize = 18.sp,
+          fontWeight = FontWeight.Bold,
+        )
+        if (total > 0) {
+          Text(
+            text = "$displayIdx / $total",
+            color = subFg,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
           )
         }
-        AppleLiquidCircleChip(
-          onClick = onCycleRepeatMode,
-          bgColor = if (playbackState.repeatMode != RepeatMode.OFF) accent.copy(alpha = 0.28f) else liquidCircleBg,
-          borderColor = liquidCircleBorder,
-          contentDescription = s.repeatLabel,
-          modifier = Modifier.testTag("now_playing_repeat"),
-        ) {
-          Icon(
-            imageVector = if (playbackState.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-            contentDescription = null,
-            tint = if (playbackState.repeatMode != RepeatMode.OFF) accent else fg,
-            modifier = Modifier.size(18.dp),
-          )
-        }
+      }
+      Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         AppleLiquidCircleChip(
           onClick = onCycleTransitionMode,
           bgColor = if (playbackState.transitionMode == TransitionMode.AUTO_MIX) accent.copy(alpha = 0.28f) else liquidCircleBg,
           borderColor = liquidCircleBorder,
           contentDescription = s.transitionModeMenu,
+          circleSize = 36.dp,
           modifier = Modifier.testTag("now_playing_transition_toggle"),
         ) {
           Icon(
@@ -1089,28 +988,61 @@ private fun PlayingNextQueueView(
             modifier = Modifier.size(18.dp),
           )
         }
+        AppleLiquidCircleChip(
+          onClick = onToggleShuffle,
+          bgColor = if (playbackState.isShuffleEnabled) fg else liquidCircleBg,
+          borderColor = if (playbackState.isShuffleEnabled) Color.Transparent else liquidCircleBorder,
+          contentDescription = s.shuffleLabel,
+          circleSize = 36.dp,
+          modifier = Modifier.testTag("now_playing_shuffle"),
+        ) {
+          Icon(
+            Icons.Rounded.Shuffle,
+            contentDescription = null,
+            tint = if (playbackState.isShuffleEnabled) invertedIcon else fg,
+            modifier = Modifier.size(18.dp),
+          )
+        }
+        AppleLiquidCircleChip(
+          onClick = onCycleRepeatMode,
+          bgColor = if (playbackState.repeatMode != RepeatMode.OFF) fg else liquidCircleBg,
+          borderColor = if (playbackState.repeatMode != RepeatMode.OFF) Color.Transparent else liquidCircleBorder,
+          contentDescription = s.repeatLabel,
+          circleSize = 36.dp,
+          modifier = Modifier.testTag("now_playing_repeat"),
+        ) {
+          Icon(
+            imageVector = if (playbackState.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+            contentDescription = null,
+            tint = if (playbackState.repeatMode != RepeatMode.OFF) invertedIcon else fg,
+            modifier = Modifier.size(18.dp),
+          )
+        }
       }
     }
 
     LazyColumn(
       modifier = Modifier.fillMaxSize(),
       contentPadding = PaddingValues(vertical = 4.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
       itemsIndexed(playbackState.queue) { idx, qTrack ->
         val isCur = idx == playbackState.currentIndex
-        val qTint =
-          if (isCur) accent.copy(alpha = 0.28f)
-          else if (isDarkTheme) Color(0x661A1E2B) else Color(0xB8FFFFFF)
+        val rowBg =
+          when {
+            isCur && isDarkTheme -> Color(0x26FFFFFF)
+            isCur -> Color(0xCCFFFFFF)
+            else -> Color.Transparent
+          }
+        val rowMod =
+          Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(rowBg)
+            .gelPress { onPlayQueueIndex(idx) }
+            .padding(horizontal = 10.dp, vertical = 8.dp)
         Row(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .liquidGlass(
-                style = LiquidGlassStyle(cornerRadius = 14.dp, tintColor = qTint, isDarkBehind = isDarkTheme)
-              )
-              .gelPress { onPlayQueueIndex(idx) }
-              .padding(10.dp),
+          modifier = rowMod,
           verticalAlignment = Alignment.CenterVertically,
         ) {
           TrackArtworkBox(
@@ -1121,20 +1053,27 @@ private fun PlayingNextQueueView(
           Column(modifier = Modifier.weight(1f)) {
             Text(
               qTrack.title,
-              color = if (isCur) accent else fg,
-              fontWeight = FontWeight.SemiBold,
-              fontSize = 14.sp,
+              color = fg,
+              fontWeight = if (isCur) FontWeight.Bold else FontWeight.SemiBold,
+              fontSize = 15.sp,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )
             Text(
               qTrack.artist,
               color = subFg,
-              fontSize = 12.sp,
+              fontSize = 13.sp,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )
           }
+          Spacer(Modifier.width(8.dp))
+          Icon(
+            imageVector = Icons.Rounded.Menu,
+            contentDescription = null,
+            tint = fg.copy(alpha = 0.34f),
+            modifier = Modifier.size(20.dp),
+          )
         }
       }
     }
@@ -1154,8 +1093,6 @@ private fun LowerControlDeck(
   liquidCircleBg: Color,
   liquidCircleBorder: Color,
   isDarkTheme: Boolean,
-  volumeFraction: Float,
-  onVolumeChange: (Float) -> Unit,
   onToggleFavorite: () -> Unit,
   onOpenMorePopover: () -> Unit,
   onSeekToMs: (Long) -> Unit,
@@ -1168,8 +1105,9 @@ private fun LowerControlDeck(
 ) {
   val s = LocalAuraStrings.current
   val track = playbackState.currentTrack
+  val invertedIcon = if (isDarkTheme) Color(0xFF141824) else Color.White
 
-  Column(modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+  Column(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
     if (showInfoBar) {
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1179,7 +1117,7 @@ private fun LowerControlDeck(
           Text(
             text = track?.title ?: s.selectTrackTitle,
             color = fg,
-            fontSize = 21.sp,
+            fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1197,19 +1135,18 @@ private fun LowerControlDeck(
           Spacer(Modifier.width(8.dp))
           AppleLiquidCircleChip(
             onClick = onToggleFavorite,
-            bgColor = liquidCircleBg,
-            borderColor = liquidCircleBorder,
+            bgColor = if (isCurrentTrackFavorite) fg else liquidCircleBg,
+            borderColor = if (isCurrentTrackFavorite) Color.Transparent else liquidCircleBorder,
             contentDescription = s.favoriteLabel,
             modifier = Modifier.testTag("cover_favorite_btn"),
           ) {
             Icon(
               imageVector = if (isCurrentTrackFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
               contentDescription = null,
-              tint = if (isCurrentTrackFavorite) accent else fg,
+              tint = if (isCurrentTrackFavorite) invertedIcon else fg,
               modifier = Modifier.size(19.dp),
             )
           }
-          Spacer(Modifier.width(2.dp))
           AppleLiquidCircleChip(
             onClick = onOpenMorePopover,
             bgColor = liquidCircleBg,
@@ -1226,10 +1163,10 @@ private fun LowerControlDeck(
           }
         }
       }
-      Spacer(Modifier.height(6.dp))
+      Spacer(Modifier.height(8.dp))
     }
 
-    // Isolated 60fps Scrubber + Time Row (outer NowPlayingScreen never recomposes at 60Hz)
+    // Isolated 60fps Scrubber + Time Row + Center Codec/Quality Pill
     NowPlayingScrubberSection(
       durationMs = playbackState.durationMs,
       initialPositionMs = playbackState.positionMs,
@@ -1238,10 +1175,11 @@ private fun LowerControlDeck(
       microLabel = playbackState.autoMixState.statusLabel ?: playbackState.audioQuality.localizedTitle(s),
       fg = fg,
       subFg = subFg,
+      onOpenAudioOutput = onOpenAudioOutput,
       onSeekToMs = onSeekToMs,
     )
 
-    Spacer(Modifier.height(10.dp))
+    Spacer(Modifier.height(16.dp))
 
     // Strict 3-Button Transport Controls (`FastRewind | Play/Pause | FastForward`)
     Row(
@@ -1277,37 +1215,7 @@ private fun LowerControlDeck(
       )
     }
 
-    Spacer(Modifier.height(10.dp))
-
-    // 1:1 Apple Music System Volume Row
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Icon(
-        imageVector = Icons.AutoMirrored.Rounded.VolumeDown,
-        contentDescription = null,
-        tint = fg.copy(alpha = 0.56f),
-        modifier = Modifier.size(18.dp),
-      )
-      Spacer(Modifier.width(10.dp))
-      AppleVolumeSlider(
-        volumeFraction = volumeFraction,
-        activeColor = fg.copy(alpha = 0.82f),
-        trackColor = fg.copy(alpha = 0.22f),
-        modifier = Modifier.weight(1f),
-        onVolumeChange = onVolumeChange,
-      )
-      Spacer(Modifier.width(10.dp))
-      Icon(
-        imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-        contentDescription = null,
-        tint = fg.copy(alpha = 0.56f),
-        modifier = Modifier.size(18.dp),
-      )
-    }
-
-    Spacer(Modifier.height(10.dp))
+    Spacer(Modifier.height(18.dp))
 
     // Strict 3-Button Bottom Utility Dock (`Lyrics | AirPlay / Audio Output | Queue`)
     Row(
@@ -1318,7 +1226,7 @@ private fun LowerControlDeck(
       BottomUtilityIconButton(
         active = currentTab == NowPlayingTab.LYRICS,
         activeBg = fg,
-        activeTint = if (isDarkTheme) Color.Black else Color.White,
+        activeTint = invertedIcon,
         inactiveTint = fg.copy(alpha = 0.72f),
         testTag = "tab_lyrics",
         onClick = onToggleLyricsTab,
@@ -1340,7 +1248,7 @@ private fun LowerControlDeck(
       BottomUtilityIconButton(
         active = currentTab == NowPlayingTab.QUEUE,
         activeBg = fg,
-        activeTint = if (isDarkTheme) Color.Black else Color.White,
+        activeTint = invertedIcon,
         inactiveTint = fg.copy(alpha = 0.72f),
         testTag = "tab_queue",
         onClick = onToggleQueueTab,
@@ -1360,6 +1268,7 @@ private fun NowPlayingScrubberSection(
   microLabel: String,
   fg: Color,
   subFg: Color,
+  onOpenAudioOutput: () -> Unit,
   onSeekToMs: (Long) -> Unit,
 ) {
   val dur = durationMs.coerceAtLeast(1L)
@@ -1397,7 +1306,7 @@ private fun NowPlayingScrubberSection(
         livePosMs = target
         onSeekToMs(target)
       },
-      activeColor = fg.copy(alpha = 0.85f),
+      activeColor = fg.copy(alpha = 0.88f),
       trackColor = fg.copy(alpha = 0.22f),
       onDraggingChanged = { dragging, ratio ->
         isDragging = dragging
@@ -1406,27 +1315,44 @@ private fun NowPlayingScrubberSection(
     )
 
     Row(
-      modifier = Modifier.fillMaxWidth().padding(top = 1.dp),
+      modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Text(
         text = formatDurationMs(displayedMs),
-        style = MaterialTheme.typography.labelMedium,
+        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
         color = subFg,
       )
-      Text(
-        text = microLabel,
-        color = fg.copy(alpha = 0.58f),
-        fontSize = 10.sp,
-        fontWeight = FontWeight.Medium,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(horizontal = 8.dp).testTag("now_playing_quality_micro_label"),
-      )
+      Row(
+        modifier =
+          Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(fg.copy(alpha = 0.14f))
+            .clickable(role = Role.Button, onClick = onOpenAudioOutput)
+            .padding(horizontal = 9.dp, vertical = 3.dp)
+            .testTag("now_playing_quality_micro_label"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.GraphicEq,
+          contentDescription = null,
+          tint = fg.copy(alpha = 0.68f),
+          modifier = Modifier.size(12.dp),
+        )
+        Text(
+          text = microLabel,
+          color = fg.copy(alpha = 0.78f),
+          fontSize = 10.sp,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
       Text(
         text = "-${formatDurationMs(remainingMs)}",
-        style = MaterialTheme.typography.labelMedium,
+        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
         color = subFg,
       )
     }
@@ -1440,6 +1366,7 @@ private fun AppleLiquidCircleChip(
   borderColor: Color,
   contentDescription: String,
   modifier: Modifier = Modifier,
+  circleSize: Dp = 34.dp,
   content: @Composable () -> Unit,
 ) {
   val interactionSource = remember { MutableInteractionSource() }
@@ -1465,14 +1392,14 @@ private fun AppleLiquidCircleChip(
     Box(
       modifier =
         Modifier
-          .size(32.dp)
+          .size(circleSize)
           .graphicsLayer {
             scaleX = scale
             scaleY = scale
           }
           .clip(CircleShape)
           .background(bgColor)
-          .border(0.6.dp, borderColor, CircleShape),
+          .border(0.75.dp, borderColor, CircleShape),
       contentAlignment = Alignment.Center,
     ) {
       content()
@@ -1485,8 +1412,8 @@ private fun AppleTransportButton(
   icon: androidx.compose.ui.graphics.vector.ImageVector,
   contentDescription: String,
   tint: Color,
-  iconSize: androidx.compose.ui.unit.Dp,
-  buttonSize: androidx.compose.ui.unit.Dp,
+  iconSize: Dp,
+  buttonSize: Dp,
   testTag: String,
   onClick: () -> Unit,
 ) {
@@ -1584,77 +1511,6 @@ private fun ApplePlayPauseButton(
 }
 
 @Composable
-private fun AppleVolumeSlider(
-  volumeFraction: Float,
-  activeColor: Color,
-  trackColor: Color,
-  modifier: Modifier = Modifier,
-  onVolumeChange: (Float) -> Unit,
-) {
-  var isDragging by remember { mutableStateOf(false) }
-  var dragFraction by remember { mutableFloatStateOf(volumeFraction) }
-  val displayed = if (isDragging) dragFraction else volumeFraction.coerceIn(0f, 1f)
-  val haptic = LocalHapticFeedback.current
-
-  val trackHeight by animateDpAsState(
-    targetValue = if (isDragging) 9.dp else 4.dp,
-    animationSpec = spring(dampingRatio = 0.65f, stiffness = 380f),
-    label = "volumeTrackH",
-  )
-
-  Box(
-    modifier =
-      modifier
-        .height(34.dp)
-        .pointerInput(Unit) {
-          detectTapGestures { offset ->
-            val ratio = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            onVolumeChange(ratio)
-          }
-        }
-        .pointerInput(Unit) {
-          detectHorizontalDragGestures(
-            onDragStart = { offset ->
-              isDragging = true
-              dragFraction = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-              onVolumeChange(dragFraction)
-            },
-            onHorizontalDrag = { change, _ ->
-              change.consume()
-              dragFraction = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-              onVolumeChange(dragFraction)
-            },
-            onDragEnd = { isDragging = false },
-            onDragCancel = { isDragging = false },
-          )
-        }
-        .testTag("apple_volume_slider"),
-    contentAlignment = Alignment.Center,
-  ) {
-    Canvas(modifier = Modifier.fillMaxWidth().height(trackHeight.coerceAtLeast(2.dp))) {
-      val radius = CornerRadius(size.height / 2f, size.height / 2f)
-      drawRoundRect(color = trackColor, cornerRadius = radius)
-      val activeW = (size.width * displayed).coerceAtLeast(0f)
-      if (activeW > 0.5f) {
-        drawRoundRect(
-          color = activeColor,
-          size = Size(activeW.coerceAtMost(size.width), size.height),
-          cornerRadius = radius,
-        )
-      }
-      if (isDragging) {
-        drawCircle(
-          color = Color.White,
-          radius = size.height * 0.72f,
-          center = Offset(activeW.coerceIn(size.height * 0.5f, size.width - size.height * 0.5f), size.height / 2f),
-        )
-      }
-    }
-  }
-}
-
-@Composable
 private fun BottomUtilityIconButton(
   active: Boolean,
   activeBg: Color,
@@ -1668,13 +1524,25 @@ private fun BottomUtilityIconButton(
     modifier =
       Modifier
         .size(48.dp)
-        .clip(RoundedCornerShape(14.dp))
-        .background(if (active) activeBg else Color.Transparent)
-        .clickable(role = Role.Button, onClick = onClick)
+        .clickable(
+          interactionSource = remember { MutableInteractionSource() },
+          indication = null,
+          role = Role.Button,
+          onClick = onClick,
+        )
         .testTag(testTag),
     contentAlignment = Alignment.Center,
   ) {
-    iconContent(if (active) activeTint else inactiveTint)
+    Box(
+      modifier =
+        Modifier
+          .size(40.dp)
+          .clip(RoundedCornerShape(12.dp))
+          .background(if (active) activeBg else Color.Transparent),
+      contentAlignment = Alignment.Center,
+    ) {
+      iconContent(if (active) activeTint else inactiveTint)
+    }
   }
 }
 

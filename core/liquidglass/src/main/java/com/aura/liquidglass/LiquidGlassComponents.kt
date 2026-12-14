@@ -87,7 +87,7 @@ fun Modifier.gelPress(
   val scale by
     animateFloatAsState(
       targetValue = if (isPressed && enabled) pressedScale else 1f,
-      animationSpec = spring(dampingRatio = 0.65f, stiffness = 380f),
+      animationSpec = spring(dampingRatio = 0.75f, stiffness = 460f),
       label = "gelScale",
     )
 
@@ -168,7 +168,7 @@ fun LiquidMergingBottomDock(
   val capsuleGap = capsuleGapRaw.coerceAtLeast(0.dp)
 
   val tintColor =
-    if (isDarkTheme) Color(0xD4181B25) else Color(0xDCF7F9FE)
+    if (isDarkTheme) Color(0xCC141721) else Color(0xE8F8FAFF)
   val fgColor = AdaptiveLuminance.adaptiveForeground(tintColor)
   val secondaryColor = AdaptiveLuminance.adaptiveSecondaryForeground(tintColor)
   val accentColor = MaterialTheme.colorScheme.primary
@@ -177,7 +177,7 @@ fun LiquidMergingBottomDock(
     LiquidGlassStyle(
       cornerRadius = 32.dp,
       tintColor = tintColor,
-      rimHighlightColor = if (isDarkTheme) Color(0x66FFFFFF) else Color(0xAAFFFFFF),
+      rimHighlightColor = if (isDarkTheme) Color(0x72FFFFFF) else Color(0xC0FFFFFF),
       isDarkBehind = isDarkTheme,
     )
 
@@ -640,11 +640,17 @@ fun LiquidGlassFloatingPopover(
   modifier: Modifier = Modifier,
   content: @Composable () -> Unit,
 ) {
-  val tint = if (isDarkTheme) Color(0xEB1B1E29) else Color(0xF2F7F9FF)
-  val rimColor = if (isDarkTheme) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.90f)
+  val tint = if (isDarkTheme) Color(0xF0151824) else Color(0xF8F9FAFF)
+  val rimColor = if (isDarkTheme) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.95f)
+  val shape = RoundedCornerShape(22.dp)
   Box(
     modifier =
       modifier
+        .graphicsLayer {
+          shadowElevation = 32f
+          this.shape = shape
+          clip = false
+        }
         .liquidGlass(
           style =
             LiquidGlassStyle(
@@ -653,6 +659,7 @@ fun LiquidGlassFloatingPopover(
               rimHighlightColor = rimColor,
               isDarkBehind = isDarkTheme,
             ),
+          shape = shape,
         ),
   ) {
     content()

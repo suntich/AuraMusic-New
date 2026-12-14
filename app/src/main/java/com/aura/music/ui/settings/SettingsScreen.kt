@@ -7,6 +7,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,8 +21,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.CreateNewFolder
@@ -47,24 +49,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import com.aura.liquidglass.AdaptiveLuminance
 import com.aura.liquidglass.LiquidGlassPillButton
-import com.aura.liquidglass.LiquidGlassStyle
 import com.aura.liquidglass.gelPress
-import com.aura.liquidglass.liquidGlass
 import com.aura.music.data.AppLanguage
 import com.aura.music.data.AppearanceMode
 import com.aura.music.data.AuraSettingsState
 import com.aura.music.data.HalcyonCoverStyle
+import com.aura.music.ui.components.GroupedNavigationRow
+import com.aura.music.ui.components.HairlineDivider
+import com.aura.music.ui.components.InsetGroupedSection
 import com.aura.music.ui.i18n.LocalAuraStrings
 import com.aura.music.ui.i18n.localizedSub
 import com.aura.music.ui.i18n.localizedTitle
@@ -150,20 +154,16 @@ fun SettingsScreen(
 
     // 个人曲库与专辑库包统计总览
     item {
-      Row(
-        modifier =
-          Modifier
-            .fillMaxWidth()
-            .liquidGlass(
-              style = LiquidGlassStyle(cornerRadius = 24.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
-            )
-            .padding(16.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-      ) {
-        StatMetricBlock(value = "$totalTracksCount", label = s.statTracks, accent = accent, fg = fg)
-        StatMetricBlock(value = "$totalAlbumsCount", label = s.statAlbums, accent = accent, fg = fg)
-        StatMetricBlock(value = "$cachedAnimatedAlbumsCount", label = s.statAnimatedCovers, accent = accent, fg = fg)
-        StatMetricBlock(value = "$analyzedCount", label = s.statAutoMix, accent = accent, fg = fg)
+      InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          StatMetricBlock(value = "$totalTracksCount", label = s.statTracks, accent = accent, fg = fg)
+          StatMetricBlock(value = "$totalAlbumsCount", label = s.statAlbums, accent = accent, fg = fg)
+          StatMetricBlock(value = "$cachedAnimatedAlbumsCount", label = s.statAnimatedCovers, accent = accent, fg = fg)
+          StatMetricBlock(value = "$analyzedCount", label = s.statAutoMix, accent = accent, fg = fg)
+        }
       }
     }
 
@@ -190,29 +190,31 @@ fun SettingsScreen(
       }
     }
 
-    // 高级控制台导航
+    // 高级控制台导航（SwiftUI Inset Grouped List）
     item {
       val activeAi = settings.activeAiProfile
-      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SettingsNavCard(
+      InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
+        GroupedNavigationRow(
           title = s.aiHubTitle,
           subtitle = s.aiHubSubtitle(activeAi?.name ?: "OpenAI", activeAi?.selectedModel.orEmpty()),
           icon = Icons.Rounded.Psychology,
-          cardTint = cardTint,
-          isDarkTheme = isDarkTheme,
+          iconBgTint = accent,
+          fg = fg,
           testTag = "nav_ai_settings",
           onClick = onOpenAiSettings,
         )
-        SettingsNavCard(
+        HairlineDivider(fg = fg, startPadding = 60.dp)
+        GroupedNavigationRow(
           title = s.lyricCustomTitle,
           subtitle = s.lyricCustomSubtitle,
           icon = Icons.Rounded.Lyrics,
-          cardTint = cardTint,
-          isDarkTheme = isDarkTheme,
+          iconBgTint = MaterialTheme.colorScheme.secondary,
+          fg = fg,
           testTag = "nav_lyric_customization",
           onClick = onOpenLyricCustomization,
         )
-        SettingsNavCard(
+        HairlineDivider(fg = fg, startPadding = 60.dp)
+        GroupedNavigationRow(
           title = s.pluginMgrTitle,
           subtitle = s.pluginMgrSubtitle(
             pluginCount,
@@ -220,17 +222,18 @@ fun SettingsScreen(
             settings.lyricoPreferredFormat.formatKey.uppercase(),
           ),
           icon = Icons.Rounded.Extension,
-          cardTint = cardTint,
-          isDarkTheme = isDarkTheme,
+          iconBgTint = MaterialTheme.colorScheme.tertiary,
+          fg = fg,
           testTag = "nav_plugin_manager",
           onClick = onOpenPluginManager,
         )
-        SettingsNavCard(
+        HairlineDivider(fg = fg, startPadding = 60.dp)
+        GroupedNavigationRow(
           title = s.autoMixTitle,
           subtitle = s.autoMixSubtitle(settings.backgroundAnalysisStrategy.localizedTitle(s), analyzedCount),
           icon = Icons.Rounded.GraphicEq,
-          cardTint = cardTint,
-          isDarkTheme = isDarkTheme,
+          iconBgTint = accent,
+          fg = fg,
           testTag = "nav_automix_models",
           onClick = onOpenAutoMixModels,
         )
@@ -450,41 +453,14 @@ fun SettingsScreen(
 @Composable
 private fun StatMetricBlock(value: String, label: String, accent: Color, fg: Color) {
   Column(horizontalAlignment = Alignment.CenterHorizontally) {
-    Text(value, color = accent, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-    Text(label, color = fg.copy(alpha = 0.72f), fontSize = 11.sp)
-  }
-}
-
-@Composable
-private fun SettingsNavCard(
-  title: String,
-  subtitle: String,
-  icon: ImageVector,
-  cardTint: Color,
-  isDarkTheme: Boolean,
-  testTag: String,
-  onClick: () -> Unit,
-) {
-  val fg = AdaptiveLuminance.adaptiveForeground(cardTint)
-  Row(
-    modifier =
-      Modifier
-        .fillMaxWidth()
-        .liquidGlass(
-          style = LiquidGlassStyle(cornerRadius = 22.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
-        )
-        .gelPress(onClick = onClick)
-        .padding(16.dp)
-        .testTag(testTag),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Icon(icon, contentDescription = title, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
-    Spacer(Modifier.width(14.dp))
-    Column(modifier = Modifier.weight(1f)) {
-      Text(title, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-      Text(subtitle, color = fg.copy(alpha = 0.68f), fontSize = 12.sp, lineHeight = 16.sp)
-    }
-    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = fg.copy(alpha = 0.6f))
+    Text(
+      text = value,
+      color = accent,
+      fontWeight = FontWeight.Bold,
+      fontSize = 20.sp,
+      style = TextStyle(fontFeatureSettings = "tnum"),
+    )
+    Text(label, color = fg.copy(alpha = 0.65f), fontSize = 11.sp)
   }
 }
 
@@ -496,22 +472,35 @@ fun GlassSettingsSection(
   isDarkTheme: Boolean,
   content: @Composable () -> Unit,
 ) {
-  val fg = AdaptiveLuminance.adaptiveForeground(cardTint)
-  Column(
-    modifier =
-      Modifier
-        .fillMaxWidth()
-        .liquidGlass(
-          style = LiquidGlassStyle(cornerRadius = 24.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
+  val fg = if (isDarkTheme) Color(0xFFF5F7FA) else Color(0xFF10131C)
+  val accent = MaterialTheme.colorScheme.primary
+  InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+          modifier =
+            Modifier
+              .size(28.dp)
+              .clip(RoundedCornerShape(8.dp))
+              .background(accent.copy(alpha = 0.14f)),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(
+          text = title,
+          color = fg,
+          fontWeight = FontWeight.Bold,
+          fontSize = 15.sp,
+          letterSpacing = (-0.2).sp,
         )
-        .padding(16.dp),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
-  ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-      Spacer(Modifier.width(8.dp))
-      Text(title, color = fg, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+      }
+      HairlineDivider(fg = fg)
+      content()
     }
-    content()
   }
 }

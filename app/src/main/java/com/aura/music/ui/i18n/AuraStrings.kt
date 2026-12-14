@@ -278,23 +278,120 @@ data class AuraStrings(
   val onboardingLangLabel: String,
   val onboardingNext: String,
   val onboardingFinish: String,
-
-  // iOS 27 Now Playing Popover, EQ, Audio Quality & Track Actions
-  val eqSectionTitle: String,
-  val audioQualitySectionTitle: String,
-  val playbackSpeedLabel: String,
-  val showTranslationSwitch: String,
-  val showTranslitSwitch: String,
-  val addToPlaylistMenu: String,
-  val shareSongMenu: String,
-  val choosePlaylistTitle: String,
-  val noPlaylistsHint: String,
-  val lyricsSectionLabel: String,
-  val audioSectionLabel: String,
-  val trackActionsLabel: String,
-  val airPlayOutputTitle: String,
 ) {
   val aiSettingsTitle: String get() = aiHubTitle
+
+  val currentLyricSourceMenu: String
+    get() =
+      when (lang) {
+        AppLanguage.ZH_CN -> "当前词源"
+        AppLanguage.EN -> "Lyric Source"
+        AppLanguage.JA -> "現在の歌詞ソース"
+      }
+
+  val eqSectionTitle: String
+    get() =
+      when (lang) {
+        AppLanguage.ZH_CN -> "音效预设 (EQ)"
+        AppLanguage.EN -> "EQ Presets"
+        AppLanguage.JA -> "イコライザー (EQ)"
+      }
+
+  val audioQualitySectionTitle: String
+    get() =
+      when (lang) {
+        AppLanguage.ZH_CN -> "音质与空间音频"
+        AppLanguage.EN -> "Audio Quality & Spatial"
+        AppLanguage.JA -> "音質・空間オーディオ"
+      }
+
+  val playbackSpeedLabel: String
+    get() =
+      when (lang) {
+        AppLanguage.ZH_CN -> "倍速"
+        AppLanguage.EN -> "Speed"
+        AppLanguage.JA -> "再生速度"
+      }
+
+  val showTranslationSwitch: String
+    get() =
+      when (lang) {
+        AppLanguage.ZH_CN -> "显示翻译歌词"
+        AppLanguage.EN -> "Show Translation"
+        AppLanguage.JA -> "翻訳を表示"
+      }
+
+  val showTranslitSwitch: String
+    get() =
+      when (lang) {
+        AppLanguage.ZH_CN -> "显示音译 / 罗马音"
+        AppLanguage.EN -> "Show Romanization"
+        AppLanguage.JA -> "ルビ・ローマ字を表示"
+      }
+
+  val addToPlaylistMenu: String
+    get() =
+      when (lang) {
+        AppLanguage.ZH_CN -> "添加到歌单"
+        AppLanguage.EN -> "Add to Playlist"
+        AppLanguage.JA -> "プレイリストに追加"
+      }
+
+  val shareSongMenu: String
+    get() =
+      when (lang) {
+        AppLanguage.ZH_CN -> "分享歌曲"
+        AppLanguage.EN -> "Share Song"
+        AppLanguage.JA -> "曲を共有"
+      }
+
+  val choosePlaylistTitle: String
+    get() =
+      when (lang) {
+        AppLanguage.ZH_CN -> "选择要加入的歌单"
+        AppLanguage.EN -> "Select Playlist"
+        AppLanguage.JA -> "プレイリストを選択"
+      }
+
+  val noPlaylistsHint: String
+    get() =
+      when (lang) {
+        AppLanguage.ZH_CN -> "暂无歌单，请先在资料库创建"
+        AppLanguage.EN -> "No playlists yet — create one in Library"
+        AppLanguage.JA -> "プレイリストがありません。ライブラリで作成してください"
+      }
+
+  val lyricsSectionLabel: String
+    get() =
+      when (lang) {
+        AppLanguage.ZH_CN -> "歌词与翻译"
+        AppLanguage.EN -> "Lyrics & Translation"
+        AppLanguage.JA -> "歌詞・翻訳設定"
+      }
+
+  val audioSectionLabel: String
+    get() =
+      when (lang) {
+        AppLanguage.ZH_CN -> "音质、音效与播放"
+        AppLanguage.EN -> "Audio, EQ & Speed"
+        AppLanguage.JA -> "音質・EQ・再生設定"
+      }
+
+  val trackActionsLabel: String
+    get() =
+      when (lang) {
+        AppLanguage.ZH_CN -> "歌曲与封面操作"
+        AppLanguage.EN -> "Track & Cover Actions"
+        AppLanguage.JA -> "曲とアートワーク"
+      }
+
+  val airPlayOutputTitle: String
+    get() =
+      when (lang) {
+        AppLanguage.ZH_CN -> "音频输出与 DSP 路由"
+        AppLanguage.EN -> "Audio Output & DSP Path"
+        AppLanguage.JA -> "オーディオ出力・DSP経路"
+      }
 
   fun aiHubSubtitle(name: String, model: String): String =
     when (lang) {
@@ -707,19 +804,6 @@ private val ZhStrings =
     onboardingLangLabel = "应用语言 / Language / 言語",
     onboardingNext = "下一步",
     onboardingFinish = "开始音乐之旅",
-    eqSectionTitle = "音效预设 (EQ)",
-    audioQualitySectionTitle = "音质与空间音频",
-    playbackSpeedLabel = "倍速",
-    showTranslationSwitch = "显示翻译歌词",
-    showTranslitSwitch = "显示音译 / 罗马音",
-    addToPlaylistMenu = "添加到歌单",
-    shareSongMenu = "分享歌曲",
-    choosePlaylistTitle = "选择要加入的歌单",
-    noPlaylistsHint = "暂无歌单，请先在资料库创建",
-    lyricsSectionLabel = "歌词与翻译",
-    audioSectionLabel = "音质、音效与播放",
-    trackActionsLabel = "歌曲与封面操作",
-    airPlayOutputTitle = "音频输出与 DSP 路由",
   )
 
 private val EnStrings =
@@ -962,19 +1046,6 @@ private val EnStrings =
     onboardingLangLabel = "App Language / 语言 / 言語",
     onboardingNext = "Next",
     onboardingFinish = "Start Listening",
-    eqSectionTitle = "EQ Presets",
-    audioQualitySectionTitle = "Audio Quality & Spatial",
-    playbackSpeedLabel = "Speed",
-    showTranslationSwitch = "Show Translation",
-    showTranslitSwitch = "Show Romanization",
-    addToPlaylistMenu = "Add to Playlist",
-    shareSongMenu = "Share Song",
-    choosePlaylistTitle = "Select Playlist",
-    noPlaylistsHint = "No playlists yet — create one in Library",
-    lyricsSectionLabel = "Lyrics & Translation",
-    audioSectionLabel = "Audio, EQ & Speed",
-    trackActionsLabel = "Track & Cover Actions",
-    airPlayOutputTitle = "Audio Output & DSP Path",
   )
 
 private val JaStrings =
@@ -1217,19 +1288,6 @@ private val JaStrings =
     onboardingLangLabel = "アプリ言語 / Language / 语言",
     onboardingNext = "次へ",
     onboardingFinish = "音楽を始める",
-    eqSectionTitle = "イコライザー (EQ)",
-    audioQualitySectionTitle = "音質・空間オーディオ",
-    playbackSpeedLabel = "再生速度",
-    showTranslationSwitch = "翻訳を表示",
-    showTranslitSwitch = "ルビ・ローマ字を表示",
-    addToPlaylistMenu = "プレイリストに追加",
-    shareSongMenu = "曲を共有",
-    choosePlaylistTitle = "プレイリストを選択",
-    noPlaylistsHint = "プレイリストがありません。ライブラリで作成してください",
-    lyricsSectionLabel = "歌詞・翻訳設定",
-    audioSectionLabel = "音質・EQ・再生設定",
-    trackActionsLabel = "曲とアートワーク",
-    airPlayOutputTitle = "オーディオ出力・DSP経路",
   )
 
 fun stringsFor(language: AppLanguage): AuraStrings =

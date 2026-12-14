@@ -51,12 +51,10 @@ import com.aura.automix.BackgroundAnalysisStrategy
 import com.aura.automix.ModelDownloadState
 import com.aura.automix.ModelItemStatus
 import com.aura.automix.TrackAudioFeatures
-import com.aura.liquidglass.AdaptiveLuminance
 import com.aura.liquidglass.LiquidGlassPillButton
-import com.aura.liquidglass.LiquidGlassStyle
 import com.aura.liquidglass.gelPress
-import com.aura.liquidglass.liquidGlass
 import com.aura.music.data.AuraSettingsState
+import com.aura.music.ui.components.InsetGroupedSection
 import com.aura.music.ui.i18n.LocalAuraStrings
 import com.aura.music.ui.i18n.localizedDesc
 import com.aura.music.ui.i18n.localizedSub
@@ -223,37 +221,31 @@ fun AutoMixModelScreen(
 
       // Downloadable On-Device ONNX Models
       items(modelStatuses, key = { it.descriptor.id }) { status ->
-        val cardFg = AdaptiveLuminance.adaptiveForeground(cardTint)
-        Column(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .liquidGlass(
-                style = LiquidGlassStyle(cornerRadius = 22.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
-              )
-              .padding(16.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-              Text(status.descriptor.name, color = cardFg, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-              Text(status.descriptor.description, color = cardFg.copy(alpha = 0.68f), fontSize = 12.sp)
+        InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(status.descriptor.name, color = fg, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(status.descriptor.description, color = subFg, fontSize = 12.sp)
+              }
+              if (status.state == ModelDownloadState.READY) {
+                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF10B981))
+              }
             }
-            if (status.state == ModelDownloadState.READY) {
-              Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF10B981))
-            }
-          }
 
-          if (status.state == ModelDownloadState.DOWNLOADING || status.state == ModelDownloadState.VERIFYING) {
-            LinearProgressIndicator(progress = { status.progress }, modifier = Modifier.fillMaxWidth())
-            Text(
-              text =
-                if (status.state == ModelDownloadState.VERIFYING) s.verifyingSha
-                else "${(status.progress * 100).roundToInt()}% (${status.downloadedBytes / 1024} KB)",
-              color = accent,
-              fontSize = 12.sp,
-            )
-          }
+            if (status.state == ModelDownloadState.DOWNLOADING || status.state == ModelDownloadState.VERIFYING) {
+              LinearProgressIndicator(progress = { status.progress }, modifier = Modifier.fillMaxWidth())
+              Text(
+                text =
+                  if (status.state == ModelDownloadState.VERIFYING) s.verifyingSha
+                  else "${(status.progress * 100).roundToInt()}% (${status.downloadedBytes / 1024} KB)",
+                color = accent,
+                style = MaterialTheme.typography.labelMedium,
+              )
+            }
 
           if (status.errorMessage != null) {
             Text(status.errorMessage!!, color = Color(0xFFEF4444), fontSize = 12.sp)
@@ -298,10 +290,11 @@ fun AutoMixModelScreen(
                   },
                   modifier = Modifier.size(48.dp),
                 ) {
-                  Icon(Icons.Rounded.FileOpen, contentDescription = null, tint = cardFg)
+                  Icon(Icons.Rounded.FileOpen, contentDescription = null, tint = fg)
                 }
               }
             }
+          }
           }
         }
       }

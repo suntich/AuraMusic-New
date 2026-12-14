@@ -49,10 +49,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aura.liquidglass.LiquidGlassPillButton
-import com.aura.liquidglass.LiquidGlassStyle
 import com.aura.liquidglass.gelPress
-import com.aura.liquidglass.liquidGlass
 import com.aura.music.data.TrackEntity
+import com.aura.music.ui.components.InsetGroupedSection
 import com.aura.music.ui.i18n.LocalAuraStrings
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -118,26 +117,22 @@ fun AiPlaylistCreatorSheet(
       }
 
       if (useAiMode) {
-        Row(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .liquidGlass(
-                style = LiquidGlassStyle(cornerRadius = 14.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
-              )
-              .padding(12.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Icon(Icons.Rounded.Psychology, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
-          Spacer(Modifier.width(8.dp))
-          Text(
-            text =
-              if (activeAiLabel != null) "${s.playlistAiReadyBadge}$activeAiLabel"
-              else s.playlistAiFallbackHint,
-            color = subFg,
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
-          )
+        InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 14.dp) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(Icons.Rounded.Psychology, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+              text =
+                if (activeAiLabel != null) "${s.playlistAiReadyBadge}$activeAiLabel"
+                else s.playlistAiFallbackHint,
+              color = subFg,
+              fontSize = 12.sp,
+              lineHeight = 16.sp,
+            )
+          }
         }
 
         OutlinedTextField(

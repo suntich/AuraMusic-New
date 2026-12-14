@@ -132,6 +132,8 @@ fun NowPlayingMorePopover(
   showTranslation: Boolean,
   showTransliteration: Boolean,
   isTranslatingLyrics: Boolean,
+  lyricSourceSummary: String? = null,
+  trackOffsetMs: Long = 0L,
   sleepTimerRemainingMs: Long?,
   sleepAtEndOfTrack: Boolean,
   hasAlbum: Boolean,
@@ -148,7 +150,9 @@ fun NowPlayingMorePopover(
   onTranslateLyricsWithAi: () -> Unit,
   onToggleCoverStyle: () -> Unit,
   onOpenManualLyricSearch: () -> Unit,
-  onOpenLyricOffset: () -> Unit,
+  onOpenLyricOffset: () -> Unit = {},
+  onAdjustLyricOffset: (Long) -> Unit = {},
+  onResetLyricOffset: () -> Unit = {},
   onOpenLyricCustomization: () -> Unit,
   onRefreshAnimatedCover: () -> Unit,
   onImportAnimatedMp4: (Uri) -> Unit,
@@ -414,6 +418,21 @@ fun NowPlayingMorePopover(
 
             // Lyrics & Translation Section
             PopoverSectionLabel(s.lyricsSectionLabel, subFg)
+            if (!lyricSourceSummary.isNullOrBlank()) {
+              PopoverMenuRow(
+                label = s.currentLyricSourceMenu,
+                value = lyricSourceSummary,
+                icon = Icons.Rounded.Lyrics,
+                fg = fg,
+                subFg = accent,
+                accent = accent,
+                testTag = "menu_current_lyric_source",
+                onClick = {
+                  onDismiss()
+                  onOpenManualLyricSearch()
+                },
+              )
+            }
             PopoverSwitchRow(
               label = s.showTranslationSwitch,
               checked = showTranslation,
@@ -454,19 +473,44 @@ fun NowPlayingMorePopover(
                 onOpenManualLyricSearch()
               },
             )
-            PopoverMenuRow(
-              label = s.lyricOffsetMenu,
-              value = "±ms",
-              icon = Icons.Rounded.Timer,
-              fg = fg,
-              subFg = subFg,
-              accent = accent,
-              testTag = "menu_lyric_offset",
-              onClick = {
-                onDismiss()
-                onOpenLyricOffset()
-              },
-            )
+            Column(
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(14.dp))
+                  .background(fg.copy(alpha = 0.05f))
+                  .padding(horizontal = 10.dp, vertical = 8.dp)
+                  .testTag("menu_lyric_offset"),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  Icon(Icons.Rounded.Timer, contentDescription = null, tint = accent, modifier = Modifier.size(17.dp))
+                  Spacer(Modifier.width(8.dp))
+                  Text(s.lyricOffsetMenu, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
+                Text(
+                  text = "${if (trackOffsetMs >= 0) "+" else ""}${"%.1f".format(trackOffsetMs / 1000.0)}s",
+                  color = accent,
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.Bold,
+                )
+              }
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                PopoverChip("-0.5s", null, false, fg, accent, Modifier.weight(1f)) { onAdjustLyricOffset(-500L) }
+                PopoverChip("-0.1s", null, false, fg, accent, Modifier.weight(1f)) { onAdjustLyricOffset(-100L) }
+                PopoverChip(s.offsetResetBtn, null, trackOffsetMs == 0L, fg, accent, Modifier.weight(1f)) { onResetLyricOffset() }
+                PopoverChip("+0.1s", null, false, fg, accent, Modifier.weight(1f)) { onAdjustLyricOffset(100L) }
+                PopoverChip("+0.5s", null, false, fg, accent, Modifier.weight(1f)) { onAdjustLyricOffset(500L) }
+              }
+            }
             PopoverMenuRow(
               label = s.lyricCustomizationMenu,
               value = "AMLL",
@@ -761,9 +805,8 @@ fun AddToPlaylistSheet(
                 Modifier
                   .fillMaxWidth()
                   .heightIn(min = 52.dp)
-                  .liquidGlass(
-                    style = LiquidGlassStyle(cornerRadius = 16.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
-                  )
+                  .clip(RoundedCornerShape(16.dp))
+                  .background(cardTint.copy(alpha = if (isDarkTheme) 0.85f else 0.96f))
                   .gelPress {
                     onSelectPlaylist(pl)
                     onDismiss()
@@ -917,9 +960,8 @@ fun ManualLyricSearchSheet(
               modifier =
                 Modifier
                   .fillMaxWidth()
-                  .liquidGlass(
-                    style = LiquidGlassStyle(cornerRadius = 18.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
-                  )
+                  .clip(RoundedCornerShape(18.dp))
+                  .background(cardTint.copy(alpha = if (isDarkTheme) 0.85f else 0.96f))
                   .padding(12.dp),
               verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {

@@ -74,14 +74,14 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.aura.liquidglass.LiquidGlassPillButton
-import com.aura.liquidglass.LiquidGlassStyle
 import com.aura.liquidglass.gelPress
-import com.aura.liquidglass.liquidGlass
 import com.aura.music.qq.QqAudioQuality
 import com.aura.music.qq.QqPlaylistSummary
 import com.aura.music.qq.QqQrChallenge
 import com.aura.music.qq.QqQrPollStatus
 import com.aura.music.qq.QqSessionState
+import com.aura.music.ui.components.HairlineDivider
+import com.aura.music.ui.components.InsetGroupedSection
 import com.aura.music.ui.components.TrackArtworkBox
 import com.aura.music.ui.i18n.LocalAuraStrings
 
@@ -161,15 +161,12 @@ fun QqMusicSheet(
         }
       }
 
-      // Quality Selection (Halcyon style)
-      Column(
-        modifier =
-          Modifier
-            .fillMaxWidth()
-            .liquidGlass(style = LiquidGlassStyle(cornerRadius = 18.dp, tintColor = cardTint, isDarkBehind = isDarkTheme))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
+      // Quality Selection
+      InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 18.dp) {
+        Column(
+          modifier = Modifier.fillMaxWidth().padding(14.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
           Icon(Icons.Rounded.HighQuality, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
           Spacer(Modifier.width(6.dp))
@@ -199,19 +196,17 @@ fun QqMusicSheet(
             }
           }
         }
+        }
       }
 
       // QR Login + Built-in WebView Fallback + Cookie Card
       if (!session.isLoggedIn) {
-        Column(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .liquidGlass(style = LiquidGlassStyle(cornerRadius = 20.dp, tintColor = cardTint, isDarkBehind = isDarkTheme))
-              .padding(14.dp),
-          horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
           if (qrChallenge != null) {
             val bitmap = remember(qrChallenge.qrImageBytes) {
               runCatching {
@@ -303,6 +298,7 @@ fun QqMusicSheet(
             }
           }
         }
+        }
       } else {
         // Logged in: Sync QQ Playlists & Sign Out
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -328,45 +324,43 @@ fun QqMusicSheet(
             CircularProgressIndicator(color = accent)
           }
         } else if (playlists.isNotEmpty()) {
-          LazyColumn(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            items(playlists, key = { it.disstid }) { pl ->
-              Row(
-                modifier =
-                  Modifier
-                    .fillMaxWidth()
-                    .liquidGlass(style = LiquidGlassStyle(cornerRadius = 16.dp, tintColor = cardTint, isDarkBehind = isDarkTheme))
-                    .padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                TrackArtworkBox(
-                  coverPath = pl.coverUrl,
-                  modifier = Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)),
-                )
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(pl.title, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                  Text(s.playlistTracksCount(pl.songCount), color = subFg, fontSize = 11.sp)
+          InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 18.dp) {
+            Column(modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
+              playlists.forEachIndexed { idx, pl ->
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  TrackArtworkBox(
+                    coverPath = pl.coverUrl,
+                    modifier = Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)),
+                  )
+                  Spacer(Modifier.width(10.dp))
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(pl.title, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(s.playlistTracksCount(pl.songCount), color = subFg, fontSize = 11.sp)
+                  }
+                  LiquidGlassPillButton(
+                    text = s.qqImportPlaylistBtn,
+                    icon = Icons.Rounded.Download,
+                    isDarkTheme = isDarkTheme,
+                    onClick = { onImportPlaylist(pl, false) },
+                  )
+                  Spacer(Modifier.width(6.dp))
+                  LiquidGlassPillButton(
+                    text = "",
+                    icon = Icons.Rounded.PlayArrow,
+                    isDarkTheme = isDarkTheme,
+                    highlighted = true,
+                    onClick = {
+                      onImportPlaylist(pl, true)
+                      onDismiss()
+                    },
+                  )
                 }
-                LiquidGlassPillButton(
-                  text = s.qqImportPlaylistBtn,
-                  icon = Icons.Rounded.Download,
-                  isDarkTheme = isDarkTheme,
-                  onClick = { onImportPlaylist(pl, false) },
-                )
-                Spacer(Modifier.width(6.dp))
-                LiquidGlassPillButton(
-                  text = "",
-                  icon = Icons.Rounded.PlayArrow,
-                  isDarkTheme = isDarkTheme,
-                  highlighted = true,
-                  onClick = {
-                    onImportPlaylist(pl, true)
-                    onDismiss()
-                  },
-                )
+                if (idx < playlists.lastIndex) {
+                  HairlineDivider(fg = fg, startPadding = 68.dp)
+                }
               }
             }
           }

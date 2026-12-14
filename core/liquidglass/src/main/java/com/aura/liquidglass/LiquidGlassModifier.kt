@@ -172,29 +172,29 @@ fun Modifier.liquidGlass(
       }
     }
   } else {
-    val topAlpha = if (style.isDarkBehind) 0.24f else 0.72f
-    val bottomAlpha = if (style.isDarkBehind) 0.14f else 0.52f
+    val topAlpha = if (style.isDarkBehind) 0.22f else 0.78f
+    val bottomAlpha = if (style.isDarkBehind) 0.12f else 0.58f
     baseModifier
       .background(
         brush =
           Brush.verticalGradient(
             colors =
               listOf(
-                style.tintColor.copy(alpha = (style.tintColor.alpha * topAlpha).coerceIn(0.18f, 0.85f)),
-                style.tintColor.copy(alpha = (style.tintColor.alpha * bottomAlpha).coerceIn(0.12f, 0.75f)),
+                style.tintColor.copy(alpha = (style.tintColor.alpha * topAlpha).coerceIn(0.14f, 0.88f)),
+                style.tintColor.copy(alpha = (style.tintColor.alpha * bottomAlpha).coerceIn(0.10f, 0.78f)),
               )
           ),
         shape = shape,
       )
       .border(
-        width = 1.dp,
+        width = 0.75.dp,
         brush =
           Brush.linearGradient(
             colors =
               listOf(
                 style.rimHighlightColor,
-                style.rimHighlightColor.copy(alpha = 0.12f),
-                style.rimHighlightColor.copy(alpha = 0.42f),
+                style.rimHighlightColor.copy(alpha = 0.10f),
+                style.rimHighlightColor.copy(alpha = 0.36f),
               ),
             start = Offset(0f, 0f),
             end = Offset(600f, 400f),

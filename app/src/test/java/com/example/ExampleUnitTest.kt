@@ -2,6 +2,7 @@ package com.example
 
 import com.aura.lyrics.model.LyricSourceType
 import com.aura.lyrics.parser.LrcParser
+import com.aura.lyrics.parser.TtmlParser
 import com.aura.music.data.AiPresetType
 import com.aura.music.data.AlbumKeyHelper
 import com.aura.music.data.AppLanguage
@@ -125,7 +126,6 @@ class ExampleUnitTest {
   fun qqMusicManager_buildsCommVkeyPayloadRejectsEncryptedAndPrefersHttps() {
     val session =
       com.aura.music.qq.QqSessionState(
-        isLoggedIn = true,
         uin = "1008611",
         qmKeyst = "Q_H_L_test_keyst",
         cookie = "uin=o1008611",
@@ -174,5 +174,54 @@ class ExampleUnitTest {
   fun audioEqAndQuality_exposeExpectedPresetsAndModes() {
     assertEquals(4, com.aura.audio.AudioEqPreset.entries.size)
     assertEquals(3, com.aura.audio.PlaybackAudioQuality.entries.size)
+  }
+
+  @Test
+  fun ttmlParser_preservesEnglishWordSpacesEntitiesAndBackingVocals() {
+    val ttml =
+      """
+      <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+        <body>
+          <div>
+            <p begin="00:01.000" end="00:04.500">
+              <span begin="00:01.000" end="00:01.600">Don&apos;t</span>
+              <span begin="00:01.650" end="00:02.200">stop</span>
+              <span begin="00:02.250" end="00:03.000">the &quot;music&quot;</span>
+              <span ttm:role="x-bg">
+                <span begin="00:03.100" end="00:03.600">(keep</span>
+                <span begin="00:03.650" end="00:04.200">going)</span>
+              </span>
+            </p>
+            <p begin="00:05.000" end="00:07.500"><span begin="00:05.000" end="00:05.500">All</span> <span begin="00:05.600" end="00:06.100">night</span> <span begin="00:06.200" end="00:07.000">long &amp; bright</span></p>
+          </div>
+        </body>
+      </tt>
+      """.trimIndent()
+
+    val parsed = TtmlParser.parse(ttml, LyricSourceType.LYRICO_PLUGIN)
+    assertEquals(2, parsed.lines.size)
+    assertEquals("Don't stop the \"music\"", parsed.lines[0].text)
+    assertEquals(3, parsed.lines[0].syllables.size)
+    assertEquals("Don't ", parsed.lines[0].syllables[0].text)
+    assertEquals("stop ", parsed.lines[0].syllables[1].text)
+    assertEquals("(keep going)", parsed.lines[0].backingText)
+    assertEquals(2, parsed.lines[0].backingVocals.size)
+    assertEquals("All night long & bright", parsed.lines[1].text)
+    assertEquals("All ", parsed.lines[1].syllables[0].text)
+  }
+
+  @Test
+  fun lrcParser_decodesHtmlEntitiesInStandardAndWordLyrics() {
+    val lrc =
+      """
+      [00:01.50]I&apos;m &quot;dancing&quot; &amp; singing
+      [00:05.00]<00:05.00>You&#39;re <00:05.50>here
+      """.trimIndent()
+
+    val parsed = LrcParser.parse(lrc, LyricSourceType.EMBEDDED_TAG)
+    assertEquals(2, parsed.lines.size)
+    assertEquals("I'm \"dancing\" & singing", parsed.lines[0].text)
+    assertEquals("You're here", parsed.lines[1].text)
+    assertEquals("You're ", parsed.lines[1].syllables[0].text)
   }
 }

@@ -45,10 +45,8 @@ import androidx.compose.ui.unit.sp
 import com.aura.audio.AudioEqPreset
 import com.aura.audio.PlaybackAudioQuality
 import com.aura.audio.SignalPathInfo
-import com.aura.liquidglass.AdaptiveLuminance
 import com.aura.liquidglass.LiquidGlassPillButton
-import com.aura.liquidglass.LiquidGlassStyle
-import com.aura.liquidglass.liquidGlass
+import com.aura.music.ui.components.InsetGroupedSection
 import com.aura.music.ui.i18n.LocalAuraStrings
 import com.aura.music.ui.i18n.localizedTitle
 
@@ -208,31 +206,27 @@ private fun SignalStageNode(
   cardTint: Color,
   isDarkTheme: Boolean,
 ) {
-  val fg = AdaptiveLuminance.adaptiveForeground(cardTint)
-  Row(
-    modifier =
-      Modifier
-        .fillMaxWidth()
-        .liquidGlass(
-          style = LiquidGlassStyle(cornerRadius = 18.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
-        )
-        .padding(horizontal = 16.dp, vertical = 12.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Box(
-      modifier =
-        Modifier
-          .size(36.dp)
-          .clip(CircleShape)
-          .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
-      contentAlignment = Alignment.Center,
+  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+  InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 18.dp) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+      verticalAlignment = Alignment.CenterVertically,
     ) {
-      Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-    }
-    Spacer(Modifier.width(12.dp))
-    Column {
-      Text(label, color = fg.copy(alpha = 0.65f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
-      Text(detail, color = fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+      Box(
+        modifier =
+          Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+      }
+      Spacer(Modifier.width(12.dp))
+      Column {
+        Text(label, color = fg.copy(alpha = 0.65f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Text(detail, color = fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+      }
     }
   }
 }

@@ -30,6 +30,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -43,6 +44,8 @@ import java.io.File
 fun TrackArtworkBox(
   coverPath: String?,
   modifier: Modifier = Modifier,
+  contentScale: ContentScale = ContentScale.Crop,
+  onAspectRatioDetected: ((Float) -> Unit)? = null,
 ) {
   val context = LocalContext.current
   val isRemoteUrl =
@@ -75,7 +78,13 @@ fun TrackArtworkBox(
         placeholder = placeholderPainter,
         error = placeholderPainter,
         contentDescription = "Album Artwork",
-        contentScale = ContentScale.Crop,
+        contentScale = contentScale,
+        onSuccess = { state ->
+          val d = state.result.drawable
+          if (d.intrinsicWidth > 0 && d.intrinsicHeight > 0) {
+            onAspectRatioDetected?.invoke((d.intrinsicWidth.toFloat() / d.intrinsicHeight.toFloat()).coerceIn(0.45f, 2.2f))
+          }
+        },
         modifier = modifier,
       )
     }
@@ -94,7 +103,13 @@ fun TrackArtworkBox(
         placeholder = placeholderPainter,
         error = placeholderPainter,
         contentDescription = "Album Artwork",
-        contentScale = ContentScale.Crop,
+        contentScale = contentScale,
+        onSuccess = { state ->
+          val d = state.result.drawable
+          if (d.intrinsicWidth > 0 && d.intrinsicHeight > 0) {
+            onAspectRatioDetected?.invoke((d.intrinsicWidth.toFloat() / d.intrinsicHeight.toFloat()).coerceIn(0.45f, 2.2f))
+          }
+        },
         modifier = modifier,
       )
     }
@@ -104,10 +119,13 @@ fun TrackArtworkBox(
           com.aura.music.data.ProceduralArtworkGenerator.renderArtBitmap(sizePx = 320, seedIndex = 0)
             .asImageBitmap()
         }
+      LaunchedEffect(Unit) {
+        onAspectRatioDetected?.invoke(1f)
+      }
       Image(
         bitmap = fallbackBmp,
         contentDescription = "Album Artwork",
-        contentScale = ContentScale.Crop,
+        contentScale = contentScale,
         modifier = modifier,
       )
     }
@@ -118,7 +136,7 @@ fun TrackArtworkBox(
  * Animated album artwork stage:
  * - Zero-flicker static artwork underneath
  * - Silent looping ExoPlayer + TextureView for local .mp4 or remote .m3u8/.mp4 streams
- * - Gracefully falls back to static artwork on any hardware decoder failure
+ * - Preserves natural cover aspect ratio (no distorted stretching or awkward cropping)
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -128,6 +146,8 @@ fun AnimatedAlbumArtwork(
   animatedCoverUrl: String?,
   isPlaying: Boolean,
   modifier: Modifier = Modifier,
+  preserveAspectRatio: Boolean = true,
+  onAspectRatioDetected: ((Float) -> Unit)? = null,
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
@@ -148,7 +168,7 @@ fun AnimatedAlbumArtwork(
   var decoderFailed by remember(mediaSourceUri) { mutableStateOf(false) }
 
   val exoPlayer =
-    remember(mediaSourceUri) {
+    remember(mediaSourceUri, preserveAspectRatio) {
       if (mediaSourceUri == null) null
       else {
         runCatching {
@@ -178,7 +198,9 @@ fun AnimatedAlbumArtwork(
             .apply {
               repeatMode = Player.REPEAT_MODE_ONE
               volume = 0f
-              videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+              videoScalingMode =
+                if (preserveAspectRatio) C.VIDEO_SCALING_MODE_SCALE_TO_FIT
+                else C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
               setMediaItem(MediaItem.fromUri(mediaSourceUri))
               prepare()
               playWhenReady = isPlaying
@@ -193,6 +215,16 @@ fun AnimatedAlbumArtwork(
     }
     val listener =
       object : Player.Listener {
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+          if (videoSize.width > 0 && videoSize.height > 0) {
+            val rotated = videoSize.unappliedRotationDegrees == 90 || videoSize.unappliedRotationDegrees == 270
+            val w = if (rotated) videoSize.height else videoSize.width
+            val h = if (rotated) videoSize.width else videoSize.height
+            val ratio = ((w.toFloat() * videoSize.pixelWidthHeightRatio) / h.toFloat()).coerceIn(0.45f, 2.2f)
+            onAspectRatioDetected?.invoke(ratio)
+          }
+        }
+
         override fun onRenderedFirstFrame() {
           firstFrameRendered = true
         }
@@ -234,7 +266,16 @@ fun AnimatedAlbumArtwork(
     )
 
   Box(modifier = modifier) {
-    TrackArtworkBox(coverPath = staticCoverPath, modifier = Modifier.fillMaxSize())
+    TrackArtworkBox(
+      coverPath = staticCoverPath,
+      contentScale = if (preserveAspectRatio) ContentScale.Fit else ContentScale.Crop,
+      onAspectRatioDetected = { ratio ->
+        if (mediaSourceUri == null || !firstFrameRendered || decoderFailed) {
+          onAspectRatioDetected?.invoke(ratio)
+        }
+      },
+      modifier = Modifier.fillMaxSize(),
+    )
 
     if (exoPlayer != null && !decoderFailed) {
       AndroidView(

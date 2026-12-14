@@ -847,6 +847,18 @@ class QqMusicManager(private val context: Context) {
       )
     }
 
+  suspend fun getCookieHeader(): String =
+    withContext(Dispatchers.IO) {
+      buildEffectiveCookieHeader(sessionFlow.first())
+    }
+
+  fun invalidateStreamCache(uriString: String) {
+    if (!uriString.startsWith("qqmusic://track/")) return
+    val songMid = uriString.removePrefix("qqmusic://track/").substringBefore("/").trim()
+    if (songMid.isBlank()) return
+    vkeyCache.keys.filter { it.startsWith("${songMid}_") }.forEach { vkeyCache.remove(it) }
+  }
+
   /**
    * Resolves a playable stream URL for `qqmusic://track/<songMid>/<mediaMid>` with automatic quality downgrade fallback.
    */
@@ -862,7 +874,11 @@ class QqMusicManager(private val context: Context) {
       val cacheKey = "${songMid}_${session.preferredQuality.name}"
       val cached = vkeyCache[cacheKey]
       if (cached != null && System.currentTimeMillis() < cached.second) {
-        return@withContext cached.first
+        val cookieHeader = buildEffectiveCookieHeader(session)
+        if (probeStreamUrl(cached.first, cookieHeader)) {
+          return@withContext cached.first
+        }
+        vkeyCache.remove(cacheKey)
       }
 
       val midCandidates = listOf(mediaMid, songMid).distinct().filter { it.isNotBlank() }
@@ -903,74 +919,104 @@ class QqMusicManager(private val context: Context) {
       } else {
         listOf(
           "vkey.GetVkeyServer" to "CgiGetVkey",
+          "music.vkey.GetEVkey" to "CgiGetEVkey",
           "music.vkey.GetVkey" to "CgiGetVkey",
         )
       }
+    val hosts = listOf("https://u.y.qq.com/cgi-bin/musicu.fcg", "https://u6.y.qq.com/cgi-bin/musicu.fcg")
     val cookieHeader = buildEffectiveCookieHeader(session)
     val guid =
       session.uin.takeIf { it.isNotBlank() }?.let { (it.hashCode().toLong() and 0x7FFFFFFFL).plus(1000000000L).toString() }
         ?: "7347291408"
 
-    for ((module, method) in endpoints) {
-      val candidateUrls =
-        runCatching {
-          val payload = buildVkeyRequestPayload(songMid, filename, session, module, method, guid)
-          val reqBuilder =
-            Request.Builder()
-              .url("https://u.y.qq.com/cgi-bin/musicu.fcg")
-              .post(payload.toString().toRequestBody(jsonMediaType))
-              .header("User-Agent", DESKTOP_UA)
-              .header("Referer", "https://y.qq.com/")
-              .header("Origin", "https://y.qq.com")
-          if (cookieHeader.isNotBlank()) reqBuilder.header("Cookie", cookieHeader)
+    for (hostUrl in hosts) {
+      for ((module, method) in endpoints) {
+        val candidateUrls =
+          runCatching {
+            val payload = buildVkeyRequestPayload(songMid, filename, session, module, method, guid)
+            val reqBuilder =
+              Request.Builder()
+                .url(hostUrl)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .header("User-Agent", DESKTOP_UA)
+                .header("Referer", "https://y.qq.com/")
+                .header("Origin", "https://y.qq.com")
+            if (cookieHeader.isNotBlank()) reqBuilder.header("Cookie", cookieHeader)
 
-          val raw =
-            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-              if (!resp.isSuccessful) return@runCatching emptyList()
-              resp.body?.string().orEmpty()
+            val raw =
+              httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching emptyList()
+                resp.body?.string().orEmpty()
+              }
+            val dataObj = json.parseToJsonElement(raw).jsonObject["req_0"]?.jsonObject?.get("data")?.jsonObject
+              ?: return@runCatching emptyList()
+            val info = dataObj["midurlinfo"]?.jsonArray?.firstOrNull()?.jsonObject ?: return@runCatching emptyList()
+            val purl =
+              listOf("purl", "wifiurl", "flowurl")
+                .firstNotNullOfOrNull { key ->
+                  info[key]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotBlank() && !isEncryptedQqStreamUrl(it) }
+                }.orEmpty()
+            if (purl.isBlank()) {
+              return@runCatching emptyList()
             }
-          val dataObj = json.parseToJsonElement(raw).jsonObject["req_0"]?.jsonObject?.get("data")?.jsonObject
-            ?: return@runCatching emptyList()
-          val info = dataObj["midurlinfo"]?.jsonArray?.firstOrNull()?.jsonObject ?: return@runCatching emptyList()
-          val purl = info["purl"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
-          if (purl.isBlank() || isEncryptedQqStreamUrl(purl)) {
-            return@runCatching emptyList()
-          }
-          val sips =
-            dataObj["sip"]?.jsonArray
-              ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim() }
-              ?.filter { it.startsWith("http") }
-              .orEmpty()
-          buildCandidateStreamUrls(purl, sips)
-        }.getOrDefault(emptyList())
+            val sips =
+              dataObj["sip"]?.jsonArray
+                ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim() }
+                ?.filter { it.startsWith("http") }
+                .orEmpty()
+            buildCandidateStreamUrls(purl, sips)
+          }.getOrDefault(emptyList())
 
-      for (candidate in candidateUrls) {
-        if (probeStreamUrl(candidate)) {
-          return candidate
+        for (candidate in candidateUrls) {
+          if (probeStreamUrl(candidate, cookieHeader)) {
+            return candidate
+          }
         }
       }
     }
     return null
   }
 
-  private fun probeStreamUrl(url: String): Boolean =
+  private fun probeStreamUrl(url: String, cookieHeader: String = ""): Boolean =
     runCatching {
       val probeClient =
         httpClient.newBuilder()
-          .connectTimeout(5, TimeUnit.SECONDS)
-          .readTimeout(5, TimeUnit.SECONDS)
+          .connectTimeout(6, TimeUnit.SECONDS)
+          .readTimeout(6, TimeUnit.SECONDS)
           .build()
-      val req =
+      val getReq =
         Request.Builder()
           .url(url)
           .header("User-Agent", DESKTOP_UA)
           .header("Referer", "https://y.qq.com/")
+          .header("Origin", "https://y.qq.com")
+          .apply { if (cookieHeader.isNotBlank()) header("Cookie", cookieHeader) }
           .header("Range", "bytes=0-63")
           .get()
           .build()
-      probeClient.newCall(req).execute().use { resp ->
+      val getResult =
+        probeClient.newCall(getReq).execute().use { resp ->
+          val contentType = resp.header("Content-Type").orEmpty().lowercase()
+          when {
+            (resp.code == 200 || resp.code == 206) && !contentType.contains("text/html") -> true
+            resp.code == 405 || resp.code == 416 -> null
+            else -> false
+          }
+        }
+      if (getResult != null) return@runCatching getResult
+
+      val headReq =
+        Request.Builder()
+          .url(url)
+          .header("User-Agent", DESKTOP_UA)
+          .header("Referer", "https://y.qq.com/")
+          .header("Origin", "https://y.qq.com")
+          .apply { if (cookieHeader.isNotBlank()) header("Cookie", cookieHeader) }
+          .head()
+          .build()
+      probeClient.newCall(headReq).execute().use { resp ->
         val contentType = resp.header("Content-Type").orEmpty().lowercase()
-        (resp.code == 200 || resp.code == 206) && !contentType.contains("text/html")
+        resp.code in 200..299 && !contentType.contains("text/html")
       }
     }.getOrDefault(false)
 
@@ -1061,11 +1107,18 @@ class QqMusicManager(private val context: Context) {
           if (k.isNotEmpty() && v.isNotEmpty()) parts[k] = v
         }
       }
-      parts.putIfAbsent("uin", "o${session.uin}")
-      parts.putIfAbsent("p_uin", "o${session.uin}")
+      val isWeChatLogin = session.qmKeyst.startsWith("W_X_") || parts.containsKey("wxuin")
+      if (isWeChatLogin) {
+        parts.putIfAbsent("wxuin", session.uin)
+        parts.putIfAbsent("uin", session.uin)
+        parts["tmeLoginType"] = "1"
+      } else {
+        parts.putIfAbsent("uin", "o${session.uin}")
+        parts.putIfAbsent("p_uin", "o${session.uin}")
+        parts.putIfAbsent("tmeLoginType", "2")
+      }
       parts["qm_keyst"] = session.qmKeyst
       parts["qqmusic_key"] = session.qmKeyst
-      parts["tmeLoginType"] = "2"
       return parts.entries.joinToString("; ") { "${it.key}=${it.value}" }
     }
 
@@ -1077,16 +1130,24 @@ class QqMusicManager(private val context: Context) {
       method: String = "CgiGetEVkey",
       guid: String = "7347291408",
     ) = buildJsonObject {
+      val isWebVkey = module == "vkey.GetVkeyServer" || module == "music.vkey.GetVkey"
+      val loginType =
+        if (session.qmKeyst.startsWith("W_X_") || session.cookie.contains("wxuin=")) "1" else "2"
       put(
         "comm",
         buildJsonObject {
-          put("ct", "19")
-          put("cv", "1859")
+          if (isWebVkey) {
+            put("ct", 24)
+            put("cv", 0)
+          } else {
+            put("ct", "19")
+            put("cv", "1859")
+          }
           put("format", "json")
           put("uin", session.uin.ifBlank { "0" })
           if (session.qmKeyst.isNotBlank()) {
             put("authst", session.qmKeyst)
-            put("tmeLoginType", "2")
+            put("tmeLoginType", loginType)
           }
         },
       )

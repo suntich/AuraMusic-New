@@ -68,15 +68,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.aura.audio.TransitionMode
-import com.aura.liquidglass.AdaptiveLuminance
 import com.aura.liquidglass.AlbumMeshPalette
 import com.aura.liquidglass.LiquidGlassPillButton
-import com.aura.liquidglass.LiquidGlassStyle
 import com.aura.liquidglass.MeshGradientBackground
 import com.aura.liquidglass.gelPress
-import com.aura.liquidglass.liquidGlass
 import com.aura.music.data.AppLanguage
 import com.aura.music.data.AppearanceMode
+import com.aura.music.ui.components.InsetGroupedSection
 import com.aura.music.ui.i18n.LocalAuraStrings
 import com.aura.music.ui.i18n.localizedDesc
 import com.aura.music.ui.i18n.localizedSub
@@ -303,16 +301,11 @@ fun OnboardingWizardScreen(
                 Text(scanDetail, color = subFg, fontSize = 12.sp)
               }
 
-              Box(
-                modifier =
-                  Modifier
-                    .fillMaxWidth()
-                    .liquidGlass(
-                      style = LiquidGlassStyle(cornerRadius = 22.dp, tintColor = cardTint, isDarkBehind = isDark)
-                    )
-                    .padding(16.dp),
-              ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              InsetGroupedSection(isDarkTheme = isDark, cornerRadius = 20.dp) {
+                Column(
+                  modifier = Modifier.fillMaxWidth().padding(16.dp),
+                  verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                   Text(
                     text = s.libraryStats(indexedTrackCount, 0),
                     color = fg,
@@ -424,18 +417,19 @@ private fun WizardOptionCard(
   onClick: () -> Unit,
 ) {
   val accent = MaterialTheme.colorScheme.primary
-  val fg = AdaptiveLuminance.adaptiveForeground(cardTint)
-  val borderColor = if (selected) accent else Color.Transparent
+  val fg = if (isDark) Color.White else Color(0xFF10131C)
+  val surfaceBg = if (isDark) Color(0xCC141722) else Color(0xECFFFFFF)
+  val borderColor = if (selected) accent else fg.copy(alpha = 0.08f)
+  val shape = RoundedCornerShape(20.dp)
 
   Row(
     modifier =
       Modifier
         .fillMaxWidth()
-        .liquidGlass(
-          style = LiquidGlassStyle(cornerRadius = 22.dp, tintColor = cardTint, isDarkBehind = isDark)
-        )
-        .border(if (selected) 2.dp else 0.dp, borderColor, RoundedCornerShape(22.dp))
-        .gelPress(onClick = onClick)
+        .clip(shape)
+        .background(if (selected) accent.copy(alpha = if (isDark) 0.14f else 0.08f) else surfaceBg)
+        .border(if (selected) 1.8.dp else 0.6.dp, borderColor, shape)
+        .gelPress(pressedScale = 0.985f, onClick = onClick)
         .padding(16.dp)
         .testTag(testTag),
     verticalAlignment = Alignment.CenterVertically,

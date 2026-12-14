@@ -69,7 +69,7 @@ object LrcParser {
             id = "plain-$idx",
             startMs = 0L,
             endMs = 0L,
-            text = txt,
+            text = decodeHtmlEntities(txt),
           )
         }
       return ParsedLyrics(
@@ -93,8 +93,8 @@ object LrcParser {
       timestamps.mapIndexed { idx, startMs ->
         val nextStart = timestamps.getOrNull(idx + 1) ?: (startMs + 4500L)
         val bodies = grouped[startMs].orEmpty()
-        val primaryRaw = bodies.firstOrNull().orEmpty()
-        val translation = bodies.getOrNull(1)?.let { stripWordTags(it) }
+        val primaryRaw = decodeHtmlEntities(bodies.firstOrNull().orEmpty())
+        val translation = bodies.getOrNull(1)?.let { decodeHtmlEntities(stripWordTags(it)) }
 
         val (cleanText, syllables) = parseEnhancedSyllables(primaryRaw, startMs, nextStart)
 
@@ -168,7 +168,7 @@ object LrcParser {
 
       val wordMatches = yrcWordRegex.findAll(body).toList()
       if (wordMatches.isEmpty()) {
-        val clean = body.trim()
+        val clean = decodeHtmlEntities(body.trim())
         if (clean.isNotEmpty()) {
           results.add(
             LyricLine(
@@ -190,7 +190,7 @@ object LrcParser {
         val wDur = (wm.groupValues[2].toLongOrNull() ?: 120L).coerceAtLeast(50L)
         val txtStart = wm.range.last + 1
         val txtEnd = wordMatches.getOrNull(i + 1)?.range?.first ?: body.length
-        val chunk = body.substring(txtStart, txtEnd)
+        val chunk = decodeHtmlEntities(body.substring(txtStart, txtEnd))
         if (chunk.isNotEmpty()) {
           textBuilder.append(chunk)
           syllables.add(
@@ -283,5 +283,20 @@ object LrcParser {
         else -> fracStr.take(3).toLongOrNull() ?: 0L
       }
     return min * 60_000L + sec * 1_000L + ms
+  }
+
+  private fun decodeHtmlEntities(raw: String): String {
+    if (!raw.contains('&')) return raw
+    return raw
+      .replace("&apos;", "'")
+      .replace("&#39;", "'")
+      .replace("&#x27;", "'", ignoreCase = true)
+      .replace("&quot;", "\"")
+      .replace("&#34;", "\"")
+      .replace("&lt;", "<")
+      .replace("&gt;", ">")
+      .replace("&nbsp;", " ")
+      .replace("&#160;", " ")
+      .replace("&amp;", "&")
   }
 }

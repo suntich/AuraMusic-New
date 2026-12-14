@@ -7,6 +7,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,7 +26,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -47,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -59,15 +60,14 @@ import androidx.core.content.ContextCompat
 import com.aura.audio.PlayerPlaybackState
 import com.aura.automix.CamelotWheel
 import com.aura.automix.TrackAudioFeatures
-import com.aura.liquidglass.AdaptiveLuminance
 import com.aura.liquidglass.AlbumMeshPalette
 import com.aura.liquidglass.LiquidGlassPillButton
-import com.aura.liquidglass.LiquidGlassStyle
 import com.aura.liquidglass.gelPress
-import com.aura.liquidglass.liquidGlass
 import com.aura.music.data.AlbumEntity
 import com.aura.music.data.TrackEntity
 import com.aura.music.ui.components.AnimatedAlbumArtwork
+import com.aura.music.ui.components.HairlineDivider
+import com.aura.music.ui.components.InsetGroupedSection
 import com.aura.music.ui.components.TrackArtworkBox
 import com.aura.music.ui.i18n.LocalAuraStrings
 import kotlin.math.abs
@@ -184,14 +184,14 @@ fun HomeScreen(
           verticalAlignment = Alignment.CenterVertically,
           modifier =
             Modifier
-              .liquidGlass(
-                style = LiquidGlassStyle(cornerRadius = 16.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
-              )
+              .clip(CircleShape)
+              .background(if (isDarkTheme) Color(0xCC141722) else Color(0xECFFFFFF))
+              .border(0.6.dp, fg.copy(alpha = 0.08f), CircleShape)
               .padding(horizontal = 10.dp, vertical = 6.dp),
         ) {
           listOf(meshPalette.primary, meshPalette.secondary, meshPalette.tertiary, meshPalette.quaternary).forEach { c ->
             Box(
-              modifier = Modifier.size(10.dp).clip(CircleShape).background(c)
+              modifier = Modifier.size(9.dp).clip(CircleShape).background(c)
             )
           }
         }
@@ -207,27 +207,17 @@ fun HomeScreen(
       }
     }
 
-    // 正在播放 / 专辑直放主卡片（实时显示动态专辑封面与播放入口）
+    // 正在播放 / 专辑直放主卡片（SwiftUI 风格柔和微渐变卡片）
     item {
       val cur = playbackState.currentTrack
       val featuredTrack = distinctTracks.firstOrNull()
-      val cardFg = AdaptiveLuminance.adaptiveForeground(cardTint)
+      val cardFg = fg
 
-      Box(
+      InsetGroupedSection(
+        isDarkTheme = isDarkTheme,
+        cornerRadius = 26.dp,
         modifier =
           Modifier
-            .fillMaxWidth()
-            .liquidGlass(
-              style = LiquidGlassStyle(cornerRadius = 28.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
-            )
-            .background(
-              Brush.linearGradient(
-                listOf(
-                  meshPalette.primary.copy(alpha = if (isDarkTheme) 0.24f else 0.14f),
-                  meshPalette.secondary.copy(alpha = if (isDarkTheme) 0.18f else 0.10f),
-                )
-              )
-            )
             .gelPress {
               when {
                 cur != null -> onOpenNowPlaying()
@@ -237,9 +227,23 @@ fun HomeScreen(
                 }
               }
             }
-            .padding(16.dp)
             .testTag("home_hero_card"),
       ) {
+        Box(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .background(
+                Brush.linearGradient(
+                  listOf(
+                    meshPalette.primary.copy(alpha = if (isDarkTheme) 0.18f else 0.10f),
+                    meshPalette.secondary.copy(alpha = if (isDarkTheme) 0.10f else 0.06f),
+                    Color.Transparent,
+                  )
+                )
+              )
+              .padding(16.dp),
+        ) {
         if (cur != null) {
           Row(verticalAlignment = Alignment.CenterVertically) {
             Box(modifier = Modifier.size(86.dp).clip(RoundedCornerShape(20.dp))) {
@@ -392,6 +396,7 @@ fun HomeScreen(
             )
           }
         }
+        }
       }
     }
 
@@ -423,7 +428,7 @@ fun HomeScreen(
       }
     }
 
-    // 专辑库包横向精选（记住专辑名称、专辑作者及已缓存动态封面）
+    // 专辑库包横向精选（Apple Music 极简编辑风封面陈列）
     if (albums.isNotEmpty()) {
       item {
         Row(
@@ -442,31 +447,35 @@ fun HomeScreen(
       }
 
       item {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
           items(albums.take(15), key = { it.albumKey }) { album ->
             val hasCachedMotion = !album.animatedCoverPath.isNullOrBlank()
             val hasStreamMotion = !album.animatedCoverUrl.isNullOrBlank()
             Column(
               modifier =
                 Modifier
-                  .width(146.dp)
-                  .liquidGlass(
-                    style = LiquidGlassStyle(cornerRadius = 22.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
-                  )
-                  .gelPress { onOpenAlbumInLibrary(album.albumKey) }
-                  .padding(10.dp)
+                  .width(144.dp)
+                  .gelPress(pressedScale = 0.96f) { onOpenAlbumInLibrary(album.albumKey) }
                   .testTag("home_album_card_${album.albumKey}"),
             ) {
-              Box(modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp))) {
+              Box(
+                modifier =
+                  Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+                    .shadow(10.dp, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(16.dp))
+                    .border(0.5.dp, fg.copy(alpha = 0.08f), RoundedCornerShape(16.dp)),
+              ) {
                 TrackArtworkBox(coverPath = album.staticCoverPath, modifier = Modifier.fillMaxSize())
                 if (hasCachedMotion || hasStreamMotion) {
                   Row(
                     modifier =
                       Modifier
                         .align(Alignment.TopEnd)
-                        .padding(6.dp)
+                        .padding(7.dp)
                         .clip(CircleShape)
-                        .background(accent.copy(alpha = 0.88f))
+                        .background(accent.copy(alpha = 0.90f))
                         .padding(horizontal = 6.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
                   ) {
@@ -474,7 +483,7 @@ fun HomeScreen(
                       Icons.Rounded.MotionPhotosAuto,
                       contentDescription = s.animatedBadge,
                       tint = MaterialTheme.colorScheme.onPrimary,
-                      modifier = Modifier.size(12.dp),
+                      modifier = Modifier.size(11.dp),
                     )
                     Spacer(Modifier.width(3.dp))
                     Text(
@@ -491,14 +500,14 @@ fun HomeScreen(
                 text = album.albumName,
                 color = fg,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
+                fontSize = 13.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
               Text(
                 text = album.albumArtist,
                 color = subFg,
-                fontSize = 11.sp,
+                fontSize = 11.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
@@ -508,7 +517,7 @@ fun HomeScreen(
       }
     }
 
-    // AI Auto Mix 推荐队列 + 最近添加曲目直接播放
+    // AI Auto Mix 推荐队列 + 最近添加曲目（InsetGroupedSection 单组列表 + 0.5dp 发丝分隔线）
     if (distinctTracks.isNotEmpty()) {
       item {
         Row(
@@ -533,55 +542,63 @@ fun HomeScreen(
         }
       }
 
-      itemsIndexed(distinctTracks.take(25), key = { _, t -> t.id }) { idx, track ->
-        val isActive = track.id == playbackState.currentTrack?.id
-        val feat = features[track.id]
-        val rowTint = if (isActive) accent.copy(alpha = 0.22f) else cardTint
-        val rowFg = AdaptiveLuminance.adaptiveForeground(rowTint)
+      item {
+        val visibleTracks = remember(distinctTracks) { distinctTracks.take(25) }
+        InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 22.dp) {
+          visibleTracks.forEachIndexed { idx, track ->
+            val isActive = track.id == playbackState.currentTrack?.id
+            val feat = features[track.id]
+            val specLabel =
+              feat?.let { "${it.bpm.roundToInt()} BPM" }
+                ?: "${track.codecName} ${track.bitDepth}b"
 
-        Row(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .liquidGlass(
-                style = LiquidGlassStyle(cornerRadius = 18.dp, tintColor = rowTint, isDarkBehind = isDarkTheme)
+            Row(
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .then(
+                    if (isActive) Modifier.background(accent.copy(alpha = if (isDarkTheme) 0.18f else 0.10f))
+                    else Modifier
+                  )
+                  .gelPress(pressedScale = 0.985f) { onPlayQueue(distinctTracks, idx) }
+                  .padding(horizontal = 14.dp, vertical = 10.dp)
+                  .testTag("home_track_${track.id}"),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              TrackArtworkBox(
+                coverPath = track.coverPath,
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(11.dp)),
               )
-              .gelPress { onPlayQueue(distinctTracks, idx) }
-              .padding(10.dp)
-              .testTag("home_track_${track.id}"),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          TrackArtworkBox(
-            coverPath = track.coverPath,
-            modifier = Modifier.size(50.dp).clip(RoundedCornerShape(13.dp)),
-          )
-          Spacer(Modifier.width(12.dp))
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = track.title,
-              color = if (isActive) accent else rowFg,
-              fontSize = 14.sp,
-              fontWeight = FontWeight.SemiBold,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-              text = "${track.artist} · ${track.album}",
-              color = rowFg.copy(alpha = 0.68f),
-              fontSize = 12.sp,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
+              Spacer(Modifier.width(12.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = track.title,
+                  color = if (isActive) accent else fg,
+                  fontSize = 14.5.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(1.dp))
+                Text(
+                  text = "${track.artist} · ${track.album}",
+                  color = subFg,
+                  fontSize = 12.sp,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+              Spacer(Modifier.width(8.dp))
+              Text(
+                text = specLabel,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (isActive) accent else subFg,
+              )
+            }
+            if (idx < visibleTracks.lastIndex) {
+              HairlineDivider(fg = fg, startPadding = 74.dp)
+            }
           }
-          Spacer(Modifier.width(8.dp))
-          val specLabel =
-            feat?.let { "${it.bpm.roundToInt()} BPM" }
-              ?: "${track.codecName} ${track.bitDepth}b"
-          Text(
-            text = specLabel,
-            style = MaterialTheme.typography.labelMedium,
-            color = accent,
-          )
         }
       }
     }

@@ -173,7 +173,8 @@ class ExampleRobolectricTest {
     composeRule.waitForIdle()
     val playBtn = composeRule.onNode(androidx.compose.ui.test.hasTestTag("now_playing_play_pause"))
     playBtn.assertExists()
-    composeRule.onNode(androidx.compose.ui.test.hasTestTag("apple_volume_slider")).assertExists()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("now_playing_quality_micro_label")).assertExists()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("apple_volume_slider")).assertDoesNotExist()
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("now_playing_more_btn")).assertExists()
 
     playBtn.performClick()
@@ -198,6 +199,21 @@ class ExampleRobolectricTest {
         album = "Liquid Glass Sessions",
         durationMs = 28_000L,
       )
+    val lyrics =
+      com.aura.lyrics.model.ParsedLyrics(
+        lines =
+          listOf(
+            com.aura.lyrics.model.LyricLine(
+              id = "l1",
+              startMs = 0L,
+              endMs = 10_000L,
+              text = "First shimmering glass line",
+            )
+          ),
+        sourceType = com.aura.lyrics.model.LyricSourceType.EMBEDDED_TAG,
+        rawFormat = "ELRC",
+        rawContent = "[00:00.00]First shimmering glass line",
+      )
     composeRule.setContent {
       com.aura.music.ui.theme.AuraMusicTheme {
         androidx.compose.runtime.CompositionLocalProvider(
@@ -214,11 +230,11 @@ class ExampleRobolectricTest {
                 durationMs = 28_000L,
               ),
             activeAlbum = null,
-            activeLyrics = null,
+            activeLyrics = lyrics,
             trackOffsetMs = 0L,
             isCurrentTrackFavorite = false,
             isTranslatingLyrics = false,
-            coverStyle = com.aura.music.data.HalcyonCoverStyle.ROUNDED_SQUARE,
+            coverStyle = com.aura.music.data.HalcyonCoverStyle.IMMERSIVE_LARGE,
             lyricConfig = com.aura.lyrics.model.LyricCustomizationConfig(),
             meshPalette = com.aura.liquidglass.AlbumMeshPalette(),
             isDarkTheme = true,
@@ -263,12 +279,23 @@ class ExampleRobolectricTest {
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("tab_queue")).assertExists()
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("now_playing_translate_btn")).assertDoesNotExist()
 
-    // Clicking ••• opens the anchored Liquid Glass floating popover with EQ & Audio Quality controls
-    composeRule.onNode(androidx.compose.ui.test.hasTestTag("now_playing_more_btn")).performClick()
+    // Switching to Lyrics tab keeps the view ultra-clean (no bottom search/offset/source clutter)
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("tab_lyrics")).performClick()
+    composeRule.waitForIdle()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("lyrics_lazy_column")).assertExists()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("manual_search_lyrics_bar_btn")).assertDoesNotExist()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("manual_search_lyrics_empty_btn")).assertDoesNotExist()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("lyric_offset_toggle")).assertDoesNotExist()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("lyric_offset_inline_bar")).assertDoesNotExist()
+
+    // Clicking sticky ••• opens the anchored Liquid Glass floating popover with EQ, Quality, Lyric Offset & Source
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("sticky_more_btn")).performClick()
     composeRule.waitForIdle()
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("now_playing_more_popover")).assertExists()
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("popover_eq_vocal_boost")).assertExists()
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("popover_quality_dolby_atmos")).assertExists()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("menu_lyric_offset")).assertExists()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("menu_current_lyric_source")).assertExists()
   }
 
   @Test

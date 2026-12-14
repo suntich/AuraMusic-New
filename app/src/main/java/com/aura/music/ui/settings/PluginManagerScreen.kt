@@ -75,9 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aura.liquidglass.AdaptiveLuminance
 import com.aura.liquidglass.LiquidGlassPillButton
-import com.aura.liquidglass.LiquidGlassStyle
 import com.aura.liquidglass.gelPress
-import com.aura.liquidglass.liquidGlass
 import com.aura.music.data.AppLanguage
 import com.aura.music.data.AuraSettingsState
 import com.aura.music.data.LyricoUiStyle
@@ -416,27 +414,22 @@ fun PluginManagerScreen(
 
       // 5. Installed Plugins List (Miuix / SaltUI styled cards)
       itemsIndexed(plugins, key = { _, p -> p.manifest.id }) { idx, plugin ->
-        val cardFg = AdaptiveLuminance.adaptiveForeground(cardTint)
+        val cardFg = if (isDarkTheme) Color.White else Color(0xFF10131C)
         val isExpanded = expandedStates[plugin.manifest.id] ?: (idx == 0)
         val isBuiltin = plugin.manifest.id.endsWith(".builtin")
-        val cardShape = RoundedCornerShape(if (isMiuix) 22.dp else 12.dp)
+        val cardShape = RoundedCornerShape(if (isMiuix) 20.dp else 12.dp)
+        val surfaceBg =
+          if (isMiuix) {
+            if (isDarkTheme) Color(0xCC141722) else Color(0xECFFFFFF)
+          } else cardTint
 
         val cardModifier =
-          if (isMiuix) {
-            Modifier
-              .fillMaxWidth()
-              .liquidGlass(
-                style = LiquidGlassStyle(cornerRadius = 22.dp, tintColor = cardTint, isDarkBehind = isDarkTheme)
-              )
-              .padding(16.dp)
-          } else {
-            Modifier
-              .fillMaxWidth()
-              .clip(cardShape)
-              .background(cardTint)
-              .border(0.8.dp, cardFg.copy(alpha = 0.14f), cardShape)
-              .padding(14.dp)
-          }
+          Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(surfaceBg)
+            .border(0.6.dp, cardFg.copy(alpha = if (isMiuix) 0.08f else 0.14f), cardShape)
+            .padding(if (isMiuix) 16.dp else 14.dp)
 
         Column(
           modifier = cardModifier,
@@ -705,25 +698,22 @@ private fun LyricoGroupContainer(
   isDarkTheme: Boolean,
   content: @Composable ColumnScope.() -> Unit,
 ) {
-  val fg = AdaptiveLuminance.adaptiveForeground(cardTint)
+  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
   val accent = MaterialTheme.colorScheme.primary
   val isMiuix = uiStyle == LyricoUiStyle.MIUIX
-  val shape = RoundedCornerShape(if (isMiuix) 24.dp else 14.dp)
+  val shape = RoundedCornerShape(if (isMiuix) 22.dp else 12.dp)
+  val surfaceBg =
+    if (isMiuix) {
+      if (isDarkTheme) Color(0xCC141722) else Color(0xECFFFFFF)
+    } else cardTint
 
   val mod =
-    if (isMiuix) {
-      Modifier
-        .fillMaxWidth()
-        .liquidGlass(style = LiquidGlassStyle(cornerRadius = 24.dp, tintColor = cardTint, isDarkBehind = isDarkTheme))
-        .padding(18.dp)
-    } else {
-      Modifier
-        .fillMaxWidth()
-        .clip(shape)
-        .background(cardTint)
-        .border(0.8.dp, fg.copy(alpha = 0.14f), shape)
-        .padding(14.dp)
-    }
+    Modifier
+      .fillMaxWidth()
+      .clip(shape)
+      .background(surfaceBg)
+      .border(0.6.dp, fg.copy(alpha = if (isMiuix) 0.08f else 0.14f), shape)
+      .padding(if (isMiuix) 16.dp else 14.dp)
 
   Column(modifier = mod, verticalArrangement = Arrangement.spacedBy(10.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

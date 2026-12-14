@@ -6,8 +6,12 @@ import com.aura.lyrics.model.LyricLine
 import com.aura.lyrics.model.LyricSourceType
 import com.aura.lyrics.model.LyricSyllable
 import com.aura.lyrics.model.ParsedLyrics
+import org.xml.sax.Attributes
+import org.xml.sax.InputSource
+import org.xml.sax.helpers.DefaultHandler
 import org.xmlpull.v1.XmlPullParser
 import java.io.StringReader
+import javax.xml.parsers.SAXParserFactory
 import kotlin.math.roundToLong
 
 /**
@@ -31,171 +35,295 @@ object TtmlParser {
     val agentOrder = mutableListOf<String>()
     var tickRate = 1.0
 
-    runCatching {
-      val parser = Xml.newPullParser()
-      parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
-      parser.setInput(StringReader(rawXml))
+    var inP = false
+    var pStartMs = 0L
+    var pEndMs = 0L
+    var pAgentId = ""
+    var pKey = ""
 
-      var inP = false
-      var pStartMs = 0L
-      var pEndMs = 0L
-      var pAgentId = ""
-      var pKey = ""
+    val pTextBuilder = StringBuilder()
+    val pSyllables = mutableListOf<LyricSyllable>()
+    val pBackingSyllables = mutableListOf<LyricSyllable>()
+    val pBackingText = StringBuilder()
+    val pTranslation = StringBuilder()
+    val pTranslit = StringBuilder()
 
-      val pTextBuilder = StringBuilder()
-      val pSyllables = mutableListOf<LyricSyllable>()
-      val pBackingSyllables = mutableListOf<LyricSyllable>()
-      val pBackingText = StringBuilder()
-      val pTranslation = StringBuilder()
-      val pTranslit = StringBuilder()
+    var spanDepth = 0
+    var currentSpanRole = ""
+    var bgHadNestedSpans = false
+    var currentSpanStart = -1L
+    var currentSpanEnd = -1L
+    val spanTextBuilder = StringBuilder()
+    val pendingRootGap = StringBuilder()
+    val pendingBgGap = StringBuilder()
 
-      var spanDepth = 0
-      var currentSpanRole = ""
-      var currentSpanStart = -1L
-      var currentSpanEnd = -1L
-      val spanTextBuilder = StringBuilder()
+    fun isLatinJoinBoundary(prevText: String, nextText: String): Boolean {
+      val prevChar = prevText.lastOrNull() ?: return false
+      val nextChar = nextText.firstOrNull() ?: return false
+      val prevLatin = prevChar.isLetterOrDigit() && prevChar.code < 0x0250 || prevChar in listOf(',', '.', '!', '?', ')', '\'', '"', ';', ':')
+      val nextLatin = nextChar.isLetterOrDigit() && nextChar.code < 0x0250 || nextChar in listOf('(', '\'', '"')
+      return prevLatin && nextLatin
+    }
 
-      var event = parser.eventType
-      while (event != XmlPullParser.END_DOCUMENT) {
-        when (event) {
-          XmlPullParser.START_TAG -> {
-            val tag = parser.name.substringAfterLast(':').lowercase()
-            when (tag) {
-              "tt" -> {
-                val tr = attr(parser, "tickRate")?.toDoubleOrNull()
-                if (tr != null && tr > 0) tickRate = tr
-              }
-              "agent" -> {
-                val id = attr(parser, "id") ?: attr(parser, "xml:id")
-                if (!id.isNullOrBlank() && !agentOrder.contains(id)) {
-                  agentOrder.add(id)
-                }
-              }
-              "p" -> {
-                inP = true
-                pStartMs = parseTime(attr(parser, "begin"), tickRate) ?: 0L
-                pEndMs = parseTime(attr(parser, "end"), tickRate) ?: (pStartMs + 4000L)
-                pAgentId = attr(parser, "agent") ?: attr(parser, "ttm:agent") ?: ""
-                pKey = attr(parser, "key") ?: attr(parser, "itunes:key") ?: "L${lines.size}"
-                pTextBuilder.clear()
-                pSyllables.clear()
-                pBackingSyllables.clear()
-                pBackingText.clear()
-                pTranslation.clear()
-                pTranslit.clear()
-                spanDepth = 0
-                currentSpanRole = ""
-              }
-              "span" -> if (inP) {
-                spanDepth++
-                val role = (attr(parser, "role") ?: attr(parser, "ttm:role") ?: "").lowercase()
-                if (spanDepth == 1) {
-                  currentSpanRole = role
-                  currentSpanStart = parseTime(attr(parser, "begin"), tickRate) ?: pStartMs
-                  currentSpanEnd = parseTime(attr(parser, "end"), tickRate) ?: pEndMs
-                  spanTextBuilder.clear()
-                } else if (currentSpanRole == "x-bg") {
-                  // Nested syllable inside backing vocal span
-                  currentSpanStart = parseTime(attr(parser, "begin"), tickRate) ?: currentSpanStart
-                  currentSpanEnd = parseTime(attr(parser, "end"), tickRate) ?: currentSpanEnd
-                  spanTextBuilder.clear()
-                }
-              }
-            }
-          }
+    fun resolveGapSpace(gap: String, prevText: String, nextText: String): String {
+      if (gap.isEmpty()) return ""
+      val hasNewline = gap.indexOf('\n') >= 0 || gap.indexOf('\r') >= 0
+      return if (!hasNewline) {
+        " "
+      } else if (isLatinJoinBoundary(prevText, nextText)) {
+        " "
+      } else {
+        ""
+      }
+    }
 
-          XmlPullParser.TEXT -> if (inP) {
-            val txt = parser.text ?: ""
-            if (spanDepth == 0) {
-              pTextBuilder.append(txt)
-            } else {
-              spanTextBuilder.append(txt)
-            }
-          }
+    fun attachSpaceToPrevious(
+      list: MutableList<LyricSyllable>,
+      textBuilder: StringBuilder,
+      space: String,
+      nextChunk: String,
+    ) {
+      if (space.isEmpty() || textBuilder.endsWith(" ") || nextChunk.startsWith(" ")) return
+      textBuilder.append(space)
+      if (list.isNotEmpty()) {
+        val last = list[list.lastIndex]
+        list[list.lastIndex] = last.copy(text = last.text + space)
+      }
+    }
 
-          XmlPullParser.END_TAG -> {
-            val tag = parser.name.substringAfterLast(':').lowercase()
-            when (tag) {
-              "span" -> if (inP && spanDepth > 0) {
-                val chunk = spanTextBuilder.toString()
-                spanTextBuilder.clear()
-                when {
-                  currentSpanRole == "x-translation" || currentSpanRole == "translation" -> {
-                    pTranslation.append(chunk)
-                  }
-                  currentSpanRole == "x-roman" || currentSpanRole == "x-translit" || currentSpanRole == "transliteration" -> {
-                    pTranslit.append(chunk)
-                  }
-                  currentSpanRole == "x-bg" -> {
-                    if (chunk.isNotEmpty()) {
-                      pBackingText.append(chunk)
-                      pBackingSyllables.add(
-                        LyricSyllable(
-                          text = chunk,
-                          startMs = currentSpanStart.coerceAtLeast(0L),
-                          endMs = currentSpanEnd.coerceAtLeast(currentSpanStart + 60L),
-                          isBackground = true,
-                        )
-                      )
-                    }
-                  }
-                  else -> {
-                    if (chunk.isNotEmpty()) {
-                      pTextBuilder.append(chunk)
-                      pSyllables.add(
-                        LyricSyllable(
-                          text = chunk,
-                          startMs = currentSpanStart.coerceAtLeast(0L),
-                          endMs = currentSpanEnd.coerceAtLeast(currentSpanStart + 60L),
-                          isBackground = false,
-                        )
-                      )
-                    }
-                  }
-                }
-                spanDepth--
-                if (spanDepth == 0) currentSpanRole = ""
-              }
-
-              "p" -> if (inP) {
-                inP = false
-                val fullText = pTextBuilder.toString().trim()
-                if (fullText.isNotEmpty() || pBackingText.isNotBlank()) {
-                  val agent =
-                    when {
-                      pAgentId.isEmpty() -> LyricAgent.MAIN
-                      agentOrder.indexOf(pAgentId) >= 1 || pAgentId.contains("2") || pAgentId.contains("v2") ->
-                        LyricAgent.DUET_OPPOSITE
-                      else -> LyricAgent.MAIN
-                    }
-                  val finalSyllables =
-                    if (pSyllables.isNotEmpty()) {
-                      pSyllables.toList()
-                    } else if (fullText.isNotEmpty()) {
-                      listOf(LyricSyllable(fullText, pStartMs, pEndMs))
-                    } else {
-                      emptyList()
-                    }
-                  lines.add(
-                    LyricLine(
-                      id = "$pKey-${lines.size}",
-                      startMs = pStartMs,
-                      endMs = pEndMs.coerceAtLeast(pStartMs + 200L),
-                      text = fullText,
-                      syllables = finalSyllables,
-                      translation = pTranslation.toString().trim().takeIf { it.isNotEmpty() },
-                      transliteration = pTranslit.toString().trim().takeIf { it.isNotEmpty() },
-                      agent = agent,
-                      backingVocals = pBackingSyllables.toList(),
-                      backingText = pBackingText.toString().trim().takeIf { it.isNotEmpty() },
-                    )
-                  )
-                }
-              }
-            }
+    fun onStartTag(rawTag: String, getAttr: (String) -> String?) {
+      val tag = rawTag.substringAfterLast(':').lowercase()
+      when (tag) {
+        "tt" -> {
+          val tr = getAttr("tickRate")?.toDoubleOrNull()
+          if (tr != null && tr > 0) tickRate = tr
+        }
+        "agent" -> {
+          val id = getAttr("id") ?: getAttr("xml:id")
+          if (!id.isNullOrBlank() && !agentOrder.contains(id)) {
+            agentOrder.add(id)
           }
         }
-        event = parser.next()
+        "p" -> {
+          inP = true
+          pStartMs = parseTime(getAttr("begin"), tickRate) ?: 0L
+          pEndMs = parseTime(getAttr("end"), tickRate) ?: (pStartMs + 4000L)
+          pAgentId = getAttr("agent") ?: getAttr("ttm:agent") ?: ""
+          pKey = getAttr("key") ?: getAttr("itunes:key") ?: "L${lines.size}"
+          pTextBuilder.clear()
+          pSyllables.clear()
+          pBackingSyllables.clear()
+          pBackingText.clear()
+          pTranslation.clear()
+          pTranslit.clear()
+          pendingRootGap.clear()
+          pendingBgGap.clear()
+          spanDepth = 0
+          currentSpanRole = ""
+          bgHadNestedSpans = false
+        }
+        "span" -> if (inP) {
+          spanDepth++
+          val role = (getAttr("role") ?: getAttr("ttm:role") ?: "").lowercase()
+          if (spanDepth == 1) {
+            currentSpanRole = role
+            bgHadNestedSpans = false
+            currentSpanStart = parseTime(getAttr("begin"), tickRate) ?: pStartMs
+            currentSpanEnd = parseTime(getAttr("end"), tickRate) ?: pEndMs
+            spanTextBuilder.clear()
+            pendingBgGap.clear()
+          } else if (currentSpanRole == "x-bg") {
+            bgHadNestedSpans = true
+            if (spanTextBuilder.isNotEmpty() && spanTextBuilder.toString().isBlank()) {
+              pendingBgGap.append(spanTextBuilder.toString())
+            }
+            currentSpanStart = parseTime(getAttr("begin"), tickRate) ?: currentSpanStart
+            currentSpanEnd = parseTime(getAttr("end"), tickRate) ?: currentSpanEnd
+            spanTextBuilder.clear()
+          }
+        }
+      }
+    }
+
+    fun onText(txt: String) {
+      if (!inP) return
+      if (spanDepth == 0) {
+        if (txt.isBlank()) {
+          if (pSyllables.isNotEmpty() || pTextBuilder.isNotEmpty()) {
+            pendingRootGap.append(txt)
+          }
+        } else {
+          val normalized = unescapeEntities(txt.replace(Regex("\\s+"), " "))
+          val gap = pendingRootGap.toString()
+          pendingRootGap.clear()
+          val space =
+            if (gap.isNotEmpty() && pTextBuilder.isNotEmpty()) {
+              resolveGapSpace(gap, pTextBuilder.toString(), normalized.trimStart())
+            } else ""
+          attachSpaceToPrevious(pSyllables, pTextBuilder, space, normalized)
+          pTextBuilder.append(normalized)
+          pSyllables.add(
+            LyricSyllable(
+              text = normalized,
+              startMs = pStartMs,
+              endMs = pEndMs.coerceAtLeast(pStartMs + 60L),
+              isBackground = false,
+            )
+          )
+        }
+      } else {
+        spanTextBuilder.append(txt)
+      }
+    }
+
+    fun onEndTag(rawTag: String) {
+      val tag = rawTag.substringAfterLast(':').lowercase()
+      when (tag) {
+        "span" -> if (inP && spanDepth > 0) {
+          val chunk = unescapeEntities(spanTextBuilder.toString())
+          spanTextBuilder.clear()
+          when {
+            currentSpanRole == "x-translation" || currentSpanRole == "translation" -> {
+              pTranslation.append(chunk)
+            }
+            currentSpanRole == "x-roman" || currentSpanRole == "x-translit" || currentSpanRole == "transliteration" -> {
+              pTranslit.append(chunk)
+            }
+            currentSpanRole == "x-bg" -> {
+              val isOuterCloseNoise = spanDepth == 1 && bgHadNestedSpans && chunk.isBlank()
+              val normalizedChunk =
+                if (chunk.indexOf('\n') >= 0 || chunk.indexOf('\r') >= 0) {
+                  if (chunk.isBlank()) "" else chunk.replace(Regex("\\s+"), " ")
+                } else chunk
+              if (!isOuterCloseNoise && normalizedChunk.isNotEmpty()) {
+                val gap = pendingBgGap.toString()
+                pendingBgGap.clear()
+                val space =
+                  if (gap.isNotEmpty() && pBackingText.isNotEmpty()) {
+                    resolveGapSpace(gap, pBackingText.toString(), normalizedChunk)
+                  } else ""
+                attachSpaceToPrevious(pBackingSyllables, pBackingText, space, normalizedChunk)
+                pBackingText.append(normalizedChunk)
+                pBackingSyllables.add(
+                  LyricSyllable(
+                    text = normalizedChunk,
+                    startMs = currentSpanStart.coerceAtLeast(0L),
+                    endMs = currentSpanEnd.coerceAtLeast(currentSpanStart + 60L),
+                    isBackground = true,
+                  )
+                )
+              }
+            }
+            else -> {
+              val normalizedChunk =
+                if (chunk.indexOf('\n') >= 0 || chunk.indexOf('\r') >= 0) {
+                  if (chunk.isBlank()) "" else chunk.replace(Regex("\\s+"), " ")
+                } else chunk
+              if (normalizedChunk.isNotEmpty()) {
+                val gap = pendingRootGap.toString()
+                pendingRootGap.clear()
+                val space =
+                  if (gap.isNotEmpty() && pTextBuilder.isNotEmpty()) {
+                    resolveGapSpace(gap, pTextBuilder.toString(), normalizedChunk)
+                  } else ""
+                attachSpaceToPrevious(pSyllables, pTextBuilder, space, normalizedChunk)
+                pTextBuilder.append(normalizedChunk)
+                pSyllables.add(
+                  LyricSyllable(
+                    text = normalizedChunk,
+                    startMs = currentSpanStart.coerceAtLeast(0L),
+                    endMs = currentSpanEnd.coerceAtLeast(currentSpanStart + 60L),
+                    isBackground = false,
+                  )
+                )
+              }
+            }
+          }
+          spanDepth--
+          if (spanDepth == 0) {
+            currentSpanRole = ""
+            bgHadNestedSpans = false
+            pendingBgGap.clear()
+          }
+        }
+
+        "p" -> if (inP) {
+          inP = false
+          pendingRootGap.clear()
+          pendingBgGap.clear()
+          val fullText = pTextBuilder.toString().trim()
+          if (fullText.isNotEmpty() || pBackingText.isNotBlank()) {
+            val agent =
+              when {
+                pAgentId.isEmpty() -> LyricAgent.MAIN
+                agentOrder.indexOf(pAgentId) >= 1 || pAgentId.contains("2") || pAgentId.contains("v2") ->
+                  LyricAgent.DUET_OPPOSITE
+                else -> LyricAgent.MAIN
+              }
+            val finalSyllables =
+              if (pSyllables.isNotEmpty()) {
+                pSyllables.toList()
+              } else if (fullText.isNotEmpty()) {
+                listOf(LyricSyllable(fullText, pStartMs, pEndMs))
+              } else {
+                emptyList()
+              }
+            lines.add(
+              LyricLine(
+                id = "$pKey-${lines.size}",
+                startMs = pStartMs,
+                endMs = pEndMs.coerceAtLeast(pStartMs + 200L),
+                text = fullText,
+                syllables = finalSyllables,
+                translation = pTranslation.toString().trim().takeIf { it.isNotEmpty() },
+                transliteration = pTranslit.toString().trim().takeIf { it.isNotEmpty() },
+                agent = agent,
+                backingVocals = pBackingSyllables.toList(),
+                backingText = pBackingText.toString().trim().takeIf { it.isNotEmpty() },
+              )
+            )
+          }
+        }
+      }
+    }
+
+    val pullParser = runCatching { Xml.newPullParser() }.getOrNull()
+    if (pullParser != null) {
+      runCatching {
+        pullParser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
+        pullParser.setInput(StringReader(rawXml))
+        var event = pullParser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+          when (event) {
+            XmlPullParser.START_TAG -> onStartTag(pullParser.name) { name -> attr(pullParser, name) }
+            XmlPullParser.TEXT -> onText(pullParser.text ?: "")
+            XmlPullParser.END_TAG -> onEndTag(pullParser.name)
+          }
+          event = pullParser.next()
+        }
+      }
+    } else {
+      runCatching {
+        val factory = SAXParserFactory.newInstance().apply { isNamespaceAware = false }
+        val saxParser = factory.newSAXParser()
+        saxParser.parse(
+          InputSource(StringReader(rawXml)),
+          object : DefaultHandler() {
+            override fun startElement(uri: String?, localName: String?, qName: String, attributes: Attributes) {
+              val tagName = qName.ifEmpty { localName.orEmpty() }
+              onStartTag(tagName) { name -> saxAttr(attributes, name) }
+            }
+
+            override fun characters(ch: CharArray, start: Int, length: Int) {
+              if (length > 0) onText(String(ch, start, length))
+            }
+
+            override fun endElement(uri: String?, localName: String?, qName: String) {
+              val tagName = qName.ifEmpty { localName.orEmpty() }
+              onEndTag(tagName)
+            }
+          },
+        )
       }
     }
 
@@ -206,6 +334,16 @@ object TtmlParser {
       rawFormat = "TTML",
       rawContent = rawXml,
     )
+  }
+
+  private fun saxAttr(attributes: Attributes, name: String): String? {
+    for (i in 0 until attributes.length) {
+      val attrName = attributes.getQName(i).ifEmpty { attributes.getLocalName(i) }
+      if (attrName.equals(name, ignoreCase = true) || attrName.substringAfterLast(':').equals(name, ignoreCase = true)) {
+        return attributes.getValue(i)
+      }
+    }
+    return null
   }
 
   private fun attr(parser: XmlPullParser, name: String): String? {
@@ -252,5 +390,21 @@ object TtmlParser {
       }
       else -> s.toDoubleOrNull()?.times(1000.0)?.roundToLong()
     }
+  }
+
+  private fun unescapeEntities(raw: String): String {
+    if (!raw.contains('&')) return raw
+    return raw
+      .replace("&apos;", "'")
+      .replace("&#39;", "'")
+      .replace("&#x27;", "'")
+      .replace("&#x27;", "'", ignoreCase = true)
+      .replace("&quot;", "\"")
+      .replace("&#34;", "\"")
+      .replace("&lt;", "<")
+      .replace("&gt;", ">")
+      .replace("&nbsp;", " ")
+      .replace("&#160;", " ")
+      .replace("&amp;", "&")
   }
 }
