@@ -1,5 +1,7 @@
 package com.aura.music.ui.nowplaying
 
+import android.content.Context
+import android.media.AudioManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Equalizer
@@ -31,13 +34,20 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -49,6 +59,7 @@ import com.aura.liquidglass.LiquidGlassPillButton
 import com.aura.music.ui.components.InsetGroupedSection
 import com.aura.music.ui.i18n.LocalAuraStrings
 import com.aura.music.ui.i18n.localizedTitle
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -64,6 +75,17 @@ fun AudioSignalPathSheet(
   onDismiss: () -> Unit,
 ) {
   val s = LocalAuraStrings.current
+  val context = LocalContext.current
+  val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
+  val maxVolume = remember(audioManager) {
+    runCatching { audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }.getOrNull()?.coerceAtLeast(1) ?: 15
+  }
+  val initialVolumeRatio = remember(audioManager, maxVolume) {
+    val cur = runCatching { audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrNull() ?: (maxVolume / 2)
+    (cur.toFloat() / maxVolume.toFloat()).coerceIn(0f, 1f)
+  }
+  var volumeRatio by remember { mutableFloatStateOf(initialVolumeRatio) }
+
   val sheetBg = if (isDarkTheme) Color(0xFF121520) else Color(0xFFF6F8FC)
   val cardTint = if (isDarkTheme) Color(0xB81E2332) else Color(0xE8FFFFFF)
   val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
@@ -114,6 +136,46 @@ fun AudioSignalPathSheet(
       SignalStageNode(s.signalStageDsp, signalPath.dspStage, Icons.Rounded.GraphicEq, cardTint, isDarkTheme)
       SignalConnector(fg)
       SignalStageNode(s.signalStageOutput, signalPath.outputDevice, Icons.Rounded.Headphones, cardTint, isDarkTheme)
+
+      Spacer(Modifier.height(4.dp))
+      InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 18.dp) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Icon(
+            imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+            contentDescription = s.airPlayOutputTitle,
+            tint = accent,
+            modifier = Modifier.size(20.dp),
+          )
+          Slider(
+            value = volumeRatio,
+            onValueChange = { ratio ->
+              val clamped = ratio.coerceIn(0f, 1f)
+              volumeRatio = clamped
+              val targetStep = (clamped * maxVolume).roundToInt().coerceIn(0, maxVolume)
+              runCatching {
+                audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, targetStep, 0)
+              }
+            },
+            colors =
+              SliderDefaults.colors(
+                thumbColor = accent,
+                activeTrackColor = accent,
+                inactiveTrackColor = fg.copy(alpha = 0.16f),
+              ),
+            modifier = Modifier.weight(1f).testTag("output_sheet_volume_slider"),
+          )
+          Text(
+            text = "${(volumeRatio * 100f).roundToInt()}%",
+            color = fg.copy(alpha = 0.72f),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+          )
+        }
+      }
 
       Spacer(Modifier.height(6.dp))
       Row(

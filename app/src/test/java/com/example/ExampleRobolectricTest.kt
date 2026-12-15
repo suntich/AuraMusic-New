@@ -8,8 +8,10 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import com.aura.liquidglass.AlbumPaletteExtractor
 import com.aura.liquidglass.DockNavItem
@@ -318,10 +320,13 @@ class ExampleRobolectricTest {
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("tab_queue")).assertExists()
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("now_playing_translate_btn")).assertDoesNotExist()
 
-    // Switching to Lyrics tab keeps the view ultra-clean (no bottom search/offset/source clutter)
+    // Switching to Lyrics tab keeps the view ultra-clean (no bottom search/offset/source clutter),
+    // while displaying the floating Translate and Mic glass buttons matching Screenshot 2
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("tab_lyrics")).performClick()
     repeat(12) { composeRule.mainClock.advanceTimeBy(32) }
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("lyrics_lazy_column")).assertExists()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("lyrics_floating_translate_btn")).assertExists()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("lyrics_floating_sing_btn")).assertExists()
 
     // Advance playback and clock 12+ seconds: Lyrics tab must stay active and never bounce back to Cover
     positionMs = 11_500L
@@ -343,6 +348,15 @@ class ExampleRobolectricTest {
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("popover_quality_dolby_atmos")).assertExists()
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("menu_lyric_offset"), useUnmergedTree = true).assertExists()
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("menu_current_lyric_source"), useUnmergedTree = true).assertExists()
+
+    // Tap outside the right-anchored floating popover (top-left scrim) and switch to Queue tab
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("now_playing_more_popover_scrim"))
+      .performTouchInput { click(androidx.compose.ui.geometry.Offset(12f, 12f)) }
+    repeat(12) { composeRule.mainClock.advanceTimeBy(32) }
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("tab_queue")).performClick()
+    repeat(12) { composeRule.mainClock.advanceTimeBy(32) }
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("now_playing_shuffle")).assertExists()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("now_playing_repeat")).assertExists()
   }
 
   @Test

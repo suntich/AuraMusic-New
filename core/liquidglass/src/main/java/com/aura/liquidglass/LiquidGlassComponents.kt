@@ -1,6 +1,5 @@
 package com.aura.liquidglass
 
-import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -50,28 +49,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.abs
 
 /**
  * Low-damping gel-spring interactive physics with micro haptic feedback.
@@ -129,10 +123,10 @@ data class MiniPlayerDockState(
 )
 
 /**
- * iOS 27 Apple Music dual-capsule floating dock:
- * - Upper MiniPlayer capsule (with progress ring, dynamic waveform bars, play/pause, next)
- * - Lower Navigation capsule (Library / Auto Mix / Settings)
- * - Uses AGSL smin liquid-merging field when collapsing on scroll so both capsules fuse smoothly.
+ * iOS 27 Apple Music dual-capsule floating dock powered by Kyant0/AndroidLiquidGlass (`backdrop`):
+ * - Upper MiniPlayer capsule (progress ring, waveform bars, play/pause, next)
+ * - Lower Navigation capsule (Home / Library / Search / Me)
+ * - Gracefully degrades on Android < 13 to frosted gradient + rim border
  */
 @Composable
 fun LiquidMergingBottomDock(
@@ -150,18 +144,10 @@ fun LiquidMergingBottomDock(
   artworkContent: @Composable () -> Unit = {},
 ) {
   val tilt by rememberDeviceTiltState()
-  val density = LocalDensity.current
-
-  val collapseProgress by
-    animateFloatAsState(
-      targetValue = if (isScrolledDown) 1f else 0f,
-      animationSpec = spring(dampingRatio = 0.68f, stiffness = 360f),
-      label = "dockCollapse",
-    )
 
   val capsuleGapRaw by
     animateDpAsState(
-      targetValue = if (isScrolledDown) 4.dp else 10.dp,
+      targetValue = if (isScrolledDown) 6.dp else 10.dp,
       animationSpec = spring(dampingRatio = 0.65f, stiffness = 380f),
       label = "capsuleGap",
     )
@@ -178,6 +164,8 @@ fun LiquidMergingBottomDock(
       cornerRadius = 32.dp,
       tintColor = tintColor,
       rimHighlightColor = if (isDarkTheme) Color(0x72FFFFFF) else Color(0xC0FFFFFF),
+      blurRadius = 16.dp,
+      refractionPx = 14f,
       isDarkBehind = isDarkTheme,
     )
 
@@ -189,68 +177,11 @@ fun LiquidMergingBottomDock(
         .padding(horizontal = 16.dp, vertical = 10.dp),
     contentAlignment = Alignment.BottomCenter,
   ) {
-    val mergeShader =
-      remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-          LiquidGlassShader.createLiquidGlassOverlayShader()
-        } else {
-          null
-        }
-      }
-
     Column(
       modifier =
         Modifier
           .widthIn(max = 560.dp)
-          .fillMaxWidth()
-          .let { colMod ->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && miniPlayer != null && mergeShader != null) {
-              colMod.drawBehind {
-                val w = size.width
-                val h = size.height
-                if (w >= 1f && h >= 1f) {
-                  runCatching {
-                    val gapPx = with(density) { capsuleGap.toPx() }
-                    val navH = with(density) { (if (isScrolledDown) 52.dp else 62.dp).toPx() }
-                    val miniH = with(density) { 64.dp.toPx() }
-                    val mergeK = with(density) { (6.dp + 18.dp * collapseProgress).toPx() }
-
-                    mergeShader.setFloatUniform("uResolution", w, h)
-                    mergeShader.setFloatUniform(
-                      "uCapsuleA",
-                      w * 0.5f,
-                      h - navH * 0.5f,
-                      w * (0.5f - 0.08f * collapseProgress),
-                      navH * 0.5f,
-                    )
-                    mergeShader.setFloatUniform("uRadiusA", navH * 0.5f)
-                    mergeShader.setFloatUniform(
-                      "uCapsuleB",
-                      w * 0.5f,
-                      h - navH - gapPx - miniH * 0.5f,
-                      w * 0.5f,
-                      miniH * 0.5f,
-                    )
-                    mergeShader.setFloatUniform("uRadiusB", miniH * 0.5f)
-                    mergeShader.setFloatUniform("uMergeSmoothK", mergeK)
-                    mergeShader.setFloatUniform("uTilt", tilt.x, tilt.y)
-                    mergeShader.setFloatUniform("uScrollOffset", scrollOffsetPx)
-                    mergeShader.setFloatUniform(
-                      "uTintColor",
-                      tintColor.red,
-                      tintColor.green,
-                      tintColor.blue,
-                      0.18f,
-                    )
-                    mergeShader.setFloatUniform("uIsDarkBehind", if (isDarkTheme) 1f else 0f)
-                    drawRect(brush = ShaderBrush(mergeShader))
-                  }
-                }
-              }
-            } else {
-              colMod
-            }
-          },
+          .fillMaxWidth(),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(capsuleGap),
     ) {
@@ -498,7 +429,7 @@ fun GelProgressSlider(
 ) {
   var isDragging by remember { mutableStateOf(false) }
   var dragProgress by remember { mutableStateOf(progress) }
-  val displayed = if (isDragging) dragProgress else progress.coerceIn(0f, 1f)
+  val displayed = (if (isDragging) dragProgress else progress).coerceIn(0f, 1f)
   val haptic = LocalHapticFeedback.current
 
   val trackHeightRaw by
@@ -513,7 +444,7 @@ fun GelProgressSlider(
     modifier =
       modifier
         .fillMaxWidth()
-        .height(34.dp)
+        .height(32.dp)
         .pointerInput(Unit) {
           detectTapGestures { offset ->
             val ratio = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -555,24 +486,22 @@ fun GelProgressSlider(
       drawRoundRect(
         brush =
           Brush.horizontalGradient(
-            colors = listOf(activeColor.copy(alpha = 0.88f), activeColor),
+            colors = listOf(activeColor.copy(alpha = 0.90f), activeColor),
           ),
         size = Size(activeW.coerceAtMost(size.width), size.height),
         cornerRadius = radius,
       )
-      if (isDragging) {
-        drawCircle(
-          color = Color.White,
-          radius = size.height * 0.78f,
-          center = Offset(activeW.coerceIn(size.height * 0.5f, size.width - size.height * 0.5f), size.height / 2f),
-        )
-      }
+      drawCircle(
+        color = Color.White,
+        radius = if (isDragging) size.height * 0.85f else size.height * 0.72f,
+        center = Offset(activeW.coerceIn(size.height * 0.5f, (size.width - size.height * 0.5f).coerceAtLeast(size.height * 0.5f)), size.height / 2f),
+      )
     }
   }
 }
 
 /**
- * Reusable Liquid Glass tactile pill button with spring press physics.
+ * Reusable Liquid Glass tactile pill button with AndroidLiquidGlass backdrop refraction + spring press physics.
  */
 @Composable
 fun LiquidGlassPillButton(
@@ -603,6 +532,8 @@ fun LiquidGlassPillButton(
             LiquidGlassStyle(
               cornerRadius = 24.dp,
               tintColor = tint,
+              blurRadius = 12.dp,
+              refractionPx = 12f,
               isDarkBehind = isDarkTheme || highlighted,
             ),
         )
@@ -632,7 +563,7 @@ fun LiquidGlassPillButton(
 }
 
 /**
- * iOS 27 Liquid Glass anchored floating popover container with translucent blur backdrop and 1px specular rim.
+ * iOS 27 Liquid Glass anchored floating popover container backed by AndroidLiquidGlass thick frosted blur.
  */
 @Composable
 fun LiquidGlassFloatingPopover(
@@ -640,23 +571,22 @@ fun LiquidGlassFloatingPopover(
   modifier: Modifier = Modifier,
   content: @Composable () -> Unit,
 ) {
-  val tint = if (isDarkTheme) Color(0xF0151824) else Color(0xF8F9FAFF)
-  val rimColor = if (isDarkTheme) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.95f)
+  val tint = if (isDarkTheme) Color(0xEA171A26) else Color(0xF6F8FAFF)
+  val rimColor = if (isDarkTheme) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.92f)
   val shape = RoundedCornerShape(22.dp)
   Box(
     modifier =
       modifier
-        .graphicsLayer {
-          shadowElevation = 32f
-          this.shape = shape
-          clip = false
-        }
         .liquidGlass(
           style =
             LiquidGlassStyle(
               cornerRadius = 22.dp,
               tintColor = tint,
               rimHighlightColor = rimColor,
+              blurRadius = 26.dp,
+              refractionPx = 0f,
+              enableLens = false,
+              enableShadow = true,
               isDarkBehind = isDarkTheme,
             ),
           shape = shape,

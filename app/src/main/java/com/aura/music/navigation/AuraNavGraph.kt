@@ -39,8 +39,11 @@ import androidx.navigation.compose.rememberNavController
 import com.aura.audio.TransitionMode
 import com.aura.liquidglass.DockNavItem
 import com.aura.liquidglass.LiquidMergingBottomDock
+import com.aura.liquidglass.LocalLiquidBackdrop
 import com.aura.liquidglass.MeshGradientBackground
 import com.aura.liquidglass.MiniPlayerDockState
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.aura.music.AuraMusicViewModel
 import com.aura.music.ui.components.TrackArtworkBox
 import com.aura.music.ui.home.HomeScreen
@@ -236,15 +239,16 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
           if (ready) "${p.name} · ${p.selectedModel}" else null
         }
 
+      val appBackdrop = rememberLayerBackdrop()
       Box(modifier = Modifier.fillMaxSize()) {
-        // 全局基于当前专辑封面取色的动态流光背景
+        // 全局基于当前专辑封面取色的动态流光背景（作为 AndroidLiquidGlass 底层真实采样光源）
         MeshGradientBackground(
           palette = meshPalette,
           audioEnergy = if (playbackState.isPlaying) playbackState.audioEnergy else 0.08f,
           isDarkTheme = isDark,
           intensity = if (settings.dynamicAlbumTheme) 0.56f else 0.14f,
           isPlaying = playbackState.isPlaying,
-          modifier = Modifier.fillMaxSize(),
+          modifier = Modifier.fillMaxSize().layerBackdrop(appBackdrop),
         ) {
           Scaffold(
             containerColor = Color.Transparent,
@@ -453,35 +457,37 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
               )
             }
 
-          LiquidMergingBottomDock(
-            navItems = navItems,
-            selectedNavId = selectedNavId,
-            onSelectNav = { id ->
-              val route: Any =
-                when (id) {
-                  "library" -> LibraryRoute
-                  "search" -> SearchRoute
-                  "me" -> MeRoute
-                  else -> HomeRoute
+          CompositionLocalProvider(LocalLiquidBackdrop provides appBackdrop) {
+            LiquidMergingBottomDock(
+              navItems = navItems,
+              selectedNavId = selectedNavId,
+              onSelectNav = { id ->
+                val route: Any =
+                  when (id) {
+                    "library" -> LibraryRoute
+                    "search" -> SearchRoute
+                    "me" -> MeRoute
+                    else -> HomeRoute
+                  }
+                navController.navigate(route) {
+                  popUpTo(HomeRoute) { saveState = true }
+                  launchSingleTop = true
+                  restoreState = true
                 }
-              navController.navigate(route) {
-                popUpTo(HomeRoute) { saveState = true }
-                launchSingleTop = true
-                restoreState = true
-              }
-            },
-            miniPlayer = miniState,
-            isScrolledDown = isScrolledDown,
-            scrollOffsetPx = scrollOffsetPx,
-            isDarkTheme = isDark,
-            onOpenNowPlaying = { showNowPlaying = true },
-            onTogglePlayPause = viewModel::togglePlayPause,
-            onSkipNext = viewModel::skipNext,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            artworkContent = {
-              TrackArtworkBox(coverPath = curTrack?.coverPath, modifier = Modifier.fillMaxSize())
-            },
-          )
+              },
+              miniPlayer = miniState,
+              isScrolledDown = isScrolledDown,
+              scrollOffsetPx = scrollOffsetPx,
+              isDarkTheme = isDark,
+              onOpenNowPlaying = { showNowPlaying = true },
+              onTogglePlayPause = viewModel::togglePlayPause,
+              onSkipNext = viewModel::skipNext,
+              modifier = Modifier.align(Alignment.BottomCenter),
+              artworkContent = {
+                TrackArtworkBox(coverPath = curTrack?.coverPath, modifier = Modifier.fillMaxSize())
+              },
+            )
+          }
         }
 
         AnimatedVisibility(
