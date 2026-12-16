@@ -573,5 +573,320 @@ class ExampleUnitTest {
       assertTrue(!outSample.isNaN() && !outSample.isInfinite())
     }
   }
+
+  @Test
+  fun trackDedupHelper_deduplicatesWithinThreeSecondsAndSeparatesSources() {
+    val local =
+      com.aura.music.data.TrackEntity(
+        id = "loc_1",
+        uriString = "content://media/external/audio/media/1",
+        folderTreeUri = null,
+        title = "Cruel Summer (Live)",
+        artist = "Taylor Swift",
+        splitArtistsPipe = "|Taylor Swift|",
+        album = "Lover",
+        genre = "Pop",
+        trackNumber = 1,
+        year = 2019,
+        isrc = "",
+        durationMs = 178_000L,
+        bitrateKbps = 900,
+        sampleRateHz = 44100,
+        channels = 2,
+        bitDepth = 16,
+        codecName = "FLAC",
+        bpm = null,
+        initialKey = null,
+        replayGainDb = null,
+        embeddedLyrics = null,
+        coverPath = null,
+        sourceType = com.aura.music.data.TrackSourceType.LOCAL,
+      )
+    val onlineMatch =
+      local.copy(
+        id = "qq_1",
+        uriString = "qqmusic://song/001abc",
+        title = "Cruel Summer",
+        artist = "Taylor Swift feat. Someone",
+        durationMs = 179_800L, // 1.8s diff <= 3000ms
+        sourceType = com.aura.music.data.TrackSourceType.ONLINE,
+        sourcePluginId = "qq_music",
+        remoteId = "001abc",
+      )
+    val onlineDifferentDur =
+      onlineMatch.copy(
+        id = "qq_2",
+        durationMs = 205_000L, // > 3000ms diff
+      )
+
+    val allDedup =
+      com.aura.music.data.TrackDedupHelper.filterAndSort(
+        tracks = listOf(local, onlineMatch, onlineDifferentDur),
+        sourceTab = com.aura.music.data.LibrarySourceTab.ALL,
+        sortOption = com.aura.music.data.LibrarySortOption.TITLE_ASC,
+      )
+    assertEquals(2, allDedup.size)
+    val merged = allDedup.first { it.track.id == "loc_1" }
+    assertTrue(merged.hasLocal && merged.hasOnline)
+    val second = allDedup.first { it.track.id == "qq_2" }
+    assertTrue(!second.hasLocal && second.hasOnline)
+
+    val localOnly =
+      com.aura.music.data.TrackDedupHelper.filterAndSort(
+        tracks = listOf(local, onlineMatch, onlineDifferentDur),
+        sourceTab = com.aura.music.data.LibrarySourceTab.LOCAL,
+        sortOption = com.aura.music.data.LibrarySortOption.ARTIST_ASC,
+      )
+    assertEquals(1, localOnly.size)
+    assertEquals("loc_1", localOnly[0].track.id)
+
+    val onlineOnly =
+      com.aura.music.data.TrackDedupHelper.filterAndSort(
+        tracks = listOf(local, onlineMatch, onlineDifferentDur),
+        sourceTab = com.aura.music.data.LibrarySourceTab.ONLINE,
+        sortOption = com.aura.music.data.LibrarySortOption.DURATION_ASC,
+      )
+    assertEquals(2, onlineOnly.size)
+    assertEquals('C', com.aura.music.data.TrackDedupHelper.indexInitialFor("Cruel Summer"))
+    assertEquals('#', com.aura.music.data.TrackDedupHelper.indexInitialFor("晴天"))
+  }
+
+  @Test
+  fun amllLyricOptimizer_andAnimationQualityResolver_enforceBoundsAndBalanceRows() {
+    val lines =
+      listOf(
+        com.aura.lyrics.model.LyricLine(
+          id = "l1",
+          startMs = 2_000L,
+          endMs = 5_000L,
+          text = "Hello   world",
+          syllables =
+            listOf(
+              com.aura.lyrics.model.LyricSyllable("Hello   ", 2_000L, 3_500L),
+              com.aura.lyrics.model.LyricSyllable("world", 3_500L, 5_000L),
+            ),
+        ),
+        com.aura.lyrics.model.LyricLine(
+          id = "l2",
+          startMs = 4_950L, // minor 50ms overlap
+          endMs = 8_000L,
+          text = "Second English line with plenty of words to wrap nicely across two balanced rows",
+          syllables =
+            listOf(
+              com.aura.lyrics.model.LyricSyllable("Second English ", 4_950L, 6_000L),
+              com.aura.lyrics.model.LyricSyllable("line with plenty of words ", 6_000L, 7_000L),
+              com.aura.lyrics.model.LyricSyllable("to wrap nicely across two balanced rows", 7_000L, 8_000L),
+            ),
+        ),
+      )
+    val optimized = com.aura.lyrics.parser.AmllLyricOptimizer.optimizeLyricLines(lines, maxAdvanceMs = 450L)
+    assertEquals(2, optimized.size)
+    assertEquals("Hello world", optimized[0].text)
+    assertTrue(optimized[0].endMs <= optimized[1].startMs)
+
+    val units = com.aura.lyrics.parser.AmllLyricOptimizer.segmentLyricUnits(optimized[1])
+    val wrapped =
+      com.aura.lyrics.parser.AmllLyricOptimizer.dpWrapLyricUnits(units, maxWidthPx = 220f) { text ->
+        text.length * 10f
+      }
+    assertTrue(wrapped.size >= 2)
+    assertTrue(wrapped.all { it.fullText.isNotEmpty() })
+
+    val autoSave =
+      com.aura.music.data.AnimationQualityResolver.resolve(
+        tier = com.aura.music.data.AnimationQualityTier.AUTO,
+        isPowerSaveMode = true,
+        isLowRamDevice = false,
+        sdkInt = 35,
+      )
+    assertEquals(true, autoSave.staticGradientFallbackOnly)
+    assertEquals(false, autoSave.enableDepthBlur)
+
+    val highS =
+      com.aura.music.data.AnimationQualityResolver.resolve(
+        tier = com.aura.music.data.AnimationQualityTier.HIGH,
+        isPowerSaveMode = false,
+        isLowRamDevice = false,
+        sdkInt = 33,
+      )
+    assertEquals(60, highS.targetFps)
+    assertEquals(true, highS.enableDepthBlur)
+  }
+
+  @Test
+  fun trackMatchScorer_scoresTitleArtistAndDurationTolerance() {
+    val highCand =
+      com.aura.music.comments.SongMatchCandidate(
+        source = com.aura.music.comments.CommentSource.NETEASE,
+        remoteId = "186016",
+        title = "晴天 (Live)",
+        artist = "周杰伦",
+        album = "叶惠美",
+        durationMs = 269_500L,
+      )
+    val highScore = com.aura.music.comments.TrackMatchScorer.scoreCandidate("晴天", "周杰伦", 269_000L, highCand)
+    assertTrue(highScore >= com.aura.music.comments.TrackMatchScorer.HIGH_CONFIDENCE_THRESHOLD)
+    assertEquals(com.aura.music.comments.MatchConfidence.HIGH, com.aura.music.comments.TrackMatchScorer.classifyConfidence(highScore))
+
+    val lowCand =
+      com.aura.music.comments.SongMatchCandidate(
+        source = com.aura.music.comments.CommentSource.NETEASE,
+        remoteId = "999",
+        title = "Completely Different Song",
+        artist = "Other Singer",
+        album = "Unknown",
+        durationMs = 120_000L,
+      )
+    val lowScore = com.aura.music.comments.TrackMatchScorer.scoreCandidate("晴天", "周杰伦", 269_000L, lowCand)
+    assertEquals(com.aura.music.comments.MatchConfidence.UNCERTAIN, com.aura.music.comments.TrackMatchScorer.classifyConfidence(lowScore))
+    assertEquals(com.aura.music.comments.MatchConfidence.HIGH, com.aura.music.comments.TrackMatchScorer.classifyConfidence(lowScore, isManualOverride = true))
+  }
+
+  @Test
+  fun commentProviders_parseNeteaseAndQqSearchCommentsAndReplies() {
+    val neSearch =
+      """{"code":200,"result":{"songs":[{"id":186016,"name":"晴天","ar":[{"name":"周杰伦"}],"al":{"name":"叶惠美"},"dt":269000}]}}"""
+    val neCands = com.aura.music.comments.NeteaseCommentProvider.parseSearchJson(neSearch)
+    assertEquals(1, neCands.size)
+    assertEquals("186016", neCands[0].remoteId)
+    assertEquals("周杰伦", neCands[0].artist)
+
+    val neCommentsJson =
+      """
+      {
+        "code":200,
+        "total":120,
+        "more":true,
+        "hotComments":[
+          {"commentId":"c1","content":"好听哭了","time":1700000000000,"likedCount":520,"user":{"nickname":"听众A","avatarUrl":"http://p1.music.126.net/a.jpg"},"ipLocation":{"location":"上海"},"replyCount":3,"beReplied":[{"beRepliedCommentId":"r1","content":"同感","user":{"nickname":"听众B"}}]}
+        ],
+        "comments":[]
+      }
+      """.trimIndent()
+    val nePayload =
+      com.aura.music.comments.NeteaseCommentProvider.parseCommentsJson(
+        rawJson = neCommentsJson,
+        sort = com.aura.music.comments.CommentSort.HOT,
+        page = 1,
+        pageSize = 20,
+      )
+    assertEquals(1, nePayload.items.size)
+    assertEquals(120, nePayload.totalCount)
+    assertEquals(true, nePayload.hasMore)
+    assertEquals("https://p1.music.126.net/a.jpg", nePayload.items[0].authorAvatarUrl)
+    assertEquals("上海", nePayload.items[0].ipLocation)
+
+    val neReplies =
+      com.aura.music.comments.NeteaseCommentProvider.parseRepliesJson(
+        """{"code":200,"data":{"comments":[{"commentId":"r2","content":"楼中楼回复","time":1700000001000,"likedCount":9,"user":{"nickname":"楼友"}}]}}""",
+      )
+    assertEquals(1, neReplies.size)
+    assertEquals("楼中楼回复", neReplies[0].content)
+
+    val qqSearch =
+      """{"req_1":{"data":{"body":{"song":{"list":[{"mid":"001mid","id":"10203","title":"夜曲","singer":[{"name":"周杰伦"}],"album":{"name":"十一月的萧邦"},"interval":226}]}}}}}"""
+    val qqCands = com.aura.music.comments.QQCommentProvider.parseSearchJson(qqSearch)
+    assertEquals(1, qqCands.size)
+    assertEquals("001mid", qqCands[0].remoteId)
+    assertEquals("10203", qqCands[0].secondaryId)
+
+    val qqCommentsJson =
+      """{"code":0,"hot_comment":{"commenttotal":50,"commentlist":[{"commentid":"qc1","rootcommentcontent":"前奏响起就回来了","time":1700000000,"praisenum":300,"nick":"Q友","avatarurl":"http://y.qq.com/a.jpg"}]}}"""
+    val qqPayload =
+      com.aura.music.comments.QQCommentProvider.parseCommentsJson(
+        rawJson = qqCommentsJson,
+        sort = com.aura.music.comments.CommentSort.HOT,
+        page = 1,
+        pageSize = 20,
+      )
+    assertEquals(1, qqPayload.items.size)
+    assertEquals(true, qqPayload.hasMore)
+    assertEquals(1700000000000L, qqPayload.items[0].timeMs)
+  }
+
+  @Test
+  fun commentDebugLog_andAiChatParsersAndContextBuilder_enforcePrivacyAndLimits() {
+    val rawSecret = "Cookie: MUSIC_U=super_secret_token_999; qm_keyst=abc123; Authorization: Bearer sk-secret-xyz https://api.example.com?key=my_api_key_123"
+    val scrubbed = com.aura.music.comments.CommentDebugLog.redactSensitive(rawSecret)
+    assertTrue(!scrubbed.contains("super_secret_token_999"))
+    assertTrue(!scrubbed.contains("abc123"))
+    assertTrue(!scrubbed.contains("sk-secret-xyz"))
+    assertTrue(!scrubbed.contains("my_api_key_123"))
+    assertTrue(scrubbed.contains("[REDACTED]"))
+
+    assertEquals("Hello", com.aura.music.ai.AuraAiEngine.parseOpenAiSseDataLine("""{"choices":[{"delta":{"content":"Hello"}}]}"""))
+    assertEquals(null, com.aura.music.ai.AuraAiEngine.parseOpenAiSseDataLine("[DONE]"))
+    assertEquals("World", com.aura.music.ai.AuraAiEngine.parseAnthropicSseDataLine("""{"type":"content_block_delta","delta":{"text":"World"}}"""))
+    assertEquals("GeminiText", com.aura.music.ai.AuraAiEngine.parseGeminiSseDataLine("""{"candidates":[{"content":{"parts":[{"text":"GeminiText"}]}}]}"""))
+
+    val longLyrics =
+      com.aura.lyrics.model.ParsedLyrics(
+        lines =
+          (0 until 100).map { i ->
+            com.aura.lyrics.model.LyricLine("l$i", i * 1000L, (i + 1) * 1000L, "Lyric line repeated content #$i with extra length")
+          },
+        sourceType = LyricSourceType.EMBEDDED_TAG,
+        rawFormat = "LRC",
+        rawContent = "",
+      )
+    val manyComments =
+      (0 until 20).map { i ->
+        com.aura.music.comments.CommentItem(
+          id = "cm$i",
+          source = com.aura.music.comments.CommentSource.NETEASE,
+          authorName = "User$i",
+          authorAvatarUrl = null,
+          content = "Comment body #$i " + "x".repeat(200),
+          timeMs = 1L,
+          likeCount = 100 - i,
+        )
+      }
+    val dummyTrack =
+      com.aura.music.data.TrackEntity(
+        id = "t1",
+        uriString = "file:///a.mp3",
+        folderTreeUri = null,
+        title = "Track",
+        artist = "Artist",
+        splitArtistsPipe = "|Artist|",
+        album = "Album",
+        genre = "Pop",
+        trackNumber = 1,
+        year = 2024,
+        isrc = "",
+        durationMs = 180_000L,
+        bitrateKbps = 320,
+        sampleRateHz = 44100,
+        channels = 2,
+        bitDepth = 16,
+        codecName = "MP3",
+        bpm = null,
+        initialKey = null,
+        replayGainDb = null,
+        embeddedLyrics = null,
+        coverPath = null,
+      )
+    val prompt =
+      com.aura.music.ai.SongChatContextBuilder.buildSystemPrompt(
+        track = dummyTrack,
+        lyrics = longLyrics,
+        hotComments = manyComments,
+        language = AppLanguage.ZH_CN,
+      )
+    assertTrue(prompt.length < 3500)
+    assertTrue(!prompt.contains("Comment body #15")) // capped at 10 comments
+
+    val msgs =
+      (0 until 12).map { i ->
+        com.aura.music.data.ChatMessageEntity(
+          id = i.toLong(),
+          sessionId = "s1",
+          role = if (i % 2 == 0) "user" else "assistant",
+          content = "msg_$i " + "a".repeat(900),
+        )
+      }
+    val turns = com.aura.music.ai.SongChatContextBuilder.buildConversationTurns(msgs)
+    assertTrue(turns.sumOf { it.content.length } <= 6000)
+  }
 }
 

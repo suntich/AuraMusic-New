@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.util.Log
 import android.util.Size
 import androidx.documentfile.provider.DocumentFile
 import com.aura.taglib.SmartArtistSplitter
@@ -22,6 +23,16 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.sin
+
+data class MediaStoreScanStats(
+  val importedOrUpdated: Int,
+  val removed: Int,
+  val skippedUnchanged: Int,
+  val totalActive: Int,
+  val maxGeneration: Long,
+  val maxDateModifiedSec: Long,
+  val durationMs: Long,
+)
 
 class LocalLibraryScanner(
   private val context: Context,
@@ -45,13 +56,36 @@ class LocalLibraryScanner(
     whitelist: Set<String>,
     onProgress: (scannedCount: Int, currentName: String) -> Unit = { _, _ -> },
   ): Int =
+    scanMediaStoreIncremental(
+      delimiters = delimiters,
+      whitelist = whitelist,
+      lastKnownGeneration = 0L,
+      lastScanTimestampSec = 0L,
+      forceFullScan = true,
+      onProgress = onProgress,
+    ).totalActive
+
+  suspend fun scanMediaStoreIncremental(
+    delimiters: List<String>,
+    whitelist: Set<String>,
+    lastKnownGeneration: Long = 0L,
+    lastScanTimestampSec: Long = 0L,
+    forceFullScan: Boolean = false,
+    onProgress: (scannedCount: Int, currentName: String) -> Unit = { _, _ -> },
+  ): MediaStoreScanStats =
     withContext(Dispatchers.IO) {
+      val startedAtMs = System.currentTimeMillis()
       val existingTracks = trackDao.getAllSnapshot().associateBy { it.id }
       val existingAlbums = albumDao.getAllSnapshot().associateBy { it.albumKey }.toMutableMap()
-      val batchBuffer = ArrayList<TrackEntity>(80)
-      val allScannedIds = HashSet<String>()
+      val batchBuffer = ArrayList<TrackEntity>(200)
+      val seenMediaStoreIds = HashSet<String>()
       val albumAggregates = linkedMapOf<String, MutableList<TrackEntity>>()
       val resolvedCoversByAlbum = HashMap<String, String?>()
+
+      var updatedCount = 0
+      var skippedUnchanged = 0
+      var maxGeneration = lastKnownGeneration.coerceAtLeast(0L)
+      var maxDateModified = lastScanTimestampSec.coerceAtLeast(0L)
 
       val projection =
         buildList {
@@ -67,9 +101,11 @@ class LocalLibraryScanner(
           add(MediaStore.Audio.Media.IS_MUSIC)
           add(MediaStore.Audio.Media.MIME_TYPE)
           add(MediaStore.Audio.Media.SIZE)
+          add(MediaStore.Audio.Media.DATE_MODIFIED)
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             add("album_artist")
             add("bitrate")
+            add(MediaStore.MediaColumns.GENERATION_MODIFIED)
           }
         }.toTypedArray()
 
@@ -95,20 +131,53 @@ class LocalLibraryScanner(
           val colYear = cursor.getColumnIndex(MediaStore.Audio.Media.YEAR)
           val colMime = cursor.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
           val colSize = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
+          val colDateMod = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_MODIFIED)
           val colAlbumArtist = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) cursor.getColumnIndex("album_artist") else -1
           val colBitrate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) cursor.getColumnIndex("bitrate") else -1
+          val colGenMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            cursor.getColumnIndex(MediaStore.MediaColumns.GENERATION_MODIFIED)
+          } else -1
 
           var count = 0
-          while (cursor.moveToNext() && count < 5000) {
+          while (cursor.moveToNext() && count < 10_000) {
             runCatching {
               val mediaId = cursor.getLong(colId)
+              val msDuration = if (colDuration >= 0) cursor.getLong(colDuration) else 0L
+              if (msDuration in 1L..4999L) return@runCatching
+
+              val id = "ms_$mediaId"
+              seenMediaStoreIds.add(id)
+
+              val rowDateModSec = if (colDateMod >= 0) cursor.getLong(colDateMod) else 0L
+              val rowGenMod = if (colGenMod >= 0) cursor.getLong(colGenMod) else 0L
+              if (rowDateModSec > maxDateModified) maxDateModified = rowDateModSec
+              if (rowGenMod > maxGeneration) maxGeneration = rowGenMod
+
+              val prev = existingTracks[id]
+              val isUnchangedSinceLastScan =
+                !forceFullScan &&
+                  prev != null &&
+                  prev.sourceType == TrackSourceType.LOCAL &&
+                  (lastScanTimestampSec > 0L || lastKnownGeneration > 0L) &&
+                  (rowGenMod <= 0L || lastKnownGeneration <= 0L || rowGenMod <= lastKnownGeneration) &&
+                  (rowDateModSec <= 0L || lastScanTimestampSec <= 0L || rowDateModSec <= lastScanTimestampSec) &&
+                  (prev.coverPath == null || File(prev.coverPath).exists())
+
+              count++
+              if (isUnchangedSinceLastScan) {
+                skippedUnchanged++
+                if (count % 50 == 0) {
+                  onProgress(count, prev!!.title)
+                }
+                return@runCatching
+              }
+
               val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, mediaId)
               val displayName = if (colDisplay >= 0) cursor.getString(colDisplay).orEmpty() else ""
               val rawTitle = if (colTitle >= 0) cursor.getString(colTitle).orEmpty() else ""
               val rawArtist = if (colArtist >= 0) cursor.getString(colArtist).orEmpty() else ""
               val rawAlbum = if (colAlbum >= 0) cursor.getString(colAlbum).orEmpty() else ""
               val mediaStoreAlbumId = if (colAlbumId >= 0) cursor.getLong(colAlbumId) else -1L
-              val msDuration = if (colDuration >= 0) cursor.getLong(colDuration) else 0L
               val msTrack = if (colTrack >= 0) cursor.getInt(colTrack) % 1000 else 0
               val msYear = if (colYear >= 0) cursor.getInt(colYear) else 0
               val mimeType = if (colMime >= 0) cursor.getString(colMime).orEmpty() else ""
@@ -116,16 +185,12 @@ class LocalLibraryScanner(
               val rawAlbumArtist = if (colAlbumArtist >= 0) cursor.getString(colAlbumArtist).orEmpty() else ""
               val rawBitrateBps = if (colBitrate >= 0) cursor.getInt(colBitrate) else 0
 
-              // Skip tiny system clips
-              if (msDuration in 1L..4999L) return@runCatching
-
               val title = rawTitle.takeIf { it.isNotBlank() && it != "<unknown>" }
                 ?: displayName.substringBeforeLast('.').ifBlank { "未知曲目" }
               val artist = rawArtist.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "未知艺人"
               val album = rawAlbum.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "未知专辑"
               val albumArtist = rawAlbumArtist.takeIf { it.isNotBlank() && it != "<unknown>" } ?: artist
 
-              count++
               if (count == 1 || count % 15 == 0) {
                 onProgress(count, title)
               }
@@ -151,8 +216,6 @@ class LocalLibraryScanner(
                   else -> if (defaultBitDepth >= 24) 1411 else 320
                 }
 
-              val id = "ms_$mediaId"
-              val prev = existingTracks[id]
               val split = SmartArtistSplitter.split(artist, delimiters, whitelist)
               val entity =
                 TrackEntity(
@@ -183,28 +246,59 @@ class LocalLibraryScanner(
                   lyricOffsetMs = prev?.lyricOffsetMs ?: 0L,
                   addedAtMs = prev?.addedAtMs ?: System.currentTimeMillis(),
                   isFavorite = prev?.isFavorite ?: false,
+                  sourceType = TrackSourceType.LOCAL,
+                  sourcePluginId = null,
+                  remoteId = null,
+                  remoteUrl = null,
                 )
-              allScannedIds.add(id)
+              updatedCount++
               batchBuffer.add(entity)
               albumAggregates.getOrPut(albumKey) { mutableListOf() }.add(entity)
 
-              if (batchBuffer.size >= 80) {
+              if (batchBuffer.size >= 200) {
                 trackDao.upsertAll(batchBuffer.toList())
                 batchBuffer.clear()
               }
             }
           }
         }
+      }.onFailure { err ->
+        Log.e("LocalLibraryScanner", "MediaStore scan failed", err)
       }
 
       if (batchBuffer.isNotEmpty()) {
         trackDao.upsertAll(batchBuffer.toList())
         batchBuffer.clear()
       }
+
+      // Prune MediaStore records that no longer exist on device
+      val deletedMediaStoreIds =
+        existingTracks.keys
+          .filter { it.startsWith("ms_") && it !in seenMediaStoreIds }
+      if (deletedMediaStoreIds.isNotEmpty()) {
+        deletedMediaStoreIds.chunked(400).forEach { chunk ->
+          runCatching { trackDao.deleteByIds(chunk) }
+        }
+      }
+
       if (albumAggregates.isNotEmpty()) {
         upsertAlbumsFromBuckets(albumAggregates, existingAlbums)
       }
-      allScannedIds.size
+
+      val durationMs = (System.currentTimeMillis() - startedAtMs).coerceAtLeast(0L)
+      Log.i(
+        "LocalLibraryScanner",
+        "MediaStore scan finished in ${durationMs}ms: updated=$updatedCount, skipped=$skippedUnchanged, removed=${deletedMediaStoreIds.size}, active=${seenMediaStoreIds.size}",
+      )
+      MediaStoreScanStats(
+        importedOrUpdated = updatedCount,
+        removed = deletedMediaStoreIds.size,
+        skippedUnchanged = skippedUnchanged,
+        totalActive = seenMediaStoreIds.size,
+        maxGeneration = maxGeneration,
+        maxDateModifiedSec = maxDateModified,
+        durationMs = durationMs,
+      )
     }
 
   private fun inferCodecAndBitDepth(
@@ -320,6 +414,7 @@ class LocalLibraryScanner(
                     lyricOffsetMs = prev?.lyricOffsetMs ?: 0L,
                     addedAtMs = prev?.addedAtMs ?: System.currentTimeMillis(),
                     isFavorite = prev?.isFavorite ?: false,
+                    sourceType = TrackSourceType.LOCAL,
                   )
                 }.getOrNull()
               }
@@ -375,6 +470,7 @@ class LocalLibraryScanner(
                 replayGainDb = null,
                 embeddedLyrics = null,
                 coverPath = existingAlbums[albumKey]?.staticCoverPath,
+                sourceType = TrackSourceType.LOCAL,
               )
             cueBatch.add(entity)
             results.add(entity)
@@ -474,6 +570,7 @@ class LocalLibraryScanner(
               replayGainDb = -1.2,
               embeddedLyrics = spec.ttml,
               coverPath = generatedCover,
+              sourceType = TrackSourceType.LOCAL,
             )
           albumAggregates.getOrPut(albumKey) { mutableListOf() }.add(entity)
           entity

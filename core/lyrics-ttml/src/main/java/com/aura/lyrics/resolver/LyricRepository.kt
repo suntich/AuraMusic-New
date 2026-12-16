@@ -55,11 +55,13 @@ class LyricRepository(private val context: Context) {
     }
 
   fun parseRawLyrics(rawContent: String, sourceType: LyricSourceType): ParsedLyrics {
-    return if (TtmlParser.looksLikeTtml(rawContent)) {
-      TtmlParser.parse(rawContent, sourceType)
-    } else {
-      LrcParser.parse(rawContent, sourceType)
-    }
+    val parsed =
+      if (TtmlParser.looksLikeTtml(rawContent)) {
+        TtmlParser.parse(rawContent, sourceType)
+      } else {
+        com.aura.lyrics.parser.LrcParser.parse(rawContent, sourceType)
+      }
+    return parsed.copy(lines = com.aura.lyrics.parser.AmllLyricOptimizer.optimizeLyricLines(parsed.lines))
   }
 
   suspend fun saveToCache(trackId: String, rawLyrics: String): Boolean =
@@ -120,11 +122,11 @@ class LyricRepository(private val context: Context) {
     val safeId = trackId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
     val ttmlFile = File(cacheDir, "$safeId.ttml")
     if (ttmlFile.exists()) {
-      return TtmlParser.parse(ttmlFile.readText(Charsets.UTF_8), LyricSourceType.APP_CACHE)
+      return parseRawLyrics(ttmlFile.readText(Charsets.UTF_8), LyricSourceType.APP_CACHE)
     }
     val lrcFile = File(cacheDir, "$safeId.lrc")
     if (lrcFile.exists()) {
-      return LrcParser.parse(lrcFile.readText(Charsets.UTF_8), LyricSourceType.APP_CACHE)
+      return parseRawLyrics(lrcFile.readText(Charsets.UTF_8), LyricSourceType.APP_CACHE)
     }
     return null
   }

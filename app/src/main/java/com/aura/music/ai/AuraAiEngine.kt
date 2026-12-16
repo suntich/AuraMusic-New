@@ -16,6 +16,10 @@ import com.google.mlkit.nl.translate.TranslateRemoteModel
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.TranslatorOptions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -57,6 +61,21 @@ data class AiPlaylistDraft(
   val trackIds: List<String>,
   val generatedByAi: Boolean,
 )
+
+sealed class ChatStreamError(val detail: String) {
+  object UnconfiguredKey : ChatStreamError("API key missing")
+  class Unauthorized(detail: String) : ChatStreamError(detail)
+  class RateLimited(detail: String) : ChatStreamError(detail)
+  class ModelNotFound(detail: String) : ChatStreamError(detail)
+  class NetworkError(detail: String) : ChatStreamError(detail)
+  class ProtocolError(detail: String) : ChatStreamError(detail)
+}
+
+sealed class StreamChatEvent {
+  data class Delta(val text: String) : StreamChatEvent()
+  object Done : StreamChatEvent()
+  data class Failure(val error: ChatStreamError) : StreamChatEvent()
+}
 
 @Serializable
 private data class CachedTranslationPayload(
@@ -614,6 +633,201 @@ class AuraAiEngine(private val context: Context) {
   private fun sanitizeFileName(raw: String): String =
     raw.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(80)
 
+  // --- Real-Time SSE Streaming Song Chat (OpenAI / Anthropic / Gemini) ---
+
+  fun isProfileConfigured(profile: AiProviderProfile?): Boolean {
+    if (profile == null) return false
+    val base = profile.baseUrl.trim()
+    if (!base.startsWith("http://") && !base.startsWith("https://")) return false
+    return profile.apiKey.trim().isNotEmpty() ||
+      base.contains("localhost") ||
+      base.contains("127.0.0.1")
+  }
+
+  fun streamSongChat(
+    profile: AiProviderProfile?,
+    systemPrompt: String,
+    turns: List<ChatStreamTurn>,
+  ): Flow<StreamChatEvent> =
+    callbackFlow<StreamChatEvent> {
+      if (profile == null || !isProfileConfigured(profile)) {
+        trySend(StreamChatEvent.Failure(ChatStreamError.UnconfiguredKey))
+        close()
+        awaitClose { }
+        return@callbackFlow
+      }
+
+      val request =
+        runCatching { buildStreamingChatRequest(profile, systemPrompt, turns) }.getOrElse { ex ->
+          trySend(StreamChatEvent.Failure(ChatStreamError.ProtocolError(ex.localizedMessage ?: "Invalid request")))
+          close()
+          awaitClose { }
+          return@callbackFlow
+        }
+
+      val call = client.newCall(request)
+      try {
+        call.execute().use { resp ->
+          if (!resp.isSuccessful) {
+            val errBody = runCatching { resp.body?.string().orEmpty().take(240) }.getOrDefault("")
+            val mapped =
+              when (resp.code) {
+                401, 403 -> ChatStreamError.Unauthorized("HTTP ${resp.code}: $errBody")
+                404 -> ChatStreamError.ModelNotFound("HTTP 404: $errBody")
+                429 -> ChatStreamError.RateLimited("HTTP 429: $errBody")
+                else -> ChatStreamError.ProtocolError("HTTP ${resp.code}: $errBody")
+              }
+            trySend(StreamChatEvent.Failure(mapped))
+            close()
+            return@use
+          }
+
+          val source = resp.body?.source()
+          if (source == null) {
+            trySend(StreamChatEvent.Failure(ChatStreamError.ProtocolError("Empty response stream")))
+            close()
+            return@use
+          }
+
+          while (!call.isCanceled() && !source.exhausted()) {
+            val line = source.readUtf8Line() ?: break
+            val trimmed = line.trim()
+            if (!trimmed.startsWith("data:")) continue
+            val payload = trimmed.removePrefix("data:").trim()
+            if (payload.isEmpty()) continue
+            if (payload == "[DONE]") break
+
+            val chunkText =
+              when (profile.protocol) {
+                AiProtocol.OPENAI_COMPATIBLE -> parseOpenAiSseDataLine(payload)
+                AiProtocol.ANTHROPIC -> parseAnthropicSseDataLine(payload)
+                AiProtocol.GEMINI -> parseGeminiSseDataLine(payload)
+              }
+            if (!chunkText.isNullOrEmpty()) {
+              trySend(StreamChatEvent.Delta(chunkText))
+            }
+          }
+          if (!call.isCanceled()) {
+            trySend(StreamChatEvent.Done)
+          }
+          close()
+        }
+      } catch (t: Throwable) {
+        if (!call.isCanceled()) {
+          trySend(StreamChatEvent.Failure(ChatStreamError.NetworkError(t.localizedMessage ?: "Stream interrupted")))
+        }
+        close()
+      }
+
+      awaitClose {
+        runCatching { call.cancel() }
+      }
+    }.flowOn(Dispatchers.IO)
+
+  private fun buildStreamingChatRequest(
+    profile: AiProviderProfile,
+    systemPrompt: String,
+    turns: List<ChatStreamTurn>,
+  ): Request {
+    val base = profile.baseUrl.trim().trimEnd('/')
+    val key = profile.apiKey.trim()
+    val model = profile.selectedModel.trim().ifBlank { profile.presetType.defaultModel }
+    val safeTurns = if (turns.isEmpty()) listOf(ChatStreamTurn("user", "Hello")) else turns
+
+    return when (profile.protocol) {
+      AiProtocol.OPENAI_COMPATIBLE -> {
+        val url = if (base.endsWith("/chat/completions")) base else "$base/chat/completions"
+        val bodyJson =
+          buildJsonObject {
+            put("model", model)
+            put("stream", true)
+            put("temperature", 0.6)
+            put(
+              "messages",
+              buildJsonArray {
+                if (systemPrompt.isNotBlank()) {
+                  add(buildJsonObject { put("role", "system"); put("content", systemPrompt) })
+                }
+                safeTurns.forEach { t ->
+                  add(buildJsonObject { put("role", t.role); put("content", t.content) })
+                }
+              },
+            )
+          }
+        val b =
+          Request.Builder()
+            .url(url)
+            .header("Accept", "text/event-stream")
+            .post(bodyJson.toString().toRequestBody(jsonMediaType))
+        if (key.isNotEmpty()) b.header("Authorization", "Bearer $key")
+        b.build()
+      }
+
+      AiProtocol.ANTHROPIC -> {
+        val url = if (base.endsWith("/messages")) base else "$base/messages"
+        val bodyJson =
+          buildJsonObject {
+            put("model", model)
+            put("max_tokens", 2048)
+            put("stream", true)
+            if (systemPrompt.isNotBlank()) put("system", systemPrompt)
+            put(
+              "messages",
+              buildJsonArray {
+                safeTurns.forEach { t ->
+                  val role = if (t.role == "assistant") "assistant" else "user"
+                  add(buildJsonObject { put("role", role); put("content", t.content) })
+                }
+              },
+            )
+          }
+        Request.Builder()
+          .url(url)
+          .header("Accept", "text/event-stream")
+          .header("x-api-key", key)
+          .header("anthropic-version", "2023-06-01")
+          .post(bodyJson.toString().toRequestBody(jsonMediaType))
+          .build()
+      }
+
+      AiProtocol.GEMINI -> {
+        val cleanModel = model.removePrefix("models/")
+        val url = "$base/models/$cleanModel:streamGenerateContent?alt=sse&key=$key"
+        val bodyJson =
+          buildJsonObject {
+            if (systemPrompt.isNotBlank()) {
+              put(
+                "systemInstruction",
+                buildJsonObject {
+                  put("parts", buildJsonArray { add(buildJsonObject { put("text", systemPrompt) }) })
+                },
+              )
+            }
+            put(
+              "contents",
+              buildJsonArray {
+                safeTurns.forEach { t ->
+                  val role = if (t.role == "assistant") "model" else "user"
+                  add(
+                    buildJsonObject {
+                      put("role", role)
+                      put("parts", buildJsonArray { add(buildJsonObject { put("text", t.content) }) })
+                    }
+                  )
+                }
+              },
+            )
+            put("generationConfig", buildJsonObject { put("temperature", 0.6) })
+          }
+        Request.Builder()
+          .url(url)
+          .header("Accept", "text/event-stream")
+          .post(bodyJson.toString().toRequestBody(jsonMediaType))
+          .build()
+      }
+    }
+  }
+
   private suspend fun <T> Task<T>.awaitTask(): T =
     suspendCancellableCoroutine { cont ->
       addOnSuccessListener { result ->
@@ -626,4 +840,46 @@ class AuraAiEngine(private val context: Context) {
         if (cont.isActive) cont.cancel()
       }
     }
+
+  companion object {
+    private val sseJson = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    fun parseOpenAiSseDataLine(dataPayload: String): String? {
+      if (dataPayload.isBlank() || dataPayload == "[DONE]") return null
+      return runCatching {
+        val obj = sseJson.parseToJsonElement(dataPayload).jsonObject
+        val choice = obj["choices"]?.jsonArray?.firstOrNull()?.jsonObject ?: return@runCatching null
+        val deltaText = choice["delta"]?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull
+        deltaText ?: choice["message"]?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull
+      }.getOrNull()
+    }
+
+    fun parseAnthropicSseDataLine(dataPayload: String): String? {
+      if (dataPayload.isBlank()) return null
+      return runCatching {
+        val obj = sseJson.parseToJsonElement(dataPayload).jsonObject
+        val type = obj["type"]?.jsonPrimitive?.contentOrNull
+        when (type) {
+          "content_block_delta" -> obj["delta"]?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
+          "content_block_start" -> obj["content_block"]?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
+          else -> obj["delta"]?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
+        }
+      }.getOrNull()
+    }
+
+    fun parseGeminiSseDataLine(dataPayload: String): String? {
+      if (dataPayload.isBlank()) return null
+      return runCatching {
+        val obj = sseJson.parseToJsonElement(dataPayload).jsonObject
+        val parts =
+          obj["candidates"]?.jsonArray?.firstOrNull()?.jsonObject
+            ?.get("content")?.jsonObject
+            ?.get("parts")?.jsonArray
+            ?: return@runCatching null
+        parts.mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.contentOrNull }
+          .joinToString("")
+          .takeIf { it.isNotEmpty() }
+      }.getOrNull()
+    }
+  }
 }

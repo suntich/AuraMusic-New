@@ -15,20 +15,24 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lyrics
@@ -36,12 +40,16 @@ import androidx.compose.material.icons.rounded.MotionPhotosAuto
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +70,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.aura.liquidglass.LiquidGlassPillButton
 import com.aura.liquidglass.gelPress
+import com.aura.music.comments.CommentDebugEntry
+import com.aura.music.data.AnimationQualityTier
 import com.aura.music.data.AppLanguage
 import com.aura.music.data.AppearanceMode
 import com.aura.music.data.AuraSettingsState
@@ -102,6 +112,14 @@ fun SettingsScreen(
   onOpenLyricCustomization: () -> Unit,
   onOpenPluginManager: () -> Unit,
   onOpenAutoMixModels: () -> Unit,
+  initialNeteaseCookie: String = "",
+  initialQqCommentCookie: String = "",
+  commentDebugLogs: List<CommentDebugEntry> = emptyList(),
+  onSetAnimationQualityTier: (AnimationQualityTier) -> Unit = {},
+  onSaveCommentCookies: (String, String) -> Unit = { _, _ -> },
+  onClearCommentCache: () -> Unit = {},
+  onSetCommentDebugLogging: (Boolean) -> Unit = {},
+  onClearCommentDebugLogs: () -> Unit = {},
 ) {
   val context = LocalContext.current
   val s = LocalAuraStrings.current
@@ -136,6 +154,9 @@ fun SettingsScreen(
   var whitelistInput by remember(settings.artistWhitelist) {
     mutableStateOf(settings.artistWhitelist.joinToString("\n"))
   }
+  var neteaseCookieInput by remember(initialNeteaseCookie) { mutableStateOf(initialNeteaseCookie) }
+  var qqCookieInput by remember(initialQqCommentCookie) { mutableStateOf(initialQqCommentCookie) }
+  var showDebugLogDialog by remember { mutableStateOf(false) }
 
   LazyColumn(
     state = listState,
@@ -334,6 +355,102 @@ fun SettingsScreen(
       }
     }
 
+    // 动画与渲染质量分级 (Task 2)
+    item {
+      GlassSettingsSection(
+        title = s.animQualitySectionTitle,
+        icon = Icons.Rounded.Tune,
+        cardTint = cardTint,
+        isDarkTheme = isDarkTheme,
+      ) {
+        Text(s.animQualityDesc, color = subFg, fontSize = 12.sp)
+        AnimationQualityTier.entries.forEach { tier ->
+          val selected = settings.animationQualityTier == tier
+          Row(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .gelPress { onSetAnimationQualityTier(tier) }
+                .padding(horizontal = 6.dp, vertical = 8.dp)
+                .testTag("setting_anim_quality_${tier.name.lowercase()}"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(tier.localizedTitle(s), color = if (selected) accent else fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+              Text(tier.localizedSub(s), color = subFg, fontSize = 12.sp)
+            }
+            if (selected) {
+              Text(s.inUse, color = accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+          }
+        }
+      }
+    }
+
+    // 评论源与隐私 Cookie + 脱敏日志 (Task 3)
+    item {
+      GlassSettingsSection(
+        title = s.commentSourcesSectionTitle,
+        icon = Icons.Rounded.Forum,
+        cardTint = cardTint,
+        isDarkTheme = isDarkTheme,
+      ) {
+        Text(s.commentSourcesSectionDesc, color = subFg, fontSize = 12.sp)
+        OutlinedTextField(
+          value = neteaseCookieInput,
+          onValueChange = { neteaseCookieInput = it },
+          label = { Text(s.neteaseCookieLabel) },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().testTag("settings_netease_cookie_input"),
+        )
+        OutlinedTextField(
+          value = qqCookieInput,
+          onValueChange = { qqCookieInput = it },
+          label = { Text(s.qqCommentCookieLabel) },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().testTag("settings_qq_comment_cookie_input"),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          LiquidGlassPillButton(
+            text = s.saveCookiesBtn,
+            isDarkTheme = isDarkTheme,
+            highlighted = true,
+            modifier = Modifier.weight(1f).testTag("settings_save_cookies_btn"),
+            onClick = { onSaveCommentCookies(neteaseCookieInput, qqCookieInput) },
+          )
+          LiquidGlassPillButton(
+            text = s.clearCommentCacheBtn,
+            icon = Icons.Rounded.CleaningServices,
+            isDarkTheme = isDarkTheme,
+            modifier = Modifier.weight(1f).testTag("settings_clear_comment_cache_btn"),
+            onClick = onClearCommentCache,
+          )
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(s.commentDebugToggleLabel, color = fg, fontSize = 13.sp, modifier = Modifier.weight(1f))
+          Switch(
+            checked = settings.commentDebugLogging,
+            onCheckedChange = onSetCommentDebugLogging,
+            modifier = Modifier.testTag("settings_comment_debug_switch"),
+          )
+        }
+        LiquidGlassPillButton(
+          text = s.commentDebugViewerBtn,
+          icon = Icons.Rounded.BugReport,
+          isDarkTheme = isDarkTheme,
+          modifier = Modifier.fillMaxWidth().testTag("settings_comment_debug_viewer_btn"),
+          onClick = { showDebugLogDialog = true },
+        )
+      }
+    }
+
     // Lyrico 歌词保存策略
     item {
       GlassSettingsSection(title = s.lyricoSaveSection, icon = Icons.Rounded.AutoAwesome, cardTint = cardTint, isDarkTheme = isDarkTheme) {
@@ -447,6 +564,50 @@ fun SettingsScreen(
         )
       }
     }
+  }
+
+  if (showDebugLogDialog) {
+    AlertDialog(
+      onDismissRequest = { showDebugLogDialog = false },
+      modifier = Modifier.testTag("comment_debug_logs_dialog"),
+      title = { Text(s.commentDebugViewerBtn, fontWeight = FontWeight.Bold) },
+      text = {
+        if (commentDebugLogs.isEmpty()) {
+          Text(s.noDebugLogsHint, color = subFg, fontSize = 13.sp)
+        } else {
+          LazyColumn(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            items(commentDebugLogs) { entry ->
+              Text(
+                text = "[${entry.source}/${entry.operation}] HTTP=${entry.httpCode ?: "-"} ${entry.durationMs}ms\n${entry.message}",
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                color = fg,
+              )
+              HairlineDivider(fg = fg)
+            }
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(
+          onClick = onClearCommentDebugLogs,
+          modifier = Modifier.minimumInteractiveComponentSize(),
+        ) {
+          Text(s.clearLabel)
+        }
+      },
+      dismissButton = {
+        TextButton(
+          onClick = { showDebugLogDialog = false },
+          modifier = Modifier.minimumInteractiveComponentSize(),
+        ) {
+          Text(s.close)
+        }
+      },
+    )
   }
 }
 

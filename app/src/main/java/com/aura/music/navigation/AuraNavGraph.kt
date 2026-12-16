@@ -36,6 +36,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import com.aura.audio.TransitionMode
 import com.aura.liquidglass.DockNavItem
 import com.aura.liquidglass.LiquidMergingBottomDock
@@ -45,6 +46,8 @@ import com.aura.liquidglass.MiniPlayerDockState
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.aura.music.AuraMusicViewModel
+import com.aura.music.data.rememberResolvedAnimationQuality
+import com.aura.music.ui.comments.SongCommentsChatScreen
 import com.aura.music.ui.components.TrackArtworkBox
 import com.aura.music.ui.home.HomeScreen
 import com.aura.music.ui.i18n.LocalAuraStrings
@@ -72,6 +75,7 @@ import kotlinx.serialization.Serializable
 @Serializable object LyricCustomizationRoute
 @Serializable object PluginManagerRoute
 @Serializable object AutoMixModelRoute
+@Serializable data class SongCommentsChatRoute(val trackId: String)
 
 @Composable
 fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
@@ -111,6 +115,11 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
   val qqSearchResults by viewModel.qqSearchResults.collectAsStateWithLifecycle()
   val isSearchingQq by viewModel.isSearchingQq.collectAsStateWithLifecycle()
   val nowPlayingTab by viewModel.nowPlayingTab.collectAsStateWithLifecycle()
+  val commentsUiState by viewModel.commentsUiState.collectAsStateWithLifecycle()
+  val commentDebugLogs by viewModel.commentDebugLogs.collectAsStateWithLifecycle()
+  val isChatStreaming by viewModel.isChatStreaming.collectAsStateWithLifecycle()
+  val chatStreamError by viewModel.chatStreamError.collectAsStateWithLifecycle()
+  val animQuality = rememberResolvedAnimationQuality(settings.animationQualityTier)
 
   val isDark = resolveIsDarkTheme(settings.appearanceMode)
   val context = LocalContext.current
@@ -205,7 +214,8 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
           !currentRoute.contains("AiSettingsRoute") &&
           !currentRoute.contains("LyricCustomizationRoute") &&
           !currentRoute.contains("PluginManagerRoute") &&
-          !currentRoute.contains("AutoMixModelRoute")
+          !currentRoute.contains("AutoMixModelRoute") &&
+          !currentRoute.contains("SongCommentsChatRoute")
 
       val selectedNavId =
         when {
@@ -249,6 +259,10 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
           isDarkTheme = isDark,
           intensity = if (settings.dynamicAlbumTheme) 0.56f else 0.14f,
           isPlaying = playbackState.isPlaying,
+          isVisible = !showNowPlaying,
+          targetFps = animQuality.targetFps,
+          shaderResolutionScale = animQuality.shaderResolutionScale,
+          staticGradientFallbackOnly = animQuality.staticGradientFallbackOnly,
           modifier = Modifier.fillMaxSize().layerBackdrop(appBackdrop),
         ) {
           Scaffold(
@@ -362,6 +376,14 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   onOpenLyricCustomization = { navController.navigate(LyricCustomizationRoute) },
                   onOpenPluginManager = { navController.navigate(PluginManagerRoute) },
                   onOpenAutoMixModels = { navController.navigate(AutoMixModelRoute) },
+                  initialNeteaseCookie = viewModel.encryptedCookieStore.getNeteaseCookie(),
+                  initialQqCommentCookie = viewModel.encryptedCookieStore.getQqCommentCookie(),
+                  commentDebugLogs = commentDebugLogs,
+                  onSetAnimationQualityTier = viewModel::setAnimationQualityTier,
+                  onSaveCommentCookies = viewModel::saveCommentCookies,
+                  onClearCommentCache = viewModel::clearCommentCache,
+                  onSetCommentDebugLogging = viewModel::setCommentDebugLogging,
+                  onClearCommentDebugLogs = viewModel::clearCommentDebugLogs,
                 )
               }
 
@@ -437,6 +459,93 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   onSetBackgroundStrategy = viewModel::setBackgroundAnalysisStrategy,
                   onUpdateTransitionSettings = viewModel::setTransitionSettings,
                   onBack = { navController.popBackStack() },
+                )
+              }
+
+              composable<SongCommentsChatRoute> { backStack ->
+                val args = backStack.toRoute<SongCommentsChatRoute>()
+                val targetTrack =
+                  remember(args.trackId, tracks, playbackState.currentTrack) {
+                    tracks.firstOrNull { it.id == args.trackId }
+                      ?: playbackState.currentTrack?.let { cur ->
+                        if (cur.id == args.trackId) {
+                          com.aura.music.data.TrackEntity(
+                            id = cur.id,
+                            uriString = cur.uriString,
+                            folderTreeUri = null,
+                            title = cur.title,
+                            artist = cur.artist,
+                            splitArtistsPipe = "|${cur.artist}|",
+                            album = cur.album,
+                            albumArtist = cur.albumArtist,
+                            albumKey = cur.albumKey,
+                            genre = "",
+                            trackNumber = 0,
+                            year = 0,
+                            isrc = "",
+                            durationMs = cur.durationMs,
+                            bitrateKbps = 0,
+                            sampleRateHz = 0,
+                            channels = 2,
+                            bitDepth = 16,
+                            codecName = "",
+                            bpm = null,
+                            initialKey = null,
+                            replayGainDb = null,
+                            embeddedLyrics = null,
+                            coverPath = cur.coverPath,
+                          )
+                        } else null
+                      }
+                  }
+                LaunchedEffect(targetTrack?.id) {
+                  if (targetTrack != null) {
+                    viewModel.openSongComments(targetTrack)
+                  }
+                }
+                val chatMessages by
+                  remember(args.trackId) { viewModel.observeChatMessages(args.trackId) }
+                    .collectAsStateWithLifecycle(initialValue = emptyList())
+
+                SongCommentsChatScreen(
+                  track = targetTrack,
+                  playbackState = playbackState,
+                  commentsState = commentsUiState,
+                  chatMessages = chatMessages,
+                  isChatStreaming = isChatStreaming,
+                  chatStreamError = chatStreamError,
+                  isAiConfigured = viewModel.isAiProfileConfiguredForChat(),
+                  aiChatPrivacyConfirmed = settings.aiChatPrivacyConfirmed,
+                  activeAiLabel = activeAiLabel,
+                  isDarkTheme = isDark,
+                  onBack = { navController.popBackStack() },
+                  onTogglePlayPause = viewModel::togglePlayPause,
+                  onSkipNext = viewModel::skipNext,
+                  onSelectCommentSource = { src -> viewModel.selectCommentSource(src, targetTrack) },
+                  onSelectCommentSort = { srt -> viewModel.selectCommentSort(srt, targetTrack) },
+                  onRefreshComments = { viewModel.refreshSongComments(targetTrack) },
+                  onLoadMoreComments = { viewModel.loadMoreSongComments(targetTrack) },
+                  onToggleCommentReplies = viewModel::toggleCommentReplies,
+                  onSearchManualCandidates = { kw -> viewModel.searchManualCommentCandidates(kw, targetTrack) },
+                  onSelectManualCandidate = { cand -> viewModel.selectManualCommentCandidate(cand, targetTrack) },
+                  onAgreeAiPrivacy = { viewModel.setAiChatPrivacyConfirmed(true) },
+                  onSendChatMessage = { prompt ->
+                    if (targetTrack != null) viewModel.sendSongChatMessage(targetTrack, prompt)
+                  },
+                  onStopChatGeneration = viewModel::stopSongChatGeneration,
+                  onRegenerateLastChat = {
+                    if (targetTrack != null) viewModel.regenerateLastChatResponse(targetTrack)
+                  },
+                  onClearChatHistory = { viewModel.clearSongChatHistory(args.trackId) },
+                  onOpenAiSettings = { navController.navigate(AiSettingsRoute) },
+                  onOpenCommentCookieSettings = {
+                    navController.navigate(MeRoute) {
+                      popUpTo(HomeRoute) { saveState = true }
+                      launchSingleTop = true
+                      restoreState = true
+                    }
+                  },
+                  onShowStatusMessage = viewModel::showMessage,
                 )
               }
             }
@@ -594,6 +703,15 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
             onSetAudioQuality = viewModel::setPlaybackAudioQuality,
             onToggleShowTranslation = viewModel::toggleShowTranslation,
             onToggleShowTransliteration = viewModel::toggleShowTransliteration,
+            animationQualityTier = settings.animationQualityTier,
+            onOpenCommentsChat = {
+              val tid = playbackState.currentTrack?.id ?: activeEntity?.id
+              if (!tid.isNullOrBlank()) {
+                activeEntity?.let { viewModel.openSongComments(it) }
+                showNowPlaying = false
+                navController.navigate(SongCommentsChatRoute(tid))
+              }
+            },
           )
         }
 

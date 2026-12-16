@@ -45,9 +45,12 @@ fun TrackArtworkBox(
   coverPath: String?,
   modifier: Modifier = Modifier,
   contentScale: ContentScale = ContentScale.Crop,
+  targetSizePx: Int = 720,
+  pauseLoad: Boolean = false,
   onAspectRatioDetected: ((Float) -> Unit)? = null,
 ) {
   val context = LocalContext.current
+  val boundedSize = targetSizePx.coerceIn(64, 1440)
   val isRemoteUrl =
     remember(coverPath) {
       !coverPath.isNullOrBlank() &&
@@ -62,15 +65,24 @@ fun TrackArtworkBox(
     }
 
   when {
+    pauseLoad && (isRemoteUrl || hasFile) -> {
+      val placeholderPainter = painterResource(R.drawable.img_default_album_art_1797180667532)
+      Image(
+        painter = placeholderPainter,
+        contentDescription = "Album Artwork",
+        contentScale = contentScale,
+        modifier = modifier,
+      )
+    }
     isRemoteUrl -> {
       val placeholderPainter = painterResource(R.drawable.img_default_album_art_1797180667532)
       AsyncImage(
         model =
-          remember(coverPath) {
+          remember(coverPath, boundedSize) {
             ImageRequest.Builder(context)
               .data(coverPath)
               .addHeader("Referer", "https://y.qq.com/")
-              .size(720)
+              .size(boundedSize)
               .allowHardware(false)
               .crossfade(true)
               .build()
@@ -92,10 +104,10 @@ fun TrackArtworkBox(
       val placeholderPainter = painterResource(R.drawable.img_default_album_art_1797180667532)
       AsyncImage(
         model =
-          remember(coverPath) {
+          remember(coverPath, boundedSize) {
             ImageRequest.Builder(context)
               .data(File(coverPath!!))
-              .size(720)
+              .size(boundedSize)
               .allowHardware(false)
               .crossfade(true)
               .build()

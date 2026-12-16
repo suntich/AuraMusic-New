@@ -129,8 +129,10 @@ import com.aura.lyrics.ui.AppleMusicLyricsView
 import com.aura.lyrics.ui.LyricShareCardPreview
 import com.aura.lyrics.ui.LyricsUiLabels
 import com.aura.music.data.AlbumEntity
+import com.aura.music.data.AnimationQualityTier
 import com.aura.music.data.HalcyonCoverStyle
 import com.aura.music.data.PlaylistEntity
+import com.aura.music.data.rememberResolvedAnimationQuality
 import com.aura.music.ui.components.AnimatedAlbumArtwork
 import com.aura.music.ui.components.TrackArtworkBox
 import com.aura.music.ui.i18n.LocalAuraStrings
@@ -210,10 +212,13 @@ fun NowPlayingScreen(
   onSelectTab: ((NowPlayingTab) -> Unit)? = null,
   onToggleLyricsTab: (() -> Unit)? = null,
   onToggleQueueTab: (() -> Unit)? = null,
+  animationQualityTier: AnimationQualityTier = AnimationQualityTier.AUTO,
+  onOpenCommentsChat: (() -> Unit)? = null,
 ) {
   val s = LocalAuraStrings.current
   val context = LocalContext.current
   val haptic = LocalHapticFeedback.current
+  val animQuality = rememberResolvedAnimationQuality(animationQualityTier)
 
   var fallbackTab by rememberSaveable { mutableStateOf(NowPlayingTab.COVER) }
   val activeTab = currentTab ?: fallbackTab
@@ -310,6 +315,10 @@ fun NowPlayingScreen(
         audioEnergy = energyForMesh,
         isDarkTheme = isDarkTheme,
         isPlaying = playbackState.isPlaying,
+        isVisible = true,
+        targetFps = animQuality.targetFps,
+        shaderResolutionScale = animQuality.shaderResolutionScale,
+        staticGradientFallbackOnly = animQuality.staticGradientFallbackOnly,
         modifier = Modifier.fillMaxSize(),
       ) {
         if (isImmersiveCover) {
@@ -450,6 +459,8 @@ fun NowPlayingScreen(
                 positionProvider = positionProvider,
                 isPlaying = playbackState.isPlaying,
                 seekSerial = lyricSeekSerial,
+                enableDepthBlur = animQuality.enableDepthBlur,
+                qualityTierScale = animQuality.qualityTierScale,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
               )
               LyricsFloatingOverlayActions(
@@ -637,6 +648,8 @@ fun NowPlayingScreen(
                         positionProvider = positionProvider,
                         isPlaying = playbackState.isPlaying,
                         seekSerial = lyricSeekSerial,
+                        enableDepthBlur = animQuality.enableDepthBlur,
+                        qualityTierScale = animQuality.qualityTierScale,
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                       )
                       LyricsFloatingOverlayActions(
@@ -793,6 +806,7 @@ fun NowPlayingScreen(
                 onOpenAlbumInLibrary(resolvedAlbumKey)
               }
             },
+            onOpenCommentsChat = onOpenCommentsChat,
             onDismiss = { showMoreMenuSheet = false },
           )
         }
@@ -1136,6 +1150,30 @@ private fun ImmersiveBlurredCoverHero(
                   1.00f to Color.Transparent,
                 )
             )
+            // Subtle deterministic micro-dither speckle across melt zone to suppress 8-bit gradient banding
+            val stepPx = 14f
+            val yStart = size.height * 0.48f
+            val speckleTint = if (isDarkTheme) Color.White else Color.Black
+            var y = yStart
+            var row = 0
+            while (y < size.height) {
+              var x = ((row * 7) % 14).toFloat()
+              var col = 0
+              while (x < size.width) {
+                val hash = ((row * 73856093) xor (col * 19349663)) and 0xFF
+                if (hash < 42) {
+                  drawCircle(
+                    color = speckleTint.copy(alpha = (hash / 42f) * 0.014f),
+                    radius = 1.1f,
+                    center = Offset(x, y),
+                  )
+                }
+                x += stepPx
+                col++
+              }
+              y += stepPx
+              row++
+            }
           },
     )
 

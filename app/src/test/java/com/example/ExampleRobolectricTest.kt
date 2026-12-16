@@ -11,6 +11,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import com.aura.liquidglass.AlbumPaletteExtractor
@@ -343,7 +345,8 @@ class ExampleRobolectricTest {
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("lyric_offset_inline_bar")).assertDoesNotExist()
 
     // Clicking sticky ••• opens the anchored Liquid Glass floating popover with EQ, Quality, Lyric Offset & Source
-    composeRule.onNode(androidx.compose.ui.test.hasTestTag("sticky_more_btn")).performClick()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("sticky_more_btn"))
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
     repeat(6) { composeRule.mainClock.advanceTimeBy(32) }
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("now_playing_more_popover")).assertExists()
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("popover_eq_vocal_boost")).assertExists()
@@ -848,6 +851,400 @@ class ExampleRobolectricTest {
     } finally {
       bmp.recycle()
     }
+  }
+
+  @Test
+  fun `room migration 4 to 5 backfills source types indexes and comment chat tables`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val dbFile = context.getDatabasePath("test_mig_4_5.db")
+    dbFile.delete()
+    val factory = androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory()
+    val helper =
+      factory.create(
+        androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(context)
+          .name(dbFile.name)
+          .callback(
+            object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(4) {
+              override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                  """
+                  CREATE TABLE IF NOT EXISTS tracks (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    uriString TEXT NOT NULL,
+                    folderTreeUri TEXT,
+                    title TEXT NOT NULL,
+                    artist TEXT NOT NULL,
+                    splitArtistsPipe TEXT NOT NULL,
+                    album TEXT NOT NULL,
+                    albumArtist TEXT NOT NULL,
+                    albumKey TEXT NOT NULL,
+                    genre TEXT NOT NULL,
+                    trackNumber INTEGER NOT NULL,
+                    year INTEGER NOT NULL,
+                    isrc TEXT NOT NULL,
+                    durationMs INTEGER NOT NULL,
+                    bitrateKbps INTEGER NOT NULL,
+                    sampleRateHz INTEGER NOT NULL,
+                    channels INTEGER NOT NULL,
+                    bitDepth INTEGER NOT NULL,
+                    codecName TEXT NOT NULL,
+                    bpm REAL,
+                    initialKey TEXT,
+                    replayGainDb REAL,
+                    embeddedLyrics TEXT,
+                    coverPath TEXT,
+                    lyricOffsetMs INTEGER NOT NULL,
+                    addedAtMs INTEGER NOT NULL,
+                    isFavorite INTEGER NOT NULL
+                  )
+                  """.trimIndent(),
+                )
+                db.execSQL(
+                  """
+                  INSERT INTO tracks VALUES (
+                    't_local','content://media/1',NULL,'Local Song','Artist A','|Artist A|','Alb','Artist A','k1','Pop',1,2024,'',180000,320,44100,2,16,'MP3',NULL,NULL,NULL,NULL,NULL,0,1000,0
+                  )
+                  """.trimIndent(),
+                )
+                db.execSQL(
+                  """
+                  INSERT INTO tracks VALUES (
+                    't_qq','qqmusic://song/mid01','qqmusic://cloud','Cloud Song','Artist B','|Artist B|','Alb2','Artist B','k2','Pop',2,2024,'',200000,320,44100,2,16,'FLAC',NULL,NULL,NULL,NULL,NULL,0,2000,0
+                  )
+                  """.trimIndent(),
+                )
+              }
+
+              override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                if (oldVersion < 5) {
+                  com.aura.music.data.AuraDatabase.MIGRATION_4_5.migrate(db)
+                }
+              }
+            },
+          )
+          .build(),
+      )
+    val dbV4 = helper.writableDatabase
+    com.aura.music.data.AuraDatabase.MIGRATION_4_5.migrate(dbV4)
+
+    dbV4.query("SELECT id, sourceType, sourcePluginId FROM tracks ORDER BY id ASC").use { c ->
+      assertEquals(true, c.moveToFirst())
+      assertEquals("t_local", c.getString(0))
+      assertEquals("LOCAL", c.getString(1))
+      assertEquals(null, c.getString(2))
+
+      assertEquals(true, c.moveToNext())
+      assertEquals("t_qq", c.getString(0))
+      assertEquals("ONLINE", c.getString(1))
+      assertEquals("qq_music", c.getString(2))
+    }
+
+    dbV4.query("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('comment_cache','song_match','chat_session','chat_message')").use { c ->
+      assertEquals(4, c.count)
+    }
+    dbV4.close()
+    helper.close()
+    dbFile.delete()
+  }
+
+  @Test
+  fun `comment repository handles 24h cache offline stale fallback and cookie store`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val cookieStore = com.aura.music.comments.EncryptedCookieStore(context)
+    cookieStore.setNeteaseCookie("MUSIC_U=test_val")
+    cookieStore.setQqCommentCookie("qm_keyst=test_qq")
+    assertEquals("MUSIC_U=test_val", cookieStore.getNeteaseCookie())
+    assertEquals("qm_keyst=test_qq", cookieStore.getQqCommentCookie())
+
+    val db = androidx.room.Room.inMemoryDatabaseBuilder(context, com.aura.music.data.AuraDatabase::class.java).allowMainThreadQueries().build()
+    var failNetwork = false
+    var apiCalls = 0
+    val fakeNetease =
+      object : com.aura.music.comments.CommentProvider {
+        override val source = com.aura.music.comments.CommentSource.NETEASE
+
+        override suspend fun searchTracks(keyword: String, limit: Int, debugLogging: Boolean) =
+          Result.success(
+            listOf(
+              com.aura.music.comments.SongMatchCandidate(
+                source = com.aura.music.comments.CommentSource.NETEASE,
+                remoteId = "1001",
+                title = "Skyline",
+                artist = "Aura",
+                album = "Glass",
+                durationMs = 200_000L,
+              ),
+            ),
+          )
+
+        override suspend fun fetchComments(
+          remoteId: String,
+          sort: com.aura.music.comments.CommentSort,
+          page: Int,
+          pageSize: Int,
+          debugLogging: Boolean,
+        ): Result<com.aura.music.comments.CommentPagePayload> {
+          apiCalls++
+          if (failNetwork) {
+            return Result.failure(com.aura.music.comments.CommentProviderException(com.aura.music.comments.CommentError.Network("Timeout")))
+          }
+          return Result.success(
+            com.aura.music.comments.CommentPagePayload(
+              items =
+                listOf(
+                  com.aura.music.comments.CommentItem(
+                    id = "c1",
+                    source = com.aura.music.comments.CommentSource.NETEASE,
+                    authorName = "Tester",
+                    authorAvatarUrl = null,
+                    content = "Amazing bassline!",
+                    timeMs = 1_700_000_000_000L,
+                    likeCount = 88,
+                    isHot = true,
+                  ),
+                ),
+              totalCount = 1,
+              hasMore = false,
+            ),
+          )
+        }
+
+        override suspend fun fetchReplies(remoteId: String, parentCommentId: String, debugLogging: Boolean) =
+          Result.success(emptyList<com.aura.music.comments.CommentReply>())
+      }
+
+    val repo = com.aura.music.comments.CommentRepository(db.commentDao(), fakeNetease, fakeNetease)
+    val track =
+      com.aura.music.data.TrackEntity(
+        id = "track_c1",
+        uriString = "file:///music/skyline.flac",
+        folderTreeUri = null,
+        title = "Skyline",
+        artist = "Aura",
+        splitArtistsPipe = "|Aura|",
+        album = "Glass",
+        genre = "Electronic",
+        trackNumber = 1,
+        year = 2025,
+        isrc = "",
+        durationMs = 200_000L,
+        bitrateKbps = 900,
+        sampleRateHz = 44100,
+        channels = 2,
+        bitDepth = 16,
+        codecName = "FLAC",
+        bpm = null,
+        initialKey = null,
+        replayGainDb = null,
+        embeddedLyrics = null,
+        coverPath = null,
+      )
+
+    kotlinx.coroutines.runBlocking {
+      val first = repo.loadComments(track, com.aura.music.comments.CommentSource.NETEASE, com.aura.music.comments.CommentSort.HOT, page = 1).getOrThrow()
+      assertEquals(1, first.items.size)
+      assertEquals(false, first.isOfflineStale)
+      assertEquals(1, apiCalls)
+
+      // Within 24h TTL, memory/DB cache should serve without extra network hit
+      val cached = repo.loadComments(track, com.aura.music.comments.CommentSource.NETEASE, com.aura.music.comments.CommentSort.HOT, page = 1).getOrThrow()
+      assertEquals(1, cached.items.size)
+      assertEquals(1, apiCalls)
+
+      // Force refresh during network failure falls back to stale offline cache
+      failNetwork = true
+      val stale = repo.loadComments(track, com.aura.music.comments.CommentSource.NETEASE, com.aura.music.comments.CommentSort.HOT, page = 1, forceRefresh = true).getOrThrow()
+      assertEquals(true, stale.isOfflineStale)
+      assertEquals("Amazing bassline!", stale.items[0].content)
+    }
+    db.close()
+  }
+
+  @Test
+  fun `song comments chat screen and library source segmented switch render and interact cleanly`() {
+    val trackLocal =
+      com.aura.music.data.TrackEntity(
+        id = "loc_a",
+        uriString = "content://media/1",
+        folderTreeUri = "content://tree/Music",
+        title = "Amber Waves",
+        artist = "Artist One",
+        splitArtistsPipe = "|Artist One|",
+        album = "Horizon",
+        genre = "Indie",
+        trackNumber = 1,
+        year = 2024,
+        isrc = "",
+        durationMs = 190_000L,
+        bitrateKbps = 320,
+        sampleRateHz = 44100,
+        channels = 2,
+        bitDepth = 16,
+        codecName = "MP3",
+        bpm = null,
+        initialKey = null,
+        replayGainDb = null,
+        embeddedLyrics = null,
+        coverPath = null,
+        sourceType = com.aura.music.data.TrackSourceType.LOCAL,
+      )
+    val trackOnline =
+      trackLocal.copy(
+        id = "qq_b",
+        uriString = "qqmusic://song/002xyz",
+        folderTreeUri = null,
+        title = "Neon Drift",
+        artist = "Artist Two",
+        splitArtistsPipe = "|Artist Two|",
+        album = "Synth",
+        sourceType = com.aura.music.data.TrackSourceType.ONLINE,
+        sourcePluginId = "qq_music",
+        remoteId = "002xyz",
+      )
+
+    composeRule.setContent {
+      com.aura.music.ui.theme.AuraMusicTheme {
+        androidx.compose.runtime.CompositionLocalProvider(
+          com.aura.music.ui.i18n.LocalAuraStrings provides com.aura.music.ui.i18n.stringsFor(com.aura.music.data.AppLanguage.ZH_CN),
+        ) {
+          com.aura.music.ui.library.LibraryScreen(
+            tracks = listOf(trackLocal, trackOnline),
+            albums = emptyList(),
+            playlists = emptyList(),
+            playlistTrackCounts = emptyMap(),
+            activePlaylistTracks = emptyList(),
+            features = emptyMap(),
+            activeTrackId = null,
+            isPlaying = false,
+            activeAiLabel = null,
+            isGeneratingPlaylist = false,
+            initialSelectedAlbumKey = null,
+            onConsumeInitialAlbumKey = {},
+            isDarkTheme = true,
+            isScanning = false,
+            scanDetail = "",
+            listState = androidx.compose.foundation.lazy.rememberLazyListState(),
+            onPlayQueue = { _, _ -> },
+            onScanMediaStore = {},
+            onAddFolder = {},
+            onSeedDemos = {},
+            onCreatePlaylist = { _, _ -> },
+            onGenerateAiPlaylist = { _, _, _ -> },
+            onSelectPlaylist = {},
+            onDeletePlaylist = {},
+            onRefreshAlbumAnimatedCover = {},
+            onImportAlbumAnimatedMp4 = { _, _ -> },
+          )
+        }
+      }
+    }
+    composeRule.waitForIdle()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("library_source_seg_0")).assertExists()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("library_source_seg_1")).assertExists()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("library_source_seg_2")).assertExists()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("category_FOLDERS")).assertExists()
+
+    // Switch to ONLINE tab -> FOLDERS category hides automatically
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("library_source_seg_1")).performClick()
+    composeRule.waitForIdle()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("category_FOLDERS")).assertDoesNotExist()
+  }
+
+  @Test
+  fun `song comments and ai chat tabs show uncertain badge error card and privacy prompt`() {
+    val track =
+      com.aura.music.data.TrackEntity(
+        id = "track_ui_1",
+        uriString = "file:///music/ui.mp3",
+        folderTreeUri = null,
+        title = "Glass Echo",
+        artist = "Aura",
+        splitArtistsPipe = "|Aura|",
+        album = "Mirror",
+        genre = "Ambient",
+        trackNumber = 1,
+        year = 2025,
+        isrc = "",
+        durationMs = 210_000L,
+        bitrateKbps = 320,
+        sampleRateHz = 44100,
+        channels = 2,
+        bitDepth = 16,
+        codecName = "MP3",
+        bpm = null,
+        initialKey = null,
+        replayGainDb = null,
+        embeddedLyrics = null,
+        coverPath = null,
+      )
+
+    composeRule.setContent {
+      com.aura.music.ui.theme.AuraMusicTheme {
+        androidx.compose.runtime.CompositionLocalProvider(
+          com.aura.music.ui.i18n.LocalAuraStrings provides com.aura.music.ui.i18n.stringsFor(com.aura.music.data.AppLanguage.ZH_CN),
+        ) {
+          val playable =
+            com.aura.audio.PlayableTrack(
+              id = track.id,
+              uriString = track.uriString,
+              title = track.title,
+              artist = track.artist,
+              album = track.album,
+              durationMs = track.durationMs,
+            )
+          com.aura.music.ui.comments.SongCommentsChatScreen(
+            track = track,
+            playbackState = com.aura.audio.PlayerPlaybackState(currentTrack = playable, isPlaying = false),
+            commentsState =
+              com.aura.music.AuraMusicViewModel.SongCommentsUiState(
+                trackId = track.id,
+                matchConfidence = com.aura.music.comments.MatchConfidence.UNCERTAIN,
+                isOfflineStale = true,
+                error = com.aura.music.comments.CommentError.Network("Timeout"),
+              ),
+            chatMessages = emptyList(),
+            isChatStreaming = false,
+            chatStreamError = null,
+            isAiConfigured = false,
+            aiChatPrivacyConfirmed = false,
+            activeAiLabel = null,
+            isDarkTheme = true,
+            onBack = {},
+            onTogglePlayPause = {},
+            onSkipNext = {},
+            onSelectCommentSource = {},
+            onSelectCommentSort = {},
+            onRefreshComments = {},
+            onLoadMoreComments = {},
+            onToggleCommentReplies = {},
+            onSearchManualCandidates = {},
+            onSelectManualCandidate = {},
+            onAgreeAiPrivacy = {},
+            onSendChatMessage = {},
+            onStopChatGeneration = {},
+            onRegenerateLastChat = {},
+            onClearChatHistory = {},
+            onOpenAiSettings = {},
+            onOpenCommentCookieSettings = {},
+            onShowStatusMessage = {},
+          )
+        }
+      }
+    }
+    composeRule.waitForIdle()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("comment_uncertain_badge")).assertExists()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("comment_offline_banner")).assertExists()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("comment_error_card")).assertExists()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("comment_retry_btn")).assertExists()
+
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("comments_tab_ai_chat")).performClick()
+    composeRule.waitForIdle()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("ai_chat_unconfigured_banner")).assertExists()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("ai_quick_prompt_0"))
+      .performScrollTo()
+      .performClick()
+    composeRule.waitForIdle()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("ai_chat_privacy_dialog")).assertExists()
   }
 }
 

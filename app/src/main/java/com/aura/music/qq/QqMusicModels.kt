@@ -119,6 +119,10 @@ data class QqTrackItem(
       replayGainDb = null,
       embeddedLyrics = null,
       coverPath = coverUrl.takeIf { it.isNotBlank() },
+      sourceType = com.aura.music.data.TrackSourceType.ONLINE,
+      sourcePluginId = "qq_music",
+      remoteId = songMid,
+      remoteUrl = "qqmusic://track/$songMid/$uriMedia",
     )
   }
 }

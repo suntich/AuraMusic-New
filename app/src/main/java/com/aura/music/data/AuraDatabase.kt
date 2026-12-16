@@ -1,9 +1,11 @@
 package com.aura.music.data
 
 import android.content.Context
+import android.util.Log
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
@@ -36,7 +38,22 @@ object AlbumKeyHelper {
   }
 }
 
-@Entity(tableName = "tracks")
+object TrackSourceType {
+  const val LOCAL = "LOCAL"
+  const val ONLINE = "ONLINE"
+}
+
+@Entity(
+  tableName = "tracks",
+  indices = [
+    Index(value = ["sourceType"]),
+    Index(value = ["addedAtMs"]),
+    Index(value = ["title"]),
+    Index(value = ["artist"]),
+    Index(value = ["albumKey"]),
+    Index(value = ["durationMs"]),
+  ],
+)
 data class TrackEntity(
   @PrimaryKey val id: String,
   val uriString: String,
@@ -65,7 +82,18 @@ data class TrackEntity(
   val lyricOffsetMs: Long = 0L,
   val addedAtMs: Long = System.currentTimeMillis(),
   val isFavorite: Boolean = false,
-)
+  val sourceType: String = TrackSourceType.LOCAL,
+  val sourcePluginId: String? = null,
+  val remoteId: String? = null,
+  val remoteUrl: String? = null,
+) {
+  val isOnlineSource: Boolean
+    get() =
+      sourceType.equals(TrackSourceType.ONLINE, ignoreCase = true) ||
+        uriString.startsWith("qqmusic://", ignoreCase = true) ||
+        uriString.startsWith("http://", ignoreCase = true) ||
+        uriString.startsWith("https://", ignoreCase = true)
+}
 
 /**
  * 专辑库包实体（Album Library Package）：
@@ -102,10 +130,74 @@ data class PlaylistTrackCrossRef(
   val position: Int,
 )
 
+@Entity(
+  tableName = "comment_cache",
+  indices = [Index(value = ["fetchedAtMs"])],
+)
+data class CommentCacheEntity(
+  @PrimaryKey val cacheKey: String,
+  val source: String,
+  val remoteId: String,
+  val sortOrder: String,
+  val page: Int,
+  val commentsJson: String,
+  val totalCount: Int,
+  val hasMore: Boolean,
+  val fetchedAtMs: Long = System.currentTimeMillis(),
+)
+
+@Entity(
+  tableName = "song_match",
+  indices = [Index(value = ["trackId"])],
+)
+data class SongMatchEntity(
+  @PrimaryKey val matchKey: String,
+  val trackId: String,
+  val source: String,
+  val remoteId: String,
+  val matchedTitle: String,
+  val matchedArtist: String,
+  val matchedAlbum: String = "",
+  val confidence: Float = 0f,
+  val isManualOverride: Boolean = false,
+  val updatedAtMs: Long = System.currentTimeMillis(),
+)
+
+@Entity(
+  tableName = "chat_session",
+  indices = [Index(value = ["trackId"])],
+)
+data class ChatSessionEntity(
+  @PrimaryKey val sessionId: String,
+  val trackId: String,
+  val title: String,
+  val artist: String,
+  val createdAtMs: Long = System.currentTimeMillis(),
+  val updatedAtMs: Long = System.currentTimeMillis(),
+)
+
+@Entity(
+  tableName = "chat_message",
+  indices = [Index(value = ["sessionId", "createdAtMs"])],
+)
+data class ChatMessageEntity(
+  @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+  val sessionId: String,
+  val role: String,
+  val content: String,
+  val status: String = "DONE",
+  val errorMessage: String? = null,
+  val modelLabel: String? = null,
+  val createdAtMs: Long = System.currentTimeMillis(),
+)
+
 @Dao
 interface TrackDao {
   @Query("SELECT * FROM tracks ORDER BY addedAtMs DESC")
   fun observeAllTracks(): Flow<List<TrackEntity>>
+
+  @Query("SELECT * FROM tracks WHERE sourceType = :sourceType ORDER BY addedAtMs DESC")
+  fun observeTracksBySource(sourceType: String): Flow<List<TrackEntity>>
 
   @Query("SELECT * FROM tracks WHERE id = :id LIMIT 1")
   suspend fun getById(id: String): TrackEntity?
@@ -113,11 +205,17 @@ interface TrackDao {
   @Query("SELECT * FROM tracks")
   suspend fun getAllSnapshot(): List<TrackEntity>
 
+  @Query("SELECT id FROM tracks WHERE id LIKE 'ms_%'")
+  suspend fun getMediaStoreIds(): List<String>
+
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsertAll(tracks: List<TrackEntity>)
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsert(track: TrackEntity)
+
+  @Query("DELETE FROM tracks WHERE id IN (:ids)")
+  suspend fun deleteByIds(ids: List<String>)
 
   @Query("UPDATE tracks SET lyricOffsetMs = :offsetMs WHERE id = :trackId")
   suspend fun updateLyricOffset(trackId: String, offsetMs: Long)
@@ -237,26 +335,101 @@ interface PlaylistDao {
   suspend fun deletePlaylist(playlistId: String)
 }
 
+@Dao
+interface CommentDao {
+  @Query("SELECT * FROM comment_cache WHERE cacheKey = :cacheKey LIMIT 1")
+  suspend fun getCommentCache(cacheKey: String): CommentCacheEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertCommentCache(entity: CommentCacheEntity)
+
+  @Query("DELETE FROM comment_cache")
+  suspend fun clearAllCommentCaches()
+
+  @Query("DELETE FROM comment_cache WHERE fetchedAtMs < :expireBeforeMs")
+  suspend fun pruneExpiredCaches(expireBeforeMs: Long)
+
+  @Query("SELECT * FROM song_match WHERE matchKey = :matchKey LIMIT 1")
+  suspend fun getSongMatch(matchKey: String): SongMatchEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertSongMatch(entity: SongMatchEntity)
+
+  @Query("DELETE FROM song_match WHERE trackId = :trackId")
+  suspend fun deleteSongMatchesForTrack(trackId: String)
+}
+
+@Dao
+interface ChatDao {
+  @Query("SELECT * FROM chat_session WHERE sessionId = :sessionId LIMIT 1")
+  suspend fun getSession(sessionId: String): ChatSessionEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertSession(session: ChatSessionEntity)
+
+  @Query("SELECT * FROM chat_message WHERE sessionId = :sessionId ORDER BY createdAtMs ASC, id ASC")
+  fun observeMessages(sessionId: String): Flow<List<ChatMessageEntity>>
+
+  @Query("SELECT * FROM chat_message WHERE sessionId = :sessionId ORDER BY createdAtMs ASC, id ASC")
+  suspend fun getMessagesSnapshot(sessionId: String): List<ChatMessageEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertMessage(msg: ChatMessageEntity): Long
+
+  @Query("UPDATE chat_message SET content = :content, status = :status, errorMessage = :errorMessage WHERE id = :id")
+  suspend fun updateMessage(id: Long, content: String, status: String, errorMessage: String?)
+
+  @Query("DELETE FROM chat_message WHERE sessionId = :sessionId")
+  suspend fun clearSessionMessages(sessionId: String)
+
+  @Query("DELETE FROM chat_message WHERE id = :messageId")
+  suspend fun deleteMessageById(messageId: Long)
+}
+
 data class PlaylistTrackCount(
   val playlistId: String,
   val count: Int,
 )
 
 @Database(
-  entities = [TrackEntity::class, AlbumEntity::class, PlaylistEntity::class, PlaylistTrackCrossRef::class],
-  version = 4,
+  entities = [
+    TrackEntity::class,
+    AlbumEntity::class,
+    PlaylistEntity::class,
+    PlaylistTrackCrossRef::class,
+    CommentCacheEntity::class,
+    SongMatchEntity::class,
+    ChatSessionEntity::class,
+    ChatMessageEntity::class,
+  ],
+  version = 5,
   exportSchema = false,
 )
 abstract class AuraDatabase : RoomDatabase() {
   abstract fun trackDao(): TrackDao
   abstract fun albumDao(): AlbumDao
   abstract fun playlistDao(): PlaylistDao
+  abstract fun commentDao(): CommentDao
+  abstract fun chatDao(): ChatDao
 
   companion object {
+    private const val TAG = "AuraDatabase"
+    private const val DB_NAME = "aura_music.db"
+
     @Volatile
     private var INSTANCE: AuraDatabase? = null
 
-    private val MIGRATION_3_4 =
+    @Volatile
+    var needsRescanAfterRecovery: Boolean = false
+      private set
+
+    fun consumeRecoveryRescanFlag(): Boolean {
+      val current = needsRescanAfterRecovery
+      needsRescanAfterRecovery = false
+      return current
+    }
+
+    val MIGRATION_3_4 =
       object : Migration(3, 4) {
         override fun migrate(db: SupportSQLiteDatabase) {
           db.execSQL("ALTER TABLE playlists ADD COLUMN description TEXT NOT NULL DEFAULT ''")
@@ -264,17 +437,129 @@ abstract class AuraDatabase : RoomDatabase() {
         }
       }
 
+    val MIGRATION_4_5 =
+      object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL("ALTER TABLE tracks ADD COLUMN sourceType TEXT NOT NULL DEFAULT 'LOCAL'")
+          db.execSQL("ALTER TABLE tracks ADD COLUMN sourcePluginId TEXT")
+          db.execSQL("ALTER TABLE tracks ADD COLUMN remoteId TEXT")
+          db.execSQL("ALTER TABLE tracks ADD COLUMN remoteUrl TEXT")
+          db.execSQL(
+            """
+            UPDATE tracks
+            SET sourceType = 'ONLINE',
+                sourcePluginId = CASE
+                  WHEN uriString LIKE 'qqmusic://%' OR folderTreeUri = 'qqmusic://cloud' THEN 'qq_music'
+                  ELSE 'online'
+                END,
+                remoteUrl = uriString
+            WHERE uriString LIKE 'qqmusic://%'
+               OR uriString LIKE 'http://%'
+               OR uriString LIKE 'https://%'
+               OR folderTreeUri = 'qqmusic://cloud'
+            """.trimIndent(),
+          )
+          db.execSQL("CREATE INDEX IF NOT EXISTS index_tracks_sourceType ON tracks(sourceType)")
+          db.execSQL("CREATE INDEX IF NOT EXISTS index_tracks_addedAtMs ON tracks(addedAtMs)")
+          db.execSQL("CREATE INDEX IF NOT EXISTS index_tracks_title ON tracks(title)")
+          db.execSQL("CREATE INDEX IF NOT EXISTS index_tracks_artist ON tracks(artist)")
+          db.execSQL("CREATE INDEX IF NOT EXISTS index_tracks_albumKey ON tracks(albumKey)")
+          db.execSQL("CREATE INDEX IF NOT EXISTS index_tracks_durationMs ON tracks(durationMs)")
+
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS comment_cache (
+              cacheKey TEXT NOT NULL PRIMARY KEY,
+              source TEXT NOT NULL,
+              remoteId TEXT NOT NULL,
+              sortOrder TEXT NOT NULL,
+              page INTEGER NOT NULL,
+              commentsJson TEXT NOT NULL,
+              totalCount INTEGER NOT NULL,
+              hasMore INTEGER NOT NULL,
+              fetchedAtMs INTEGER NOT NULL
+            )
+            """.trimIndent(),
+          )
+          db.execSQL("CREATE INDEX IF NOT EXISTS index_comment_cache_fetchedAtMs ON comment_cache(fetchedAtMs)")
+
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS song_match (
+              matchKey TEXT NOT NULL PRIMARY KEY,
+              trackId TEXT NOT NULL,
+              source TEXT NOT NULL,
+              remoteId TEXT NOT NULL,
+              matchedTitle TEXT NOT NULL,
+              matchedArtist TEXT NOT NULL,
+              matchedAlbum TEXT NOT NULL,
+              confidence REAL NOT NULL,
+              isManualOverride INTEGER NOT NULL,
+              updatedAtMs INTEGER NOT NULL
+            )
+            """.trimIndent(),
+          )
+          db.execSQL("CREATE INDEX IF NOT EXISTS index_song_match_trackId ON song_match(trackId)")
+
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS chat_session (
+              sessionId TEXT NOT NULL PRIMARY KEY,
+              trackId TEXT NOT NULL,
+              title TEXT NOT NULL,
+              artist TEXT NOT NULL,
+              createdAtMs INTEGER NOT NULL,
+              updatedAtMs INTEGER NOT NULL
+            )
+            """.trimIndent(),
+          )
+          db.execSQL("CREATE INDEX IF NOT EXISTS index_chat_session_trackId ON chat_session(trackId)")
+
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS chat_message (
+              id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              sessionId TEXT NOT NULL,
+              role TEXT NOT NULL,
+              content TEXT NOT NULL,
+              status TEXT NOT NULL,
+              errorMessage TEXT,
+              modelLabel TEXT,
+              createdAtMs INTEGER NOT NULL
+            )
+            """.trimIndent(),
+          )
+          db.execSQL("CREATE INDEX IF NOT EXISTS index_chat_message_sessionId_createdAtMs ON chat_message(sessionId, createdAtMs)")
+        }
+      }
+
+    private fun buildDatabase(context: Context): AuraDatabase =
+      Room.databaseBuilder(
+        context.applicationContext,
+        AuraDatabase::class.java,
+        DB_NAME,
+      )
+        .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
+        .build()
+
     fun getInstance(context: Context): AuraDatabase {
       return INSTANCE ?: synchronized(this) {
-        INSTANCE ?: Room.databaseBuilder(
-          context.applicationContext,
-          AuraDatabase::class.java,
-          "aura_music.db",
-        )
-          .addMigrations(MIGRATION_3_4)
-          .fallbackToDestructiveMigration(true)
-          .build()
-          .also { INSTANCE = it }
+        INSTANCE ?: run {
+          val candidate = buildDatabase(context)
+          val openedOk =
+            runCatching {
+              candidate.openHelper.writableDatabase
+            }.isSuccess
+          if (openedOk) {
+            candidate.also { INSTANCE = it }
+          } else {
+            Log.e(TAG, "Database migration/open failed; rebuilding clean database and scheduling rescan")
+            runCatching { candidate.close() }
+            runCatching { context.applicationContext.deleteDatabase(DB_NAME) }
+            needsRescanAfterRecovery = true
+            buildDatabase(context).also { INSTANCE = it }
+          }
+        }
       }
     }
   }

@@ -595,3 +595,72 @@ fun LiquidGlassFloatingPopover(
     content()
   }
 }
+
+/**
+ * Kyant0 Liquid Glass segmented control with sliding glass thumb capsule.
+ */
+@Composable
+fun LiquidGlassSegmentedSwitch(
+  options: List<String>,
+  selectedIndex: Int,
+  isDarkTheme: Boolean,
+  onSelect: (Int) -> Unit,
+  modifier: Modifier = Modifier,
+  testTagPrefix: String = "lg_seg",
+  testTags: List<String>? = null,
+) {
+  if (options.isEmpty()) return
+  val safeIndex = selectedIndex.coerceIn(0, options.lastIndex)
+  val containerTint = if (isDarkTheme) Color(0x9E141824) else Color(0xD8EEF2FB)
+  val activePillBg = if (isDarkTheme) Color.White.copy(alpha = 0.19f) else Color.White.copy(alpha = 0.94f)
+  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+  val subFg = fg.copy(alpha = 0.68f)
+
+  Row(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .height(48.dp)
+        .liquidGlass(
+          style =
+            LiquidGlassStyle(
+              cornerRadius = 24.dp,
+              tintColor = containerTint,
+              rimHighlightColor = if (isDarkTheme) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.90f),
+              blurRadius = 16.dp,
+              refractionPx = 8f,
+              isDarkBehind = isDarkTheme,
+            ),
+        )
+        .padding(4.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(4.dp),
+  ) {
+    options.forEachIndexed { idx, label ->
+      val selected = idx == safeIndex
+      val tag = testTags?.getOrNull(idx) ?: "${testTagPrefix}_$idx"
+      Box(
+        modifier =
+          Modifier
+            .weight(1f)
+            .height(40.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (selected) activePillBg else Color.Transparent)
+            .gelPress(pressedScale = 0.96f) { onSelect(idx) }
+            .padding(horizontal = 8.dp)
+            .testTag(tag),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = label,
+          color = if (selected) fg else subFg,
+          fontSize = 13.sp,
+          fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    }
+  }
+}
+

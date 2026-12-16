@@ -10,9 +10,11 @@ import com.aura.lyrics.model.LyricCharsetMode
 import com.aura.lyrics.model.LyricSourceType
 import com.aura.lyrics.model.LyricTextOrder
 import com.aura.music.data.AiProtocol
+import com.aura.music.data.AnimationQualityTier
 import com.aura.music.data.AppLanguage
 import com.aura.music.data.AppearanceMode
 import com.aura.music.data.HalcyonCoverStyle
+import com.aura.music.data.LibrarySortOption
 import com.aura.music.data.PreferredLyricFormat
 import com.aura.music.data.TranslationStrategy
 import com.aura.plugin.LyricoSaveStrategy
@@ -561,6 +563,449 @@ data class AuraStrings(
       AppLanguage.ZH_CN -> "下载中 $pct% ($kb KB)"
       AppLanguage.EN -> "Downloading $pct% ($kb KB)"
       AppLanguage.JA -> "ダウンロード中 $pct% ($kb KB)"
+    }
+
+  // Task 1: Library source separation & sorting
+  fun segmentLocalCount(n: Int): String =
+    when (lang) {
+      AppLanguage.ZH_CN -> "本地 ($n)"
+      AppLanguage.EN -> "Local ($n)"
+      AppLanguage.JA -> "ローカル ($n)"
+    }
+
+  fun segmentOnlineCount(n: Int): String =
+    when (lang) {
+      AppLanguage.ZH_CN -> "在线 ($n)"
+      AppLanguage.EN -> "Online ($n)"
+      AppLanguage.JA -> "オンライン ($n)"
+    }
+
+  fun segmentAllCount(n: Int): String =
+    when (lang) {
+      AppLanguage.ZH_CN -> "全部 ($n)"
+      AppLanguage.EN -> "All ($n)"
+      AppLanguage.JA -> "すべて ($n)"
+    }
+
+  val sourceBadgeLocal: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "本地"
+      AppLanguage.EN -> "Local"
+      AppLanguage.JA -> "ローカル"
+    }
+
+  val sourceBadgeOnline: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "在线"
+      AppLanguage.EN -> "Online"
+      AppLanguage.JA -> "オンライン"
+    }
+
+  val sourceBadgeDual: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "本地+在线"
+      AppLanguage.EN -> "Local + Online"
+      AppLanguage.JA -> "両方"
+    }
+
+  val emptyOnlineTabHint: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "暂无在线曲目，前往 QQ 音乐数据源同步歌单或搜索在线歌曲"
+      AppLanguage.EN -> "No online tracks yet. Connect QQ Music or import an online playlist."
+      AppLanguage.JA -> "オンライン曲がありません。QQ音楽に接続して曲を取り込んでください。"
+    }
+
+  val emptyLocalTabHint: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "暂无本地曲目，请扫描设备音乐库或添加 SAF 文件夹"
+      AppLanguage.EN -> "No local tracks yet. Scan MediaStore or add an SAF folder."
+      AppLanguage.JA -> "ローカル曲がありません。端末をスキャンまたはフォルダを追加してください。"
+    }
+
+  val sortLabel: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "排序"
+      AppLanguage.EN -> "Sort"
+      AppLanguage.JA -> "並び替え"
+    }
+
+  // Task 2: Animation Quality
+  val animQualitySectionTitle: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "动画与渲染质量"
+      AppLanguage.EN -> "Animation & Render Quality"
+      AppLanguage.JA -> "アニメーション品質"
+    }
+
+  val animQualityDesc: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "调整歌词景深模糊与流光背景分辨率，降低功耗与发热"
+      AppLanguage.EN -> "Balance depth blur & AGSL background resolution for smoothness or battery"
+      AppLanguage.JA -> "歌詞のぼかしと背景解像度を調整して滑らかさと消費電力を最適化します"
+    }
+
+  // Task 3: Comments & Streaming AI Chat
+  val commentsMenuTitle: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "评论区"
+      AppLanguage.EN -> "Comments & AI Chat"
+      AppLanguage.JA -> "コメント・AIチャット"
+    }
+
+  val commentsTabTitle: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "评论"
+      AppLanguage.EN -> "Comments"
+      AppLanguage.JA -> "コメント"
+    }
+
+  val aiChatTabTitle: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "AI 聊天"
+      AppLanguage.EN -> "AI Chat"
+      AppLanguage.JA -> "AI チャット"
+    }
+
+  val commentSourceNetease: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "网易云"
+      AppLanguage.EN -> "NetEase"
+      AppLanguage.JA -> "NetEase"
+    }
+
+  val commentSourceQq: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "QQ 音乐"
+      AppLanguage.EN -> "QQ Music"
+      AppLanguage.JA -> "QQ音楽"
+    }
+
+  val commentSortHot: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "热门"
+      AppLanguage.EN -> "Hot"
+      AppLanguage.JA -> "人気"
+    }
+
+  val commentSortLatest: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "最新"
+      AppLanguage.EN -> "Latest"
+      AppLanguage.JA -> "最新"
+    }
+
+  val matchUncertainBadge: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "匹配不确定"
+      AppLanguage.EN -> "Uncertain Match"
+      AppLanguage.JA -> "一致不確実"
+    }
+
+  val manualMatchBtn: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "手动匹配"
+      AppLanguage.EN -> "Manual Match"
+      AppLanguage.JA -> "手動一致"
+    }
+
+  val manualMatchDialogTitle: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "选择匹配的线上曲目"
+      AppLanguage.EN -> "Pick Matching Online Track"
+      AppLanguage.JA -> "一致する曲を選択"
+    }
+
+  val manualMatchSearchHint: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "输入歌名或歌手关键词搜索..."
+      AppLanguage.EN -> "Search song title or artist..."
+      AppLanguage.JA -> "曲名・アーティストを検索..."
+    }
+
+  val commentExpandBtn: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "展开"
+      AppLanguage.EN -> "More"
+      AppLanguage.JA -> "続きを読む"
+    }
+
+  val commentCollapseBtn: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "收起"
+      AppLanguage.EN -> "Less"
+      AppLanguage.JA -> "閉じる"
+    }
+
+  fun commentRepliesCount(n: Int): String =
+    when (lang) {
+      AppLanguage.ZH_CN -> "查看 $n 条回复"
+      AppLanguage.EN -> "View $n replies"
+      AppLanguage.JA -> "${n}件の返信を見る"
+    }
+
+  val commentHideReplies: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "收起回复"
+      AppLanguage.EN -> "Hide replies"
+      AppLanguage.JA -> "返信を隠す"
+    }
+
+  val commentEmptyHint: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "暂无评论，可切换另一音源或点击下方手动匹配曲目"
+      AppLanguage.EN -> "No comments found. Switch provider or pick a match manually."
+      AppLanguage.JA -> "コメントがありません。ソース切替または手動一致をお試しください。"
+    }
+
+  val commentLoadMore: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "正在加载更多评论..."
+      AppLanguage.EN -> "Loading more comments..."
+      AppLanguage.JA -> "さらに読み込み中..."
+    }
+
+  val commentRetry: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "重试"
+      AppLanguage.EN -> "Retry"
+      AppLanguage.JA -> "再試行"
+    }
+
+  val commentOfflineBanner: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "离线内容 · 显示本地缓存的评论"
+      AppLanguage.EN -> "Offline content · Showing cached comments"
+      AppLanguage.JA -> "オフライン · キャッシュ済みコメントを表示中"
+    }
+
+  val commentAttributionNetease: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "评论数据来自 网易云音乐"
+      AppLanguage.EN -> "Comments from NetEase Cloud Music"
+      AppLanguage.JA -> "コメント提供: NetEase Cloud Music"
+    }
+
+  val commentAttributionQq: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "评论数据来自 QQ 音乐"
+      AppLanguage.EN -> "Comments from QQ Music"
+      AppLanguage.JA -> "コメント提供: QQ Music"
+    }
+
+  fun formatLikeCount(count: Int): String {
+    if (count < 0) return "0"
+    return when {
+      lang == AppLanguage.EN ->
+        when {
+          count >= 10_000 -> "${"%.1f".format(count / 1000.0)}k"
+          count >= 1_000 -> "${"%.1f".format(count / 1000.0)}k"
+          else -> count.toString()
+        }
+      else ->
+        when {
+          count >= 10_000 -> "${"%.1f".format(count / 10_000.0)}万"
+          else -> count.toString()
+        }
+    }
+  }
+
+  fun formatRelativeTime(timestampMs: Long): String {
+    if (timestampMs <= 0L) return ""
+    val diffMs = (System.currentTimeMillis() - timestampMs).coerceAtLeast(0L)
+    val mins = diffMs / 60_000L
+    val hours = diffMs / 3_600_000L
+    val days = diffMs / 86_400_000L
+    return when (lang) {
+      AppLanguage.ZH_CN -> when {
+        mins < 1L -> "刚刚"
+        mins < 60L -> "${mins}分钟前"
+        hours < 24L -> "${hours}小时前"
+        days < 30L -> "${days}天前"
+        else -> "${days / 30}个月前"
+      }
+      AppLanguage.EN -> when {
+        mins < 1L -> "Just now"
+        mins < 60L -> "${mins}m ago"
+        hours < 24L -> "${hours}h ago"
+        days < 30L -> "${days}d ago"
+        else -> "${days / 30}mo ago"
+      }
+      AppLanguage.JA -> when {
+        mins < 1L -> "たった今"
+        mins < 60L -> "${mins}分前"
+        hours < 24L -> "${hours}時間前"
+        days < 30L -> "${days}日前"
+        else -> "${days / 30}ヶ月前"
+      }
+    }
+  }
+
+  val commentSourcesSectionTitle: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "评论源与隐私 Cookie"
+      AppLanguage.EN -> "Comment Sources & Cookies"
+      AppLanguage.JA -> "コメントソースとCookie設定"
+    }
+
+  val commentSourcesSectionDesc: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "可选填入网易云 / QQ 音乐 Cookie（Android Keystore 加密存储，绝不记录到日志）"
+      AppLanguage.EN -> "Optional NetEase / QQ cookies encrypted with Android Keystore (never logged)"
+      AppLanguage.JA -> "任意のNetEase/QQ Cookie（Keystore暗号化保存・ログ出力なし）"
+    }
+
+  val neteaseCookieLabel: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "网易云音乐 Cookie (可选)"
+      AppLanguage.EN -> "NetEase Cookie (Optional)"
+      AppLanguage.JA -> "NetEase Cookie（任意）"
+    }
+
+  val qqCommentCookieLabel: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "QQ 音乐评论 Cookie (可选)"
+      AppLanguage.EN -> "QQ Music Comment Cookie (Optional)"
+      AppLanguage.JA -> "QQ音楽コメントCookie（任意）"
+    }
+
+  val saveCookiesBtn: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "加密保存 Cookie"
+      AppLanguage.EN -> "Save Encrypted Cookies"
+      AppLanguage.JA -> "暗号化して保存"
+    }
+
+  val clearCommentCacheBtn: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "清除评论缓存"
+      AppLanguage.EN -> "Clear Comment Cache"
+      AppLanguage.JA -> "コメントキャッシュを削除"
+    }
+
+  val commentDebugViewerBtn: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "测试与调试 · 脱敏请求日志"
+      AppLanguage.EN -> "Testing & Debug · Redacted Logs"
+      AppLanguage.JA -> "テスト・デバッグログ"
+    }
+
+  val commentDebugToggleLabel: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "记录评论请求状态与耗时 (Cookie 已脱敏)"
+      AppLanguage.EN -> "Capture redacted comment request diagnostics"
+      AppLanguage.JA -> "コメント通信診断ログを記録（Cookie伏字）"
+    }
+
+  val noDebugLogsHint: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "暂无调试日志记录"
+      AppLanguage.EN -> "No diagnostic logs captured yet"
+      AppLanguage.JA -> "診断ログはまだありません"
+    }
+
+  val aiChatPlaceholder: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "围绕这首歌向 AI 提问..."
+      AppLanguage.EN -> "Ask AI anything about this song..."
+      AppLanguage.JA -> "この曲についてAIに質問..."
+    }
+
+  val aiChatSend: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "发送"
+      AppLanguage.EN -> "Send"
+      AppLanguage.JA -> "送信"
+    }
+
+  val aiChatStop: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "停止生成"
+      AppLanguage.EN -> "Stop"
+      AppLanguage.JA -> "停止"
+    }
+
+  val aiChatRegenerate: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "重新生成"
+      AppLanguage.EN -> "Regenerate"
+      AppLanguage.JA -> "再生成"
+    }
+
+  val aiChatCopy: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "复制"
+      AppLanguage.EN -> "Copy"
+      AppLanguage.JA -> "コピー"
+    }
+
+  val aiChatClearSong: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "清空本首对话"
+      AppLanguage.EN -> "Clear Song Chat"
+      AppLanguage.JA -> "この曲の履歴を削除"
+    }
+
+  val aiChatEmptyHint: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "已自动注入曲目信息、歌词与热门评论上下文，点击下方快捷问题或自由提问"
+      AppLanguage.EN -> "Track metadata, lyrics, and top comments are ready as context. Tap a quick prompt or ask anything."
+      AppLanguage.JA -> "曲情報・歌詞・人気コメントをコンテキストとして準備済みです。下の候補から選択するか自由にご質問ください。"
+    }
+
+  val aiChatPrivacyTitle: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "隐私提示"
+      AppLanguage.EN -> "Privacy Notice"
+      AppLanguage.JA -> "プライバシー確認"
+    }
+
+  val aiChatPrivacyBody: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "发送对话时，AuraMusic 会将当前歌曲的标题、艺人、部分歌词及热门评论片段发送至你所选定的 AI 服务商。继续即表示你同意发起外部请求。"
+      AppLanguage.EN -> "To answer your question, AuraMusic sends the current song metadata, lyric excerpt, and top comments to your selected AI provider. Continue?"
+      AppLanguage.JA -> "回答を生成するため、曲名・アーティスト・歌詞・人気コメントの一部を選択したAIプロバイダへ送信します。続行しますか？"
+    }
+
+  val aiChatPrivacyAgree: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "同意并发送"
+      AppLanguage.EN -> "Agree & Send"
+      AppLanguage.JA -> "同意して送信"
+    }
+
+  val aiChatQuickPrompts: List<String>
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> listOf("这首歌讲了什么", "歌词赏析", "创作背景", "总结热门评论", "推荐类似的歌")
+      AppLanguage.EN -> listOf("What is this song about?", "Lyric appreciation", "Song background", "Summarize hot comments", "Recommend similar songs")
+      AppLanguage.JA -> listOf("この曲のテーマは？", "歌詞の鑑賞ポイント", "制作背景", "人気コメント要約", "似た雰囲気の曲")
+    }
+
+  val aiChatUnconfiguredTitle: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "尚未配置 AI API Key"
+      AppLanguage.EN -> "AI API Key Not Configured"
+      AppLanguage.JA -> "AI APIキー未設定"
+    }
+
+  val aiChatUnconfiguredDesc: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "请先在「AI 设置」填入 OpenAI / Claude / Gemini / DeepSeek 或兼容接口密钥后再使用单曲流式聊天。"
+      AppLanguage.EN -> "Add an API key in AI Settings (OpenAI, Claude, Gemini, DeepSeek, or custom) to start streaming song chat."
+      AppLanguage.JA -> "AI設定でOpenAI / Claude / Gemini / DeepSeekのAPIキーを設定してからご利用ください。"
+    }
+
+  val aiChatOpenSettingsBtn: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "前往 AI 设置"
+      AppLanguage.EN -> "Open AI Settings"
+      AppLanguage.JA -> "AI設定を開く"
+    }
+
+  val aiChatSwitchModelBtn: String
+    get() = when (lang) {
+      AppLanguage.ZH_CN -> "切换模型"
+      AppLanguage.EN -> "Switch Model"
+      AppLanguage.JA -> "モデル切替"
     }
 }
 
@@ -1676,4 +2121,83 @@ fun PlaybackAudioQuality.localizedTitle(s: AuraStrings): String =
         PlaybackAudioQuality.HIRES_LOSSLESS -> "ハイレゾロスレス"
       }
   }
+
+fun LibrarySortOption.localizedTitle(s: AuraStrings): String =
+  when (s.lang) {
+    AppLanguage.ZH_CN ->
+      when (this) {
+        LibrarySortOption.ADDED_AT_DESC -> "最近添加"
+        LibrarySortOption.TITLE_ASC -> "歌名 A-Z"
+        LibrarySortOption.ARTIST_ASC -> "艺人 A-Z"
+        LibrarySortOption.ALBUM_ASC -> "专辑 A-Z"
+        LibrarySortOption.DURATION_ASC -> "时长"
+      }
+    AppLanguage.EN ->
+      when (this) {
+        LibrarySortOption.ADDED_AT_DESC -> "Recent"
+        LibrarySortOption.TITLE_ASC -> "Title A-Z"
+        LibrarySortOption.ARTIST_ASC -> "Artist A-Z"
+        LibrarySortOption.ALBUM_ASC -> "Album A-Z"
+        LibrarySortOption.DURATION_ASC -> "Duration"
+      }
+    AppLanguage.JA ->
+      when (this) {
+        LibrarySortOption.ADDED_AT_DESC -> "追加順"
+        LibrarySortOption.TITLE_ASC -> "曲名 A-Z"
+        LibrarySortOption.ARTIST_ASC -> "アーティスト"
+        LibrarySortOption.ALBUM_ASC -> "アルバム"
+        LibrarySortOption.DURATION_ASC -> "再生時間"
+      }
+  }
+
+fun AnimationQualityTier.localizedTitle(s: AuraStrings): String =
+  when (s.lang) {
+    AppLanguage.ZH_CN ->
+      when (this) {
+        AnimationQualityTier.AUTO -> "自动"
+        AnimationQualityTier.HIGH -> "高画质"
+        AnimationQualityTier.MEDIUM -> "均衡"
+        AnimationQualityTier.LOW -> "省电流畅"
+      }
+    AppLanguage.EN ->
+      when (this) {
+        AnimationQualityTier.AUTO -> "Auto"
+        AnimationQualityTier.HIGH -> "High"
+        AnimationQualityTier.MEDIUM -> "Balanced"
+        AnimationQualityTier.LOW -> "Battery Saver"
+      }
+    AppLanguage.JA ->
+      when (this) {
+        AnimationQualityTier.AUTO -> "自動"
+        AnimationQualityTier.HIGH -> "高画質"
+        AnimationQualityTier.MEDIUM -> "バランス"
+        AnimationQualityTier.LOW -> "省電力"
+      }
+  }
+
+fun AnimationQualityTier.localizedSub(s: AuraStrings): String =
+  when (s.lang) {
+    AppLanguage.ZH_CN ->
+      when (this) {
+        AnimationQualityTier.AUTO -> "根据设备性能与省电模式自动调节模糊与着色器分辨率"
+        AnimationQualityTier.HIGH -> "完整歌词景深模糊与最高质量流光渲染"
+        AnimationQualityTier.MEDIUM -> "适中模糊半径与降分辨率背景（推荐中端机）"
+        AnimationQualityTier.LOW -> "关闭歌词动态模糊并降低流光帧率，极致流畅省电"
+      }
+    AppLanguage.EN ->
+      when (this) {
+        AnimationQualityTier.AUTO -> "Adapts blur depth & shader resolution to device & power mode"
+        AnimationQualityTier.HIGH -> "Full lyric depth blur & crispest fluid shader quality"
+        AnimationQualityTier.MEDIUM -> "Moderate blur depth & half-res mesh shader"
+        AnimationQualityTier.LOW -> "Disables depth blur & reduces background shader load"
+      }
+    AppLanguage.JA ->
+      when (this) {
+        AnimationQualityTier.AUTO -> "端末性能と省電力モードに応じて品質を自動調整"
+        AnimationQualityTier.HIGH -> "フル被写界深度ぼかし＆高品質シェーダー"
+        AnimationQualityTier.MEDIUM -> "標準ぼかし＆軽量メッシュ解像度"
+        AnimationQualityTier.LOW -> "動的ぼかしをオフにして消費電力を最小化"
+      }
+  }
+
 

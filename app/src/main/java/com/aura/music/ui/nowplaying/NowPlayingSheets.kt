@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MotionPhotosAuto
@@ -162,6 +163,7 @@ fun NowPlayingMorePopover(
   onOpenAddToPlaylist: () -> Unit,
   onShareSong: () -> Unit,
   onOpenAlbum: () -> Unit,
+  onOpenCommentsChat: (() -> Unit)? = null,
   onDismiss: () -> Unit,
 ) {
   val s = LocalAuraStrings.current
@@ -542,6 +544,21 @@ fun NowPlayingMorePopover(
 
             // Track & Artwork Actions
             PopoverSectionLabel(s.trackActionsLabel, subFg)
+            if (onOpenCommentsChat != null) {
+              PopoverMenuRow(
+                label = s.commentsMenuTitle,
+                value = "AI",
+                icon = Icons.Rounded.Forum,
+                fg = fg,
+                subFg = accent,
+                accent = accent,
+                testTag = "menu_comments_chat",
+                onClick = {
+                  onDismiss()
+                  onOpenCommentsChat()
+                },
+              )
+            }
             PopoverMenuRow(
               label = s.addToPlaylistMenu,
               value = "",

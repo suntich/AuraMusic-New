@@ -197,7 +197,9 @@ object LiquidGlassShader {
   """
 
   /**
-   * Album-reactive animated Liquid Aurora Mesh AGSL shader (zero-strobe, rich saturated jewel tones).
+   * Album-reactive animated Liquid Aurora Mesh AGSL shader:
+   * - 4-node Gaussian field + IGN (Interleaved Gradient Noise) dithering to eliminate 8-bit banding
+   * - Smoothstep edge vignette + gentle audio RMS breathing without strobing
    */
   const val MESH_GRADIENT_AGSL: String = """
     uniform float2 uResolution;
@@ -210,9 +212,10 @@ object LiquidGlassShader {
     uniform float uIsDark;
 
     half4 main(float2 fragCoord) {
-        float2 uv = fragCoord / max(uResolution, float2(1.0));
-        float t = uTime * 0.24;
-        float gentleBreath = 1.0 + clamp(uEnergy, 0.0, 1.0) * 0.08;
+        float2 safeRes = max(uResolution, float2(1.0));
+        float2 uv = fragCoord / safeRes;
+        float t = uTime * 0.22;
+        float gentleBreath = 1.0 + clamp(uEnergy, 0.0, 1.0) * 0.085;
 
         float2 p0 = float2(0.24 + 0.14 * sin(t * 0.90), 0.22 + 0.12 * cos(t * 0.72));
         float2 p1 = float2(0.78 + 0.13 * cos(t * 0.68), 0.28 + 0.14 * sin(t * 0.96));
@@ -232,10 +235,22 @@ object LiquidGlassShader {
             uColor3.rgb * half(w3)
         ) / half(wSum);
 
-        half3 anchor = uIsDark > 0.5 ? half3(0.032, 0.036, 0.056) : half3(0.95, 0.96, 0.985);
-        float mixAmt = uIsDark > 0.5 ? (0.76 + 0.04 * clamp(uEnergy, 0.0, 1.0)) : 0.42;
-        half3 finalCol = mix(anchor, blended, half(mixAmt));
-        return half4(finalCol, 1.0);
+        half3 anchor = uIsDark > 0.5 ? half3(0.030, 0.034, 0.052) : half3(0.95, 0.96, 0.985);
+        float mixAmt = uIsDark > 0.5 ? (0.76 + 0.04 * clamp(uEnergy, 0.0, 1.0)) : 0.44;
+        half3 col = mix(anchor, blended, half(mixAmt));
+
+        // Smoothstep edge vignette
+        float edgeDist = distance(uv, float2(0.5, 0.48));
+        float vignette = smoothstep(0.32, 0.94, edgeDist);
+        col = uIsDark > 0.5
+            ? col * half(1.0 - vignette * 0.34)
+            : mix(col, half3(0.98, 0.985, 1.0), half(vignette * 0.18));
+
+        // Interleaved Gradient Noise (IGN) dithering removes 8-bit color banding
+        float ign = fract(52.9829189 * fract(0.06711056 * fragCoord.x + 0.00583715 * fragCoord.y));
+        col += half3((ign - 0.5) / 255.0 * 1.35);
+
+        return half4(clamp(col, half3(0.0), half3(1.0)), 1.0);
     }
   """
 

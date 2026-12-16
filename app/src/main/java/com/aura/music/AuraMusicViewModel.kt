@@ -1,12 +1,21 @@
 package com.aura.music
 
+import android.Manifest
 import android.app.Application
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
+import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import com.aura.audio.AudioEngineLocator
 import com.aura.audio.AudioEqPreset
 import com.aura.audio.AuraStatusBarLyricBroadcaster
@@ -31,11 +40,30 @@ import com.aura.lyrics.parser.LrcParser
 import com.aura.lyrics.resolver.LyricRepository
 import com.aura.lyrics.resolver.LyricTrackQuery
 import com.aura.music.ai.AuraAiEngine
+import com.aura.music.ai.ChatStreamError
 import com.aura.music.ai.OfflinePackStatus
+import com.aura.music.ai.SongChatContextBuilder
+import com.aura.music.ai.StreamChatEvent
+import com.aura.music.comments.CommentDebugEntry
+import com.aura.music.comments.CommentDebugLog
+import com.aura.music.comments.CommentError
+import com.aura.music.comments.CommentItem
+import com.aura.music.comments.CommentProviderException
+import com.aura.music.comments.CommentRepository
+import com.aura.music.comments.CommentSort
+import com.aura.music.comments.CommentSource
+import com.aura.music.comments.EncryptedCookieStore
+import com.aura.music.comments.MatchConfidence
+import com.aura.music.comments.NeteaseCommentProvider
+import com.aura.music.comments.QQCommentProvider
+import com.aura.music.comments.SongMatchCandidate
 import com.aura.music.data.AiProviderProfile
 import com.aura.music.data.AlbumEntity
+import com.aura.music.data.ChatMessageEntity
+import com.aura.music.data.ChatSessionEntity
 import com.aura.music.data.AlbumKeyHelper
 import com.aura.music.data.AnimatedArtworkResolver
+import com.aura.music.data.AnimationQualityTier
 import com.aura.music.data.AppLanguage
 import com.aura.music.data.AppearanceMode
 import com.aura.music.data.AuraDatabase
@@ -74,6 +102,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -90,11 +119,29 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
-class AuraMusicApp : Application() {
+class AuraMusicApp : Application(), ImageLoaderFactory {
   override fun onCreate() {
     super.onCreate()
     runCatching { AudioFeatureStore.init(this) }
   }
+
+  override fun newImageLoader(): ImageLoader =
+    ImageLoader.Builder(this)
+      .memoryCache {
+        MemoryCache.Builder(this)
+          .maxSizePercent(0.20)
+          .build()
+      }
+      .diskCache {
+        DiskCache.Builder()
+          .directory(File(cacheDir, "coil_artwork_cache"))
+          .maxSizeBytes(128L * 1024L * 1024L)
+          .build()
+      }
+      .respectCacheHeaders(false)
+      .allowHardware(false)
+      .crossfade(true)
+      .build()
 }
 
 class AuraMusicViewModel(application: Application) : AndroidViewModel(application) {
@@ -103,10 +150,13 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
   private val trackDao = db.trackDao()
   private val albumDao = db.albumDao()
   private val playlistDao = db.playlistDao()
+  private val commentDao = db.commentDao()
+  private val chatDao = db.chatDao()
   private val prefsRepo = AuraPreferencesRepository(appContext)
   private val scanner = LocalLibraryScanner(appContext, trackDao, albumDao)
   private val animatedResolver = AnimatedArtworkResolver(appContext, albumDao, trackDao)
 
+  val encryptedCookieStore = EncryptedCookieStore(appContext)
   val playerManager = AudioEngineLocator.getOrCreate(appContext)
   val lyricRepository = LyricRepository(appContext)
   val pluginManager = LyricoPluginManager(appContext, QuickJsHostEngine())
@@ -115,6 +165,19 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
   val floatingOverlay = FloatingLyricsOverlay(appContext)
   val aiEngine = AuraAiEngine(appContext)
   val qqMusicManager = QqMusicManager(appContext)
+  val commentRepository =
+    CommentRepository(
+      commentDao = commentDao,
+      neteaseProvider = NeteaseCommentProvider { encryptedCookieStore.getNeteaseCookie() },
+      qqProvider = QQCommentProvider {
+        encryptedCookieStore.getQqCommentCookie().ifBlank {
+          val st = qqSession.value
+          st.cookie.ifBlank {
+            if (st.qmKeyst.isNotBlank() && st.uin.isNotBlank()) "uin=${st.uin}; qm_keyst=${st.qmKeyst}" else ""
+          }
+        }
+      },
+    )
 
   private val safeHandler =
     CoroutineExceptionHandler { _, throwable ->
@@ -252,6 +315,45 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
   private val _nowPlayingTab = MutableStateFlow(NowPlayingTab.COVER)
   val nowPlayingTab: StateFlow<NowPlayingTab> = _nowPlayingTab.asStateFlow()
 
+  data class SongCommentsUiState(
+    val trackId: String = "",
+    val source: CommentSource = CommentSource.NETEASE,
+    val sort: CommentSort = CommentSort.HOT,
+    val isLoading: Boolean = false,
+    val isRefreshing: Boolean = false,
+    val isPaginating: Boolean = false,
+    val items: List<CommentItem> = emptyList(),
+    val totalCount: Int = 0,
+    val hasMore: Boolean = false,
+    val page: Int = 1,
+    val remoteId: String = "",
+    val matchConfidence: MatchConfidence = MatchConfidence.HIGH,
+    val matchedTitle: String = "",
+    val matchedArtist: String = "",
+    val isOfflineStale: Boolean = false,
+    val error: CommentError? = null,
+    val loadingRepliesForId: String? = null,
+    val expandedRepliesIds: Set<String> = emptySet(),
+    val isSearchingManualCandidates: Boolean = false,
+    val manualCandidates: List<SongMatchCandidate> = emptyList(),
+    val manualSearchError: String? = null,
+  )
+
+  private val _commentsUiState = MutableStateFlow(SongCommentsUiState())
+  val commentsUiState: StateFlow<SongCommentsUiState> = _commentsUiState.asStateFlow()
+
+  val commentDebugLogs: StateFlow<List<CommentDebugEntry>> = CommentDebugLog.entries
+
+  private val _isChatStreaming = MutableStateFlow(false)
+  val isChatStreaming: StateFlow<Boolean> = _isChatStreaming.asStateFlow()
+
+  private val _chatStreamError = MutableStateFlow<ChatStreamError?>(null)
+  val chatStreamError: StateFlow<ChatStreamError?> = _chatStreamError.asStateFlow()
+
+  private var commentLoadJob: Job? = null
+  private var chatStreamJob: Job? = null
+  private var activeStreamingMsgId: Long? = null
+
   private val _liveAnimatedStreamUrl = MutableStateFlow<Pair<String, String>?>(null)
 
   /**
@@ -305,6 +407,18 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
   init {
     viewModelScope.launch(safeHandler) {
       runCatching { pluginManager.initialize() }
+      if (AuraDatabase.consumeRecoveryRescanFlag()) {
+        val perm =
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+          } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+          }
+        if (ContextCompat.checkSelfPermission(appContext, perm) == PackageManager.PERMISSION_GRANTED) {
+          Log.w("AuraMusicVM", "Triggering automatic rescan after DB schema recovery")
+          scanDeviceMediaStore(forceFull = true)
+        }
+      }
     }
 
     playerManager.trackUriResolver = { playable ->
@@ -747,25 +861,49 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     viewModelScope.launch(safeHandler) { prefsRepo.setDynamicAlbumTheme(enabled) }
   }
 
+  fun setAnimationQualityTier(tier: AnimationQualityTier) {
+    viewModelScope.launch(safeHandler) { prefsRepo.setAnimationQualityTier(tier) }
+  }
+
+  fun setAiChatPrivacyConfirmed(confirmed: Boolean) {
+    viewModelScope.launch(safeHandler) { prefsRepo.setAiChatPrivacyConfirmed(confirmed) }
+  }
+
+  fun setCommentDebugLogging(enabled: Boolean) {
+    viewModelScope.launch(safeHandler) { prefsRepo.setCommentDebugLogging(enabled) }
+  }
+
   /**
-   * 直接扫描设备 MediaStore 本机歌曲文件（列级快扫，百首秒级入库）。
+   * 增量高速扫描设备 MediaStore 本机歌曲文件（列级快扫 + DATE_MODIFIED/GENERATION_MODIFIED 增量跳过 + 清理已删条目）。
    */
-  fun scanDeviceMediaStore() {
+  fun scanDeviceMediaStore() = scanDeviceMediaStore(forceFull = false)
+
+  fun scanDeviceMediaStore(forceFull: Boolean) {
     if (_isScanning.value) return
     viewModelScope.launch(safeHandler) {
       try {
         _isScanning.value = true
         _scanDetail.value = msg("正在高速索引本机音频库与专辑封面...", "Indexing local audio & covers...", "ローカル音楽とカバーをスキャン中...")
         val cfg = settingsState.value
-        val count =
-          scanner.scanMediaStore(
+        val stats =
+          scanner.scanMediaStoreIncremental(
             delimiters = cfg.artistDelimiters,
             whitelist = cfg.artistWhitelist.toSet(),
+            lastKnownGeneration = cfg.lastMediaStoreGen,
+            lastScanTimestampSec = cfg.lastMediaStoreScanSec,
+            forceFullScan = forceFull,
           ) { n, name ->
             _scanDetail.value = msg("正在入库 #$n：$name", "Importing #$n: $name", "読込中 #$n: $name")
           }
-        if (count > 0) {
-          showMessage(msg("已快速导入 $count 首本机歌曲，并生成专辑库包", "Imported $count local tracks", "${count}曲を取り込みました"))
+        prefsRepo.updateMediaStoreWatermark(stats.maxGeneration, stats.maxDateModifiedSec)
+        if (stats.totalActive > 0 || stats.removed > 0) {
+          showMessage(
+            msg(
+              "扫描完成 (${stats.durationMs}ms)：更新 ${stats.importedOrUpdated} 首，跳过 ${stats.skippedUnchanged} 首，清理 ${stats.removed} 首",
+              "Scan (${stats.durationMs}ms): ${stats.importedOrUpdated} updated, ${stats.skippedUnchanged} skipped, ${stats.removed} removed",
+              "完了 (${stats.durationMs}ms)：更新${stats.importedOrUpdated}・スキップ${stats.skippedUnchanged}・削除${stats.removed}",
+            )
+          )
           scheduleAnalysisAccordingToStrategy()
         } else {
           showMessage(msg("未发现符合条件的本机音频文件，可尝试添加特定文件夹或体验示例曲目", "No local audio files found", "ローカル音楽ファイルが見つかりませんでした"))
@@ -818,13 +956,18 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
         val cfg = settingsState.value
         if (hasMediaPermission) {
           _scanDetail.value = msg("正在高速刷新本机媒体库...", "Refreshing MediaStore...", "メディアを更新中...")
-          total +=
-            scanner.scanMediaStore(
+          val stats =
+            scanner.scanMediaStoreIncremental(
               delimiters = cfg.artistDelimiters,
               whitelist = cfg.artistWhitelist.toSet(),
+              lastKnownGeneration = cfg.lastMediaStoreGen,
+              lastScanTimestampSec = cfg.lastMediaStoreScanSec,
+              forceFullScan = true,
             ) { n, name ->
               _scanDetail.value = "#$n: $name"
             }
+          prefsRepo.updateMediaStoreWatermark(stats.maxGeneration, stats.maxDateModifiedSec)
+          total += stats.totalActive
         }
         cfg.musicFolderUris.forEach { uriStr ->
           total +=
@@ -1811,6 +1954,426 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     }
   }
 
+  // --- Task 3: Song Comments & Per-Song Streaming AI Chat ---
+
+  fun observeChatMessages(trackId: String): Flow<List<ChatMessageEntity>> =
+    chatDao.observeMessages(chatSessionId(trackId))
+
+  fun isAiProfileConfiguredForChat(): Boolean =
+    aiEngine.isProfileConfigured(settingsState.value.activeAiProfile)
+
+  fun openSongComments(track: TrackEntity) {
+    val cur = _commentsUiState.value
+    val isSameTrack = cur.trackId == track.id
+    val preferredSource =
+      if (isSameTrack) cur.source
+      else if (track.sourcePluginId == "qq_music" || track.uriString.startsWith("qqmusic://")) CommentSource.QQ
+      else CommentSource.NETEASE
+
+    if (isSameTrack && (cur.items.isNotEmpty() || cur.isLoading)) {
+      return
+    }
+    _commentsUiState.value =
+      SongCommentsUiState(
+        trackId = track.id,
+        source = preferredSource,
+        sort = cur.sort,
+      )
+    loadCommentsPage(track = track, page = 1, forceRefresh = false)
+  }
+
+  fun selectCommentSource(source: CommentSource, track: TrackEntity?) {
+    val targetTrack = track ?: tracks.value.firstOrNull { it.id == _commentsUiState.value.trackId } ?: return
+    if (_commentsUiState.value.source == source && _commentsUiState.value.trackId == targetTrack.id) return
+    _commentsUiState.value =
+      SongCommentsUiState(
+        trackId = targetTrack.id,
+        source = source,
+        sort = _commentsUiState.value.sort,
+      )
+    loadCommentsPage(track = targetTrack, page = 1, forceRefresh = false)
+  }
+
+  fun selectCommentSort(sort: CommentSort, track: TrackEntity?) {
+    val targetTrack = track ?: tracks.value.firstOrNull { it.id == _commentsUiState.value.trackId } ?: return
+    if (_commentsUiState.value.sort == sort && _commentsUiState.value.trackId == targetTrack.id) return
+    _commentsUiState.value =
+      _commentsUiState.value.copy(
+        sort = sort,
+        page = 1,
+        items = emptyList(),
+        error = null,
+        expandedRepliesIds = emptySet(),
+      )
+    loadCommentsPage(track = targetTrack, page = 1, forceRefresh = false)
+  }
+
+  fun refreshSongComments(track: TrackEntity?) {
+    val targetTrack = track ?: tracks.value.firstOrNull { it.id == _commentsUiState.value.trackId } ?: return
+    loadCommentsPage(track = targetTrack, page = 1, forceRefresh = true)
+  }
+
+  fun loadMoreSongComments(track: TrackEntity?) {
+    val state = _commentsUiState.value
+    if (state.isLoading || state.isRefreshing || state.isPaginating || !state.hasMore) return
+    val targetTrack = track ?: tracks.value.firstOrNull { it.id == state.trackId } ?: return
+    loadCommentsPage(track = targetTrack, page = state.page + 1, forceRefresh = false)
+  }
+
+  private fun loadCommentsPage(
+    track: TrackEntity,
+    page: Int,
+    forceRefresh: Boolean,
+  ) {
+    commentLoadJob?.cancel()
+    val stateSnapshot = _commentsUiState.value
+    val source = stateSnapshot.source
+    val sort = stateSnapshot.sort
+    val debug = settingsState.value.commentDebugLogging
+
+    _commentsUiState.value =
+      stateSnapshot.copy(
+        trackId = track.id,
+        isLoading = page == 1 && !forceRefresh && stateSnapshot.items.isEmpty(),
+        isRefreshing = forceRefresh,
+        isPaginating = page > 1,
+        error = null,
+      )
+
+    commentLoadJob =
+      viewModelScope.launch(safeHandler) {
+        try {
+          val res =
+            commentRepository.loadComments(
+              track = track,
+              source = source,
+              sort = sort,
+              page = page,
+              forceRefresh = forceRefresh,
+              debugLogging = debug,
+            )
+          res.onSuccess { fetched ->
+            val cur = _commentsUiState.value
+            if (cur.trackId != track.id || cur.source != source || cur.sort != sort) return@onSuccess
+            val mergedItems =
+              if (page <= 1) fetched.items
+              else (cur.items + fetched.items).distinctBy { it.id }
+
+            _commentsUiState.value =
+              cur.copy(
+                isLoading = false,
+                isRefreshing = false,
+                isPaginating = false,
+                items = mergedItems,
+                totalCount = maxOf(fetched.totalCount, mergedItems.size),
+                hasMore = fetched.hasMore,
+                page = page,
+                remoteId = fetched.remoteId,
+                matchConfidence = fetched.matchConfidence,
+                matchedTitle = fetched.matchedTitle,
+                matchedArtist = fetched.matchedArtist,
+                isOfflineStale = fetched.isOfflineStale,
+                error = null,
+              )
+          }.onFailure { err ->
+            val mapped = (err as? CommentProviderException)?.error ?: CommentError.Network(err.localizedMessage ?: "Failed")
+            _commentsUiState.value =
+              _commentsUiState.value.copy(
+                isLoading = false,
+                isRefreshing = false,
+                isPaginating = false,
+                error = mapped,
+              )
+          }
+        } catch (t: Throwable) {
+          _commentsUiState.value =
+            _commentsUiState.value.copy(
+              isLoading = false,
+              isRefreshing = false,
+              isPaginating = false,
+              error = CommentError.Network(t.localizedMessage ?: "Error"),
+            )
+        }
+      }
+  }
+
+  fun toggleCommentReplies(comment: CommentItem) {
+    val cur = _commentsUiState.value
+    val isExpanded = comment.id in cur.expandedRepliesIds
+    if (isExpanded) {
+      _commentsUiState.value = cur.copy(expandedRepliesIds = cur.expandedRepliesIds - comment.id)
+      return
+    }
+    _commentsUiState.value = cur.copy(expandedRepliesIds = cur.expandedRepliesIds + comment.id)
+    if (comment.repliesLoaded || cur.remoteId.isBlank()) return
+
+    val debug = settingsState.value.commentDebugLogging
+    _commentsUiState.value = _commentsUiState.value.copy(loadingRepliesForId = comment.id)
+    viewModelScope.launch(safeHandler) {
+      try {
+        commentRepository.loadReplies(
+          source = cur.source,
+          remoteId = cur.remoteId,
+          parentCommentId = comment.id,
+          debugLogging = debug,
+        ).onSuccess { fetchedReplies ->
+          val latest = _commentsUiState.value
+          val updated =
+            latest.items.map { item ->
+              if (item.id == comment.id) {
+                item.copy(
+                  replies = fetchedReplies.ifEmpty { item.replies },
+                  repliesLoaded = true,
+                )
+              } else item
+            }
+          _commentsUiState.value = latest.copy(items = updated, loadingRepliesForId = null)
+        }.onFailure {
+          _commentsUiState.value = _commentsUiState.value.copy(loadingRepliesForId = null)
+        }
+      } finally {
+        _commentsUiState.value = _commentsUiState.value.copy(loadingRepliesForId = null)
+      }
+    }
+  }
+
+  fun searchManualCommentCandidates(keyword: String, track: TrackEntity?) {
+    val clean = keyword.trim()
+    if (clean.isEmpty()) return
+    val state = _commentsUiState.value
+    val debug = settingsState.value.commentDebugLogging
+    _commentsUiState.value = state.copy(isSearchingManualCandidates = true, manualSearchError = null)
+    viewModelScope.launch(safeHandler) {
+      try {
+        commentRepository.searchCandidates(
+          source = state.source,
+          keyword = clean,
+          trackTitle = track?.title ?: clean,
+          trackArtist = track?.artist ?: "",
+          trackDurationMs = track?.durationMs ?: 0L,
+          debugLogging = debug,
+        ).onSuccess { list ->
+          _commentsUiState.value =
+            _commentsUiState.value.copy(
+              isSearchingManualCandidates = false,
+              manualCandidates = list,
+              manualSearchError = null,
+            )
+        }.onFailure { err ->
+          _commentsUiState.value =
+            _commentsUiState.value.copy(
+              isSearchingManualCandidates = false,
+              manualSearchError = err.localizedMessage ?: "Search failed",
+            )
+        }
+      } finally {
+        _commentsUiState.value = _commentsUiState.value.copy(isSearchingManualCandidates = false)
+      }
+    }
+  }
+
+  fun selectManualCommentCandidate(candidate: SongMatchCandidate, track: TrackEntity?) {
+    val targetTrack = track ?: tracks.value.firstOrNull { it.id == _commentsUiState.value.trackId } ?: return
+    viewModelScope.launch(safeHandler) {
+      commentRepository.applyManualMatch(targetTrack.id, candidate.source, candidate)
+      _commentsUiState.value =
+        _commentsUiState.value.copy(
+          source = candidate.source,
+          manualCandidates = emptyList(),
+          page = 1,
+          items = emptyList(),
+        )
+      loadCommentsPage(track = targetTrack, page = 1, forceRefresh = true)
+    }
+  }
+
+  fun saveCommentCookies(neteaseCookie: String, qqCookie: String) {
+    viewModelScope.launch(Dispatchers.IO + safeHandler) {
+      encryptedCookieStore.setNeteaseCookie(neteaseCookie)
+      encryptedCookieStore.setQqCommentCookie(qqCookie)
+      commentRepository.clearAllCaches()
+      showMessage(
+        msg(
+          "已使用 Keystore 加密保存评论 Cookie 并刷新缓存",
+          "Comment cookies encrypted & saved cleanly",
+          "コメントCookieを暗号化保存しました",
+        )
+      )
+    }
+  }
+
+  fun clearCommentCache() {
+    viewModelScope.launch(Dispatchers.IO + safeHandler) {
+      commentRepository.clearAllCaches()
+      showMessage(msg("已清除本地评论缓存", "Cleared comment cache", "コメントキャッシュを削除しました"))
+    }
+  }
+
+  fun clearCommentDebugLogs() = CommentDebugLog.clear()
+
+  fun sendSongChatMessage(track: TrackEntity, promptText: String) {
+    val cleanPrompt = promptText.trim()
+    if (cleanPrompt.isEmpty() || _isChatStreaming.value) return
+    val profile = settingsState.value.activeAiProfile
+    if (!aiEngine.isProfileConfigured(profile)) {
+      _chatStreamError.value = ChatStreamError.UnconfiguredKey
+      return
+    }
+    _chatStreamError.value = null
+    val sessionId = chatSessionId(track.id)
+
+    viewModelScope.launch(safeHandler) {
+      withContext(Dispatchers.IO) {
+        chatDao.upsertSession(
+          ChatSessionEntity(
+            sessionId = sessionId,
+            trackId = track.id,
+            title = track.title,
+            artist = track.artist,
+            updatedAtMs = System.currentTimeMillis(),
+          )
+        )
+        chatDao.insertMessage(
+          ChatMessageEntity(
+            sessionId = sessionId,
+            role = "user",
+            content = cleanPrompt,
+            status = "DONE",
+          )
+        )
+      }
+      startAssistantChatStream(track = track, sessionId = sessionId)
+    }
+  }
+
+  fun regenerateLastChatResponse(track: TrackEntity) {
+    if (_isChatStreaming.value) return
+    val sessionId = chatSessionId(track.id)
+    viewModelScope.launch(safeHandler) {
+      val snapshot = withContext(Dispatchers.IO) { chatDao.getMessagesSnapshot(sessionId) }
+      val lastMsg = snapshot.lastOrNull()
+      if (lastMsg != null && lastMsg.role == "assistant") {
+        withContext(Dispatchers.IO) { chatDao.deleteMessageById(lastMsg.id) }
+      }
+      startAssistantChatStream(track = track, sessionId = sessionId)
+    }
+  }
+
+  private fun startAssistantChatStream(
+    track: TrackEntity,
+    sessionId: String,
+  ) {
+    chatStreamJob?.cancel()
+    val profile = settingsState.value.activeAiProfile
+    if (!aiEngine.isProfileConfigured(profile)) {
+      _chatStreamError.value = ChatStreamError.UnconfiguredKey
+      return
+    }
+    val modelLabel = profile?.let { "${it.name} · ${it.selectedModel.ifBlank { it.presetType.defaultModel }}" }
+    val appLang = settingsState.value.appLanguage
+    val lyricsForTrack =
+      if (playbackState.value.currentTrack?.id == track.id) _activeLyrics.value else null
+    val hotComments =
+      if (_commentsUiState.value.trackId == track.id) _commentsUiState.value.items else emptyList()
+
+    _chatStreamError.value = null
+    _isChatStreaming.value = true
+
+    chatStreamJob =
+      viewModelScope.launch(safeHandler) {
+        var assistantMsgId = 0L
+        val accumulated = StringBuilder()
+        var lastPersistMs = 0L
+        try {
+          val history = withContext(Dispatchers.IO) { chatDao.getMessagesSnapshot(sessionId) }
+          val turns = SongChatContextBuilder.buildConversationTurns(history)
+          val systemPrompt = SongChatContextBuilder.buildSystemPrompt(track, lyricsForTrack, hotComments, appLang)
+
+          assistantMsgId =
+            withContext(Dispatchers.IO) {
+              chatDao.insertMessage(
+                ChatMessageEntity(
+                  sessionId = sessionId,
+                  role = "assistant",
+                  content = "",
+                  status = "STREAMING",
+                  modelLabel = modelLabel,
+                )
+              )
+            }
+          activeStreamingMsgId = assistantMsgId
+
+          aiEngine.streamSongChat(profile = profile, systemPrompt = systemPrompt, turns = turns)
+            .collect { ev ->
+              when (ev) {
+                is StreamChatEvent.Delta -> {
+                  accumulated.append(ev.text)
+                  val now = System.currentTimeMillis()
+                  if (now - lastPersistMs >= 65L || ev.text.contains('\n')) {
+                    lastPersistMs = now
+                    val textNow = accumulated.toString()
+                    withContext(Dispatchers.IO) {
+                      chatDao.updateMessage(assistantMsgId, textNow, "STREAMING", null)
+                    }
+                  }
+                }
+                is StreamChatEvent.Done -> {
+                  val finalText = accumulated.toString()
+                  withContext(Dispatchers.IO) {
+                    chatDao.updateMessage(assistantMsgId, finalText, "DONE", null)
+                  }
+                }
+                is StreamChatEvent.Failure -> {
+                  _chatStreamError.value = ev.error
+                  val finalText = accumulated.toString()
+                  withContext(Dispatchers.IO) {
+                    chatDao.updateMessage(assistantMsgId, finalText, "ERROR", ev.error.detail)
+                  }
+                }
+              }
+            }
+        } catch (_: kotlinx.coroutines.CancellationException) {
+          if (assistantMsgId > 0L) {
+            val partial = accumulated.toString()
+            withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+              if (partial.isBlank()) {
+                chatDao.deleteMessageById(assistantMsgId)
+              } else {
+                chatDao.updateMessage(assistantMsgId, partial, "DONE", null)
+              }
+            }
+          }
+        } catch (t: Throwable) {
+          val netErr = ChatStreamError.NetworkError(t.localizedMessage ?: "Stream error")
+          _chatStreamError.value = netErr
+          if (assistantMsgId > 0L) {
+            withContext(Dispatchers.IO) {
+              chatDao.updateMessage(assistantMsgId, accumulated.toString(), "ERROR", netErr.detail)
+            }
+          }
+        } finally {
+          activeStreamingMsgId = null
+          _isChatStreaming.value = false
+        }
+      }
+  }
+
+  fun stopSongChatGeneration() {
+    chatStreamJob?.cancel()
+    chatStreamJob = null
+    _isChatStreaming.value = false
+  }
+
+  fun clearSongChatHistory(trackId: String) {
+    stopSongChatGeneration()
+    _chatStreamError.value = null
+    viewModelScope.launch(Dispatchers.IO + safeHandler) {
+      chatDao.clearSessionMessages(chatSessionId(trackId))
+    }
+  }
+
+  private fun chatSessionId(trackId: String): String = "song_chat_$trackId"
+
   fun selectNowPlayingTab(tab: NowPlayingTab) {
     _nowPlayingTab.value = tab
   }
@@ -1832,6 +2395,8 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
   override fun onCleared() {
     sleepTimerJob?.cancel()
     qqPollJob?.cancel()
+    commentLoadJob?.cancel()
+    chatStreamJob?.cancel()
     runCatching { floatingOverlay.dismiss() }
     super.onCleared()
   }

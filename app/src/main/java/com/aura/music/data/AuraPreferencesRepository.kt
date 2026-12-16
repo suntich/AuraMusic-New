@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.aura.audio.TransitionMode
@@ -159,6 +160,13 @@ object DefaultAiPresets {
     )
 }
 
+enum class AnimationQualityTier {
+  AUTO,
+  HIGH,
+  MEDIUM,
+  LOW,
+}
+
 @Serializable
 data class AuraSettingsState(
   val onboardingCompleted: Boolean = false,
@@ -186,6 +194,11 @@ data class AuraSettingsState(
   val translationTargetLanguage: AppLanguage = AppLanguage.ZH_CN,
   val audioEqPreset: com.aura.audio.AudioEqPreset = com.aura.audio.AudioEqPreset.DEFAULT,
   val playbackAudioQuality: com.aura.audio.PlaybackAudioQuality = com.aura.audio.PlaybackAudioQuality.LOSSLESS_ALAC,
+  val animationQualityTier: AnimationQualityTier = AnimationQualityTier.AUTO,
+  val aiChatPrivacyConfirmed: Boolean = false,
+  val commentDebugLogging: Boolean = false,
+  val lastMediaStoreGen: Long = 0L,
+  val lastMediaStoreScanSec: Long = 0L,
 ) {
   val activeAiProfile: AiProviderProfile?
     get() = aiProfiles.firstOrNull { it.id == activeAiProfileId } ?: aiProfiles.firstOrNull()
@@ -220,6 +233,11 @@ class AuraPreferencesRepository(private val context: Context) {
     val TRANSLATION_TARGET_LANG = stringPreferencesKey("translation_target_lang")
     val AUDIO_EQ_PRESET = stringPreferencesKey("audio_eq_preset")
     val PLAYBACK_AUDIO_QUALITY = stringPreferencesKey("playback_audio_quality")
+    val ANIMATION_QUALITY_TIER = stringPreferencesKey("animation_quality_tier")
+    val AI_CHAT_PRIVACY_CONFIRMED = booleanPreferencesKey("ai_chat_privacy_confirmed")
+    val COMMENT_DEBUG_LOGGING = booleanPreferencesKey("comment_debug_logging")
+    val LAST_MEDIASTORE_GEN = longPreferencesKey("last_mediastore_gen")
+    val LAST_MEDIASTORE_SCAN_SEC = longPreferencesKey("last_mediastore_scan_sec")
   }
 
   val settingsFlow: Flow<AuraSettingsState> =
@@ -328,6 +346,11 @@ class AuraPreferencesRepository(private val context: Context) {
           com.aura.audio.PlaybackAudioQuality.valueOf(prefs[Keys.PLAYBACK_AUDIO_QUALITY] ?: com.aura.audio.PlaybackAudioQuality.LOSSLESS_ALAC.name)
         }.getOrDefault(com.aura.audio.PlaybackAudioQuality.LOSSLESS_ALAC)
 
+      val animationQualityTier =
+        runCatching {
+          AnimationQualityTier.valueOf(prefs[Keys.ANIMATION_QUALITY_TIER] ?: AnimationQualityTier.AUTO.name)
+        }.getOrDefault(AnimationQualityTier.AUTO)
+
       AuraSettingsState(
         onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
         appLanguage = appLanguage,
@@ -354,6 +377,11 @@ class AuraPreferencesRepository(private val context: Context) {
         translationTargetLanguage = translationTarget,
         audioEqPreset = eqPreset,
         playbackAudioQuality = playbackQuality,
+        animationQualityTier = animationQualityTier,
+        aiChatPrivacyConfirmed = prefs[Keys.AI_CHAT_PRIVACY_CONFIRMED] ?: false,
+        commentDebugLogging = prefs[Keys.COMMENT_DEBUG_LOGGING] ?: false,
+        lastMediaStoreGen = prefs[Keys.LAST_MEDIASTORE_GEN] ?: 0L,
+        lastMediaStoreScanSec = prefs[Keys.LAST_MEDIASTORE_SCAN_SEC] ?: 0L,
       )
     }
 
@@ -511,6 +539,25 @@ class AuraPreferencesRepository(private val context: Context) {
     context.auraDataStore.edit { prefs ->
       prefs[Keys.TRANSLATION_STRATEGY] = strategy.name
       prefs[Keys.TRANSLATION_TARGET_LANG] = targetLanguage.name
+    }
+  }
+
+  suspend fun setAnimationQualityTier(tier: AnimationQualityTier) {
+    context.auraDataStore.edit { it[Keys.ANIMATION_QUALITY_TIER] = tier.name }
+  }
+
+  suspend fun setAiChatPrivacyConfirmed(confirmed: Boolean) {
+    context.auraDataStore.edit { it[Keys.AI_CHAT_PRIVACY_CONFIRMED] = confirmed }
+  }
+
+  suspend fun setCommentDebugLogging(enabled: Boolean) {
+    context.auraDataStore.edit { it[Keys.COMMENT_DEBUG_LOGGING] = enabled }
+  }
+
+  suspend fun updateMediaStoreWatermark(generation: Long, scanTimestampSec: Long) {
+    context.auraDataStore.edit { prefs ->
+      prefs[Keys.LAST_MEDIASTORE_GEN] = generation.coerceAtLeast(0L)
+      prefs[Keys.LAST_MEDIASTORE_SCAN_SEC] = scanTimestampSec.coerceAtLeast(0L)
     }
   }
 }
