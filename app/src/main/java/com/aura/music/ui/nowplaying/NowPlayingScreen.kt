@@ -72,6 +72,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -168,6 +169,7 @@ fun NowPlayingScreen(
   isDarkTheme: Boolean,
   plugins: List<InstalledLyricoPlugin>,
   manualSearchResults: List<PluginCandidateMatch>,
+  manualSearchError: String? = null,
   isSearchingManualLyrics: Boolean,
   sleepTimerRemainingMs: Long?,
   sleepAtEndOfTrack: Boolean,
@@ -239,6 +241,7 @@ fun NowPlayingScreen(
   var showSleepTimerSheet by remember { mutableStateOf(false) }
   var showAddToPlaylistSheet by remember { mutableStateOf(false) }
   var shareLines by remember { mutableStateOf<List<LyricLine>?>(null) }
+  var lyricSeekSerial by remember { mutableIntStateOf(0) }
 
   BackHandler(enabled = showMoreMenuSheet) {
     showMoreMenuSheet = false
@@ -319,6 +322,7 @@ fun NowPlayingScreen(
             isDarkTheme = isDarkTheme,
             primaryMeshColor = meshPalette.primary,
             secondaryMeshColor = meshPalette.secondary,
+            bottomEdgeMeshColor = meshPalette.bottomEdge,
             modifier = Modifier.fillMaxSize().testTag("immersive_blurred_cover_hero"),
           )
         }
@@ -416,7 +420,10 @@ fun NowPlayingScreen(
                 isDarkTheme = isDarkTheme,
                 onToggleFavorite = { track?.id?.let(onToggleFavorite) },
                 onOpenMorePopover = { showMoreMenuSheet = true },
-                onSeekToMs = onSeekToMs,
+                onSeekToMs = { targetMs ->
+                  lyricSeekSerial++
+                  onSeekToMs(targetMs)
+                },
                 onSkipPrevious = onSkipPrevious,
                 onTogglePlayPause = onTogglePlayPause,
                 onSkipNext = onSkipNext,
@@ -426,7 +433,7 @@ fun NowPlayingScreen(
               )
             }
 
-            Box(
+            Column(
               modifier = Modifier.weight(0.54f).fillMaxHeight().padding(top = 12.dp, bottom = 12.dp),
             ) {
               AppleMusicLyricsView(
@@ -442,6 +449,8 @@ fun NowPlayingScreen(
                 labels = lyricsLabels,
                 positionProvider = positionProvider,
                 isPlaying = playbackState.isPlaying,
+                seekSerial = lyricSeekSerial,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
               )
               LyricsFloatingOverlayActions(
                 activeLyrics = activeLyrics,
@@ -460,7 +469,7 @@ fun NowPlayingScreen(
                   }
                 },
                 onOpenLyricCustomization = onOpenLyricCustomization,
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 10.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
               )
             }
           }
@@ -613,7 +622,7 @@ fun NowPlayingScreen(
                   }
 
                   NowPlayingTab.LYRICS -> {
-                    Box(modifier = Modifier.fillMaxSize()) {
+                    Column(modifier = Modifier.fillMaxSize()) {
                       AppleMusicLyricsView(
                         lyrics = activeLyrics,
                         currentPositionMs = playbackState.positionMs,
@@ -627,6 +636,8 @@ fun NowPlayingScreen(
                         labels = lyricsLabels,
                         positionProvider = positionProvider,
                         isPlaying = playbackState.isPlaying,
+                        seekSerial = lyricSeekSerial,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
                       )
                       LyricsFloatingOverlayActions(
                         activeLyrics = activeLyrics,
@@ -645,7 +656,7 @@ fun NowPlayingScreen(
                           }
                         },
                         onOpenLyricCustomization = onOpenLyricCustomization,
-                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 10.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
                       )
                     }
                   }
@@ -685,7 +696,10 @@ fun NowPlayingScreen(
               isDarkTheme = isDarkTheme,
               onToggleFavorite = { track?.id?.let(onToggleFavorite) },
               onOpenMorePopover = { showMoreMenuSheet = true },
-              onSeekToMs = onSeekToMs,
+              onSeekToMs = { targetMs ->
+                lyricSeekSerial++
+                onSeekToMs(targetMs)
+              },
               onSkipPrevious = onSkipPrevious,
               onTogglePlayPause = onTogglePlayPause,
               onSkipNext = onSkipNext,
@@ -816,6 +830,7 @@ fun NowPlayingScreen(
       initialAlbum = track.album,
       plugins = plugins,
       candidates = manualSearchResults,
+      searchError = manualSearchError,
       isSearching = isSearchingManualLyrics,
       isDarkTheme = isDarkTheme,
       onSearch = onSearchLyricsManually,
@@ -1059,6 +1074,7 @@ private fun ImmersiveBlurredCoverHero(
   isDarkTheme: Boolean,
   primaryMeshColor: Color,
   secondaryMeshColor: Color,
+  bottomEdgeMeshColor: Color,
   modifier: Modifier = Modifier,
 ) {
   var detectedAspectRatio by remember(trackId, staticCoverPath, animatedCoverPath, animatedCoverUrl) {
@@ -1070,7 +1086,7 @@ private fun ImmersiveBlurredCoverHero(
     label = "immersiveAspectRatio",
   )
   val glowAlpha by animateFloatAsState(
-    targetValue = if (isPlaying) 0.56f else 0.30f,
+    targetValue = if (isPlaying) 0.52f else 0.28f,
     animationSpec = tween(600),
     label = "immersiveGlow",
   )
@@ -1086,13 +1102,13 @@ private fun ImmersiveBlurredCoverHero(
     val rawNaturalH = maxHeroW / smoothAspectRatio
     val boundedW = if (rawNaturalH > maxHeroH) (maxHeroH * smoothAspectRatio) else maxHeroW
     val heroH = minOf(rawNaturalH, maxHeroH)
-    val meltExtendedH = (heroH + 148.dp).coerceAtMost(maxHeight * 0.85f)
+    val meltExtendedH = (heroH + 176.dp).coerceAtMost(maxHeight * 0.90f)
 
-    // Layer 1: Atmospheric ambient radial halo dissolving softly behind the artwork
+    // Layer 1: Atmospheric ambient radial halo + full-width bottom-edge transition wash (zero seam)
     Box(
       modifier =
         Modifier
-          .width(maxHeroW)
+          .fillMaxWidth()
           .height(meltExtendedH)
           .align(Alignment.TopCenter)
           .drawBehind {
@@ -1102,17 +1118,28 @@ private fun ImmersiveBlurredCoverHero(
                   colors =
                     listOf(
                       primaryMeshColor.copy(alpha = glowAlpha),
-                      secondaryMeshColor.copy(alpha = glowAlpha * 0.48f),
+                      secondaryMeshColor.copy(alpha = glowAlpha * 0.45f),
                       Color.Transparent,
                     ),
-                  center = Offset(size.width * 0.5f, size.height * 0.45f),
+                  center = Offset(size.width * 0.5f, size.height * 0.42f),
                   radius = size.maxDimension * 0.85f,
+                )
+            )
+            drawRect(
+              brush =
+                Brush.verticalGradient(
+                  0.00f to Color.Transparent,
+                  0.45f to Color.Transparent,
+                  0.58f to bottomEdgeMeshColor.copy(alpha = if (isDarkTheme) 0.36f else 0.24f),
+                  0.72f to bottomEdgeMeshColor.copy(alpha = if (isDarkTheme) 0.52f else 0.34f),
+                  0.86f to bottomEdgeMeshColor.copy(alpha = if (isDarkTheme) 0.26f else 0.16f),
+                  1.00f to Color.Transparent,
                 )
             )
           },
     )
 
-    // Layer 2: Optical Blur Melt Extension blooming out from the lower edge into Title / Scrubber
+    // Layer 2: Optical Blur Melt Extension blooming out from lower edge into Title / Scrubber with cubic curve
     Box(
       modifier =
         Modifier
@@ -1121,7 +1148,7 @@ private fun ImmersiveBlurredCoverHero(
           .align(Alignment.TopCenter)
           .graphicsLayer {
             compositingStrategy = CompositingStrategy.Offscreen
-            alpha = if (isDarkTheme) 0.90f else 0.72f
+            alpha = if (isDarkTheme) 0.88f else 0.70f
           }
           .drawWithContent {
             drawContent()
@@ -1129,10 +1156,14 @@ private fun ImmersiveBlurredCoverHero(
               brush =
                 Brush.verticalGradient(
                   0.00f to Color.Transparent,
-                  0.32f to Color.Transparent,
-                  0.50f to Color.Black.copy(alpha = 0.68f),
-                  0.70f to Color.Black.copy(alpha = 0.92f),
-                  0.88f to Color.Black.copy(alpha = 0.36f),
+                  0.34f to Color.Transparent,
+                  0.44f to Color.Black.copy(alpha = 0.22f),
+                  0.54f to Color.Black.copy(alpha = 0.58f),
+                  0.64f to Color.Black.copy(alpha = 0.86f),
+                  0.74f to Color.Black.copy(alpha = 0.72f),
+                  0.83f to Color.Black.copy(alpha = 0.44f),
+                  0.91f to Color.Black.copy(alpha = 0.19f),
+                  0.96f to Color.Black.copy(alpha = 0.06f),
                   1.00f to Color.Transparent,
                 ),
               blendMode = BlendMode.DstIn,
@@ -1145,7 +1176,7 @@ private fun ImmersiveBlurredCoverHero(
         modifier =
           Modifier
             .fillMaxSize()
-            .blur(radius = 44.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded),
+            .blur(radius = 46.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded),
       )
       Box(
         modifier =
@@ -1153,17 +1184,16 @@ private fun ImmersiveBlurredCoverHero(
             .fillMaxSize()
             .background(
               Brush.verticalGradient(
-                listOf(
-                  Color.Transparent,
-                  primaryMeshColor.copy(alpha = if (isDarkTheme) 0.32f else 0.16f),
-                  if (isDarkTheme) Color(0x55090B12) else Color(0x33FFFFFF),
-                )
+                0.00f to Color.Transparent,
+                0.55f to bottomEdgeMeshColor.copy(alpha = if (isDarkTheme) 0.26f else 0.16f),
+                0.82f to bottomEdgeMeshColor.copy(alpha = if (isDarkTheme) 0.42f else 0.24f),
+                1.00f to Color.Transparent,
               )
             ),
       )
     }
 
-    // Layer 3: Full-Bleed Crisp Static / Animated Artwork preserving natural aspect ratio + DstIn lower fade
+    // Layer 3: Full-Bleed Crisp Static / Animated Artwork + Cubic Smoothstep DstIn lower ~42% fade mask
     Box(
       modifier =
         Modifier
@@ -1182,10 +1212,15 @@ private fun ImmersiveBlurredCoverHero(
               brush =
                 Brush.verticalGradient(
                   0.00f to Color.Black,
-                  0.54f to Color.Black,
-                  0.72f to Color.Black.copy(alpha = 0.68f),
-                  0.88f to Color.Black.copy(alpha = 0.20f),
-                  0.98f to Color.Transparent,
+                  0.58f to Color.Black,
+                  0.63f to Color.Black.copy(alpha = 0.96f),
+                  0.68f to Color.Black.copy(alpha = 0.88f),
+                  0.73f to Color.Black.copy(alpha = 0.74f),
+                  0.78f to Color.Black.copy(alpha = 0.56f),
+                  0.83f to Color.Black.copy(alpha = 0.37f),
+                  0.88f to Color.Black.copy(alpha = 0.21f),
+                  0.93f to Color.Black.copy(alpha = 0.09f),
+                  0.97f to Color.Black.copy(alpha = 0.025f),
                   1.00f to Color.Transparent,
                 ),
               blendMode = BlendMode.DstIn,

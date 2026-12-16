@@ -43,6 +43,7 @@ data class TrackAudioFeatures(
   val vocalIntervals: List<VocalInterval>,
   val avgEnergy: Float,
   val usedOnnxVad: Boolean = false,
+  val hasReliableBpm: Boolean = true,
 )
 
 /**
@@ -113,19 +114,22 @@ class OnnxAudioAnalyzer(
       val durationMs = max(knownDurationMs, decoded.durationMs)
 
       if (samples.isEmpty()) {
-        val fallbackBpm = embeddedBpm?.takeIf { it in 50.0..210.0 } ?: 120.0
-        val beats = synthesizeBeatGrid(fallbackBpm, durationMs.coerceAtLeast(30_000L))
+        val validEmbedded = embeddedBpm?.takeIf { it in 50.0..210.0 }
+        val beats =
+          if (validEmbedded != null) synthesizeBeatGrid(validEmbedded, durationMs.coerceAtLeast(30_000L))
+          else emptyList()
         return@withContext TrackAudioFeatures(
           trackId = trackId,
-          bpm = fallbackBpm,
+          bpm = validEmbedded ?: 0.0,
           camelotKey = CamelotWheel.normalizeKeyTag(embeddedKey) ?: "8A",
           beatTimestampsMs = beats,
           downbeatIndices = beats.indices.filter { it % 4 == 0 },
-          introCueMs = 4_000L,
-          outroCueMs = (durationMs - 14_000L).coerceAtLeast(0L),
+          introCueMs = if (validEmbedded != null) 4_000L else 0L,
+          outroCueMs = if (validEmbedded != null) (durationMs - 14_000L).coerceAtLeast(0L) else 0L,
           vocalIntervals = emptyList(),
           avgEnergy = 0.45f,
           usedOnnxVad = false,
+          hasReliableBpm = validEmbedded != null,
         )
       }
 

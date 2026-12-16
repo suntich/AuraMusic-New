@@ -219,6 +219,9 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
   private val _manualSearchResults = MutableStateFlow<List<PluginCandidateMatch>>(emptyList())
   val manualSearchResults: StateFlow<List<PluginCandidateMatch>> = _manualSearchResults.asStateFlow()
 
+  private val _manualSearchError = MutableStateFlow<String?>(null)
+  val manualSearchError: StateFlow<String?> = _manualSearchError.asStateFlow()
+
   private val _isSearchingManualLyrics = MutableStateFlow(false)
   val isSearchingManualLyrics: StateFlow<Boolean> = _isSearchingManualLyrics.asStateFlow()
 
@@ -569,16 +572,29 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
       }
     }
 
-    // 4. 策略 1(a)：按需仅分析当前与接下来 2 首队列曲目（QUEUE_PRIORITY），避免全库解码导致的卡顿与闪退
-    if (cfg.transitionMode == TransitionMode.AUTO_MIX &&
-      cfg.backgroundAnalysisStrategy == BackgroundAnalysisStrategy.QUEUE_PRIORITY
-    ) {
-      viewModelScope.launch(Dispatchers.IO + safeHandler) {
+    // 4. Stage C：无论后台分析策略为何（QUEUE_PRIORITY / CHARGING_ONLY / MANUAL_ONLY），
+    //    队列中的当前曲目与下一首（currentIndex + 1）都必须强制预分析以保证 AutoMix 有可靠 BPM/节拍，
+    //    并在 QUEUE_PRIORITY 模式下额外预热至 +2 首；所有异常捕获记录日志且不中断播放。
+    viewModelScope.launch(Dispatchers.IO + safeHandler) {
+      runCatching {
         val pb = playbackState.value
         val q = pb.queue
         if (q.isNotEmpty() && pb.currentIndex in q.indices) {
+          val lookAheadOffsets =
+            if (cfg.backgroundAnalysisStrategy == BackgroundAnalysisStrategy.QUEUE_PRIORITY) {
+              0..2
+            } else {
+              0..1
+            }
+          val prioritizedOffsets =
+            if (q.size > 1) {
+              // Ensure next track (currentIndex + 1) is always analyzed alongside current track
+              lookAheadOffsets.toList()
+            } else {
+              listOf(0)
+            }
           val slice =
-            (0..2)
+            prioritizedOffsets
               .map { offset -> q[(pb.currentIndex + offset) % q.size] }
               .distinctBy { it.id }
               .map { p ->
@@ -593,6 +609,8 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
               }
           LibraryAnalysisScheduler.analyzeQueueSlice(appContext, slice)
         }
+      }.onFailure { err ->
+        runCatching { android.util.Log.w("AuraAutoMix", "Queue-next pre-analysis failed safely: ${err.message}") }
       }
     }
   }
@@ -1101,16 +1119,22 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
   ) {
     viewModelScope.launch(safeHandler) {
       _isSearchingManualLyrics.value = true
+      _manualSearchError.value = null
       try {
         val fmt = settingsState.value.lyricoPreferredFormat.formatKey
-        _manualSearchResults.value =
-          autoEnricher.searchManualCandidates(
+        val report =
+          autoEnricher.searchManualCandidatesDetailed(
             title = title.trim(),
             artist = artist.trim(),
             album = album.trim(),
             onlyPluginId = onlyPluginId,
             preferredFormat = fmt,
           )
+        _manualSearchResults.value = report.candidates
+        _manualSearchError.value =
+          if (report.errors.isNotEmpty()) {
+            report.errors.entries.joinToString("\n") { (name, err) -> "$name: $err" }
+          } else null
       } finally {
         _isSearchingManualLyrics.value = false
       }
@@ -1119,6 +1143,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
 
   fun clearManualSearchResults() {
     _manualSearchResults.value = emptyList()
+    _manualSearchError.value = null
   }
 
   fun applyManualLyricCandidate(candidate: PluginCandidateMatch, persistToLibrary: Boolean) {

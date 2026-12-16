@@ -1,20 +1,29 @@
 package com.aura.lyrics.ui
 
+import android.graphics.RenderEffect as AndroidRenderEffect
+import android.graphics.Shader
 import android.os.Build
+import android.util.Log
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +44,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,14 +59,12 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -67,8 +75,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.RenderEffect as ComposeRenderEffect
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -79,6 +89,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.Font
@@ -101,12 +112,16 @@ import com.aura.lyrics.model.LyricTextOrder
 import com.aura.lyrics.model.ParsedLyrics
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
+
+private const val TAG_LYRICS = "AuraLyrics"
 
 data class LyricsUiLabels(
   val noLyricsTitle: String = "暂无匹配歌词",
@@ -123,14 +138,65 @@ data class LyricsUiLabels(
 )
 
 /**
- * Apple Music (iOS 27) + AMLL + Halcyon + Shiny 60fps synchronized lyric canvas:
- * - Zero text layout / AnnotatedString rebuilds at 60fps: [SyllableProgressLine] measures once via [rememberTextMeasurer]
- *   and reads `positionProvider()` exclusively inside the `Canvas` DrawScope.
- * - Active line: crisp bold left-aligned (right-aligned for duet opposite), smooth gradient syllable sweep,
- *   Halcyon upward word lift (`max(textSizePx * 0.06f, 5f)`), and luminous soft glow on sustained active words.
- * - Inactive lines: AMLL distance-based progressive blur & opacity attenuation (`0dp / 2.5dp / 5.0dp / 7.8dp`).
- * - Touch/scroll clears blur immediately for 10s so manual browsing never snaps back prematurely.
- * - Intro & mid-song interludes render 3 breathing animated dots matching the reference screenshots.
+ * O(log N) binary search for the active lyric line index given track position + offset.
+ * Returns -1 before a ≥2.4s intro first line so intro breathing dots display cleanly.
+ */
+fun findActiveLyricIndex(lines: List<LyricLine>, posMs: Long): Int {
+  if (lines.isEmpty()) return -1
+  val safePos = posMs.coerceAtLeast(0L)
+  val firstStart = lines.first().startMs
+  if (firstStart >= 2400L && safePos < (firstStart - 160L)) {
+    return -1
+  }
+  var low = 0
+  var high = lines.lastIndex
+  var candidate = 0
+  while (low <= high) {
+    val mid = (low + high) ushr 1
+    if (lines[mid].startMs <= safePos) {
+      candidate = mid
+      low = mid + 1
+    } else {
+      high = mid - 1
+    }
+  }
+  return candidate.coerceIn(0, lines.lastIndex)
+}
+
+/**
+ * Maps distance from active line to discrete blur tiers (0 / 2 / 4 / 6 / 8 dp).
+ * Lines farther than ±6 from [activeIndex] skip GPU blur (tier 0) and attenuate opacity only.
+ */
+fun computeQuantizedBlurTier(
+  distance: Int,
+  isActive: Boolean,
+  blurSuppressed: Boolean,
+  maxBlurDp: Float,
+): Int {
+  if (isActive || blurSuppressed || distance <= 0 || distance > 6 || maxBlurDp <= 0.5f) return 0
+  val targetDp =
+    when (distance) {
+      1 -> 2f
+      2 -> 4f
+      3, 4 -> 6f
+      else -> 8f
+    }.coerceAtMost(maxBlurDp.coerceIn(0f, 8f))
+  return when {
+    targetDp >= 7.5f -> 4 // 8dp
+    targetDp >= 5.5f -> 3 // 6dp
+    targetDp >= 3.5f -> 2 // 4dp
+    targetDp >= 1.5f -> 1 // 2dp
+    else -> 0
+  }
+}
+
+/**
+ * Apple Music (iOS 27) + AMLL + Halcyon + Shiny 120fps-capable synchronized lyric canvas:
+ * - O(log N) binary search active index updated in real-time (playing, paused, and after seek).
+ * - Distinguishes real user scroll/drag from programmatic `animateScrollBy`, never locking auto-follow.
+ * - Auto-centers active line at ~1/3 viewport height using `animateScrollBy` + AMLL distance-cascaded line springs.
+ * - Quantized RenderEffect blur (`0/2/4/6/8 dp`) with `TileMode.DECAL` strictly within `±6` lines.
+ * - Draw-phase `graphicsLayer` updates for zero per-frame recomposition + glyph-exact active word glow.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -154,24 +220,43 @@ fun AppleMusicLyricsView(
   onToggleOffsetControlsExternal: (() -> Unit)? = null,
   positionProvider: (() -> Long)? = null,
   isPlaying: Boolean = true,
+  seekSerial: Int = 0,
 ) {
   val listState = rememberLazyListState()
+  val scope = rememberCoroutineScope()
   val haptic = LocalHapticFeedback.current
   val density = LocalDensity.current
 
   val currentPositionProvider by rememberUpdatedState(positionProvider)
-  val livePositionMs = remember { mutableLongStateOf(currentPositionMs) }
-  LaunchedEffect(currentPositionMs, isPlaying) {
-    if (currentPositionProvider == null || !isPlaying) {
-      livePositionMs.longValue = currentPositionMs
-    }
+  val livePositionMs = remember(lyrics?.rawContent) { mutableLongStateOf(currentPositionMs.coerceAtLeast(0L)) }
+
+  LaunchedEffect(currentPositionMs) {
+    livePositionMs.longValue = currentPositionMs.coerceAtLeast(0L)
   }
-  LaunchedEffect(isPlaying, currentPositionProvider != null) {
-    if (currentPositionProvider != null && isPlaying) {
-      while (true) {
-        withFrameNanos {
-          currentPositionProvider?.let { provider ->
-            livePositionMs.longValue = provider()
+
+  LaunchedEffect(isPlaying, currentPositionProvider != null, seekSerial) {
+    val provider = currentPositionProvider
+    if (provider != null) {
+      livePositionMs.longValue = provider().coerceAtLeast(0L)
+      if (isPlaying) {
+        while (true) {
+          withFrameNanos {
+            currentPositionProvider?.let { p ->
+              val nextPos = p().coerceAtLeast(0L)
+              if (livePositionMs.longValue != nextPos) {
+                livePositionMs.longValue = nextPos
+              }
+            }
+          }
+        }
+      } else {
+        while (true) {
+          delay(64L)
+          currentPositionProvider?.let { p ->
+            val nextPos = p().coerceAtLeast(0L)
+            if (livePositionMs.longValue != nextPos) {
+              livePositionMs.longValue = nextPos
+            }
           }
         }
       }
@@ -200,17 +285,12 @@ fun AppleMusicLyricsView(
   val firstLineStart = lines.firstOrNull()?.startMs ?: 0L
 
   val activeIndex by
-    remember(lines, firstLineStart, trackOffsetMs, isSynced) {
+    remember(lines, trackOffsetMs, isSynced) {
       derivedStateOf {
         if (lines.isEmpty() || !isSynced) {
           -1
         } else {
-          val pos = (livePositionMs.longValue + trackOffsetMs).coerceAtLeast(0L)
-          if (firstLineStart >= 2400L && pos < (firstLineStart - 160L)) {
-            -1
-          } else {
-            lines.indexOfLast { line -> pos >= line.startMs }.coerceAtLeast(0)
-          }
+          findActiveLyricIndex(lines, (livePositionMs.longValue + trackOffsetMs).coerceAtLeast(0L))
         }
       }
     }
@@ -242,77 +322,152 @@ fun AppleMusicLyricsView(
       }
     }
 
-  // 10-second idle auto-resync tracking (Shiny + AMLL browse freedom)
-  val isUserScrolling by remember { derivedStateOf { listState.isScrollInProgress } }
-  var isUserBrowsingLyrics by remember { mutableStateOf(false) }
-  var idleInteractionTick by remember { mutableIntStateOf(0) }
+  // Track genuine user drag/touch separately from programmatic `animateScrollBy`
+  var isUserTouchingOrDragging by remember(lyrics) { mutableStateOf(false) }
+  var isUserBrowsingLyrics by remember(lyrics) { mutableStateOf(false) }
+  var idleInteractionTick by remember(lyrics) { mutableIntStateOf(0) }
+  var manualSnapRequestTick by remember(lyrics) { mutableIntStateOf(0) }
 
-  LaunchedEffect(isUserScrolling) {
-    if (isUserScrolling) {
-      isUserBrowsingLyrics = true
-      idleInteractionTick++
+  LaunchedEffect(listState.interactionSource) {
+    listState.interactionSource.interactions.collect { interaction ->
+      when (interaction) {
+        is DragInteraction.Start -> {
+          isUserTouchingOrDragging = true
+          isUserBrowsingLyrics = true
+          idleInteractionTick++
+        }
+        is DragInteraction.Stop, is DragInteraction.Cancel -> {
+          isUserTouchingOrDragging = false
+          idleInteractionTick++
+        }
+      }
     }
   }
 
-  val blurSuppressed = isUserScrolling || isUserBrowsingLyrics || selectionMode || !isSynced
+  // External seek (e.g. scrubber drag) immediately exits manual browse and re-centers
+  LaunchedEffect(seekSerial) {
+    if (seekSerial > 0) {
+      isUserBrowsingLyrics = false
+      isUserTouchingOrDragging = false
+      manualSnapRequestTick++
+    }
+  }
+
+  val blurSuppressed = isUserTouchingOrDragging || isUserBrowsingLyrics || selectionMode || !isSynced
   val baseFg = if (isDarkTheme) Color.White else Color(0xFF10131C)
 
-  var hasInitialSyncedScroll by remember(lyrics) { mutableStateOf(false) }
-
-  BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-    val rawViewportHeightPx = with(density) { maxHeight.toPx() }
-    val stableViewportHeightPx = ((rawViewportHeightPx / 48f).roundToInt() * 48f).coerceAtLeast(0f)
-    val focalTopPx = (stableViewportHeightPx * 0.22f).coerceAtLeast(0f)
-
-    LaunchedEffect(idleInteractionTick, isUserScrolling, selectionMode, stableViewportHeightPx) {
-      if (isUserBrowsingLyrics && !isUserScrolling && !selectionMode) {
-        delay(10_000L)
-        isUserBrowsingLyrics = false
-        if (isSynced && activeIndex >= 0) {
-          val listItemIdx = activeIndex + (if (showIntroDots) 1 else 0)
-          val visible = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == listItemIdx }
-          try {
-            if (visible != null) {
-              listState.animateScrollBy(
-                value = visible.offset - focalTopPx,
-                animationSpec = spring(dampingRatio = 0.88f, stiffness = 78f),
-              )
-            } else {
-              listState.animateScrollToItem(listItemIdx.coerceAtLeast(0), -focalTopPx.roundToInt())
-            }
-          } catch (e: CancellationException) {
-            throw e
-          } catch (_: Throwable) {
-          }
+  // Quantized discrete blur RenderEffects (tiers 0..4 => 0/2/4/6/8 dp), cached to prevent per-frame GPU reallocations
+  val quantizedBlurEffects: Array<ComposeRenderEffect?> =
+    remember(density, config.maxBlurDp) {
+      val maxBlur = config.maxBlurDp.coerceIn(0f, 8f)
+      val tierDps = floatArrayOf(0f, 2f, 4f, 6f, 8f)
+      Array(tierDps.size) { tier ->
+        val dpVal = tierDps[tier].coerceAtMost(maxBlur).coerceAtLeast(0f)
+        if (tier == 0 || dpVal <= 0.5f || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+          null
+        } else {
+          val radiusPx = with(density) { dpVal.dp.toPx() }.coerceIn(0.5f, 48f)
+          runCatching {
+            AndroidRenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.DECAL).asComposeRenderEffect()
+          }.getOrNull()
         }
       }
     }
 
-    LaunchedEffect(activeIndex, blurSuppressed, isSynced, stableViewportHeightPx) {
-      if (isSynced && activeIndex >= 0 && !blurSuppressed && stableViewportHeightPx > 0f) {
-        val listItemIdx = activeIndex + (if (showIntroDots) 1 else 0)
-        try {
-          if (!hasInitialSyncedScroll) {
-            hasInitialSyncedScroll = true
-            listState.scrollToItem(listItemIdx.coerceAtLeast(0), -focalTopPx.roundToInt())
-          } else {
-            val visible = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == listItemIdx }
-            if (visible != null) {
-              val delta = visible.offset - focalTopPx
-              if (abs(delta) > 6f) {
-                listState.animateScrollBy(
-                  value = delta,
-                  animationSpec = spring(dampingRatio = 0.88f, stiffness = 76f),
-                )
-              }
-            } else {
-              listState.animateScrollToItem(listItemIdx.coerceAtLeast(0), -focalTopPx.roundToInt())
-            }
+  var hasInitialSyncedScroll by remember(lyrics) { mutableStateOf(false) }
+  var prevActiveForCascade by remember(lyrics) { mutableIntStateOf(activeIndex) }
+  var lastScrollDirection by remember(lyrics) { mutableIntStateOf(1) }
+  var cascadeRevision by remember(lyrics) { mutableIntStateOf(0) }
+
+  LaunchedEffect(activeIndex) {
+    if (activeIndex != prevActiveForCascade) {
+      if (activeIndex >= 0 && prevActiveForCascade >= 0) {
+        lastScrollDirection = if (activeIndex > prevActiveForCascade) 1 else -1
+        cascadeRevision++
+      }
+      prevActiveForCascade = activeIndex
+      runCatching {
+        Log.d(
+          TAG_LYRICS,
+          "activeIndex=$activeIndex posMs=${effectivePosProvider()} browsing=$isUserBrowsingLyrics playing=$isPlaying",
+        )
+      }
+    }
+  }
+
+  BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    val rawViewportHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(0f)
+    val stableViewportHeightPx = ((rawViewportHeightPx / 32f).roundToInt() * 32f).coerceAtLeast(0f)
+    // Position active lyric around 1/3 viewport height
+    val focalTopPx = (stableViewportHeightPx * 0.33f).coerceAtLeast(0f)
+
+    // Return to current line automatically after 3s of no finger contact & settled scroll
+    val isListScrolling by remember { derivedStateOf { listState.isScrollInProgress } }
+    LaunchedEffect(idleInteractionTick, isUserTouchingOrDragging, isListScrolling, isUserBrowsingLyrics, selectionMode) {
+      if (isUserBrowsingLyrics && !isUserTouchingOrDragging && !isListScrolling && !selectionMode) {
+        delay(3_000L)
+        isUserBrowsingLyrics = false
+        manualSnapRequestTick++
+      }
+    }
+
+    suspend fun scrollActiveLineWithSpring(targetLyricIdx: Int, immediateFirstSnap: Boolean) {
+      if (!isSynced || targetLyricIdx < 0 || stableViewportHeightPx <= 0f) return
+      val listItemIdx = (targetLyricIdx + (if (showIntroDots) 1 else 0)).coerceAtLeast(0)
+      try {
+        val visible = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == listItemIdx }
+        if (immediateFirstSnap && visible == null) {
+          listState.scrollToItem(listItemIdx, -focalTopPx.roundToInt())
+          runCatching {
+            Log.d(TAG_LYRICS, "initialSnap listItem=$listItemIdx focalTopPx=$focalTopPx")
           }
-        } catch (e: CancellationException) {
-          throw e
-        } catch (_: Throwable) {
+          return
         }
+
+        if (visible != null) {
+          val delta = visible.offset - focalTopPx
+          if (abs(delta) > 4f) {
+            runCatching {
+              Log.d(TAG_LYRICS, "animateScrollBy listItem=$listItemIdx delta=$delta focalTopPx=$focalTopPx")
+            }
+            listState.animateScrollBy(
+              value = delta,
+              animationSpec = spring(dampingRatio = 0.88f, stiffness = 82f),
+            )
+          }
+        } else {
+          // Far offscreen: pre-position near target cleanly then finish via spring animateScrollBy
+          val firstVisIdx = listState.firstVisibleItemIndex
+          val preJumpIdx =
+            if (listItemIdx > firstVisIdx) (listItemIdx - 2).coerceAtLeast(0)
+            else (listItemIdx + 1).coerceAtMost(lines.lastIndex.coerceAtLeast(0))
+          listState.scrollToItem(preJumpIdx, 0)
+          val measuredAfter = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == listItemIdx }
+          if (measuredAfter != null) {
+            val delta = measuredAfter.offset - focalTopPx
+            runCatching {
+              Log.d(TAG_LYRICS, "jumpThenSpring animateScrollBy listItem=$listItemIdx delta=$delta")
+            }
+            listState.animateScrollBy(
+              value = delta,
+              animationSpec = spring(dampingRatio = 0.86f, stiffness = 88f),
+            )
+          } else {
+            listState.scrollToItem(listItemIdx, -focalTopPx.roundToInt())
+          }
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (t: Throwable) {
+        runCatching { Log.w(TAG_LYRICS, "Lyrics scroll degraded cleanly", t) }
+      }
+    }
+
+    LaunchedEffect(activeIndex, isUserBrowsingLyrics, selectionMode, isSynced, stableViewportHeightPx, manualSnapRequestTick) {
+      if (isSynced && activeIndex >= 0 && !isUserBrowsingLyrics && !selectionMode && stableViewportHeightPx > 0f) {
+        val isFirst = !hasInitialSyncedScroll
+        hasInitialSyncedScroll = true
+        scrollActiveLineWithSpring(activeIndex, immediateFirstSnap = isFirst)
       }
     }
 
@@ -338,17 +493,35 @@ fun AppleMusicLyricsView(
         )
       }
     } else {
+      val lineSpacingDp = config.lineSpacingDp.coerceIn(14f, 44f).dp
       LazyColumn(
         state = listState,
         modifier =
           Modifier
             .fillMaxSize()
-            .pointerInput(Unit) {
-              awaitPointerEventScope {
+            .pointerInput(lyrics) {
+              val touchSlop = viewConfiguration.touchSlop
+              awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val startPos = down.position
+                var dragging = false
                 while (true) {
                   val event = awaitPointerEvent(PointerEventPass.Initial)
-                  if (event.changes.any { it.pressed }) {
+                  val activePointer = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                  if (activePointer == null || !activePointer.pressed) {
+                    if (dragging) {
+                      isUserTouchingOrDragging = false
+                      idleInteractionTick++
+                    }
+                    break
+                  }
+                  val movedDist = hypot(activePointer.position.x - startPos.x, activePointer.position.y - startPos.y)
+                  if (!dragging && movedDist > touchSlop) {
+                    dragging = true
+                    isUserTouchingOrDragging = true
                     isUserBrowsingLyrics = true
+                    idleInteractionTick++
+                  } else if (dragging) {
                     idleInteractionTick++
                   }
                 }
@@ -361,16 +534,16 @@ fun AppleMusicLyricsView(
                 brush =
                   Brush.verticalGradient(
                     0.0f to Color.Transparent,
-                    0.08f to Color.Black,
-                    0.85f to Color.Black,
+                    0.06f to Color.Black,
+                    0.90f to Color.Black,
                     1.0f to Color.Transparent,
                   ),
                 blendMode = BlendMode.DstIn,
               )
             }
             .testTag("lyrics_lazy_column"),
-        contentPadding = PaddingValues(top = 42.dp, bottom = 156.dp, start = 2.dp, end = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(config.lineSpacingDp.coerceAtLeast(22f).dp),
+        contentPadding = PaddingValues(top = 36.dp, bottom = 56.dp, start = 2.dp, end = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(lineSpacingDp),
       ) {
         if (showIntroDots) {
           item(key = "intro_interlude") {
@@ -394,50 +567,66 @@ fun AppleMusicLyricsView(
             }
           val isSelected = selectedLineIds.contains(line.id)
 
-          // AMLL Progressive Depth-of-Field blur: 0dp active -> 2.5dp -> 5.0dp -> 7.8dp
-          val targetBlurDp =
-            when {
-              isActive || blurSuppressed -> 0.dp
-              distance == 1 -> minOf(2.5f, config.maxBlurDp).coerceAtLeast(0f).dp
-              distance == 2 -> minOf(5.0f, config.maxBlurDp).coerceAtLeast(0f).dp
-              else -> minOf(7.8f, config.maxBlurDp).coerceAtLeast(0f).dp
-            }
+          val blurTier = computeQuantizedBlurTier(distance, isActive, blurSuppressed, config.maxBlurDp)
+          val lineRenderEffect = quantizedBlurEffects[blurTier]
 
-          val animatedBlurRaw by
-            animateDpAsState(
-              targetValue = targetBlurDp,
-              animationSpec = spring(dampingRatio = 0.88f, stiffness = 220f),
-              label = "lyricBlur",
-            )
-          val animatedBlur = animatedBlurRaw.coerceAtLeast(0.dp)
-
-          // Inactive lines fade cleanly so blurred lines stay legible without harshness
           val targetAlpha =
             when {
               selectionMode && isSelected -> 1f
               selectionMode -> 0.36f
               isActive || blurSuppressed -> 1f
-              distance == 1 -> 0.50f
-              distance == 2 -> 0.32f
-              else -> 0.18f
+              distance == 1 -> 0.54f
+              distance == 2 -> 0.36f
+              distance <= 6 -> 0.22f
+              else -> 0.14f
+            }.coerceIn(0f, 1f)
+
+          val targetScale =
+            if (isActive && isSynced) {
+              config.syllableScaleBoost.coerceIn(1.0f, 1.08f)
+            } else {
+              0.96f
             }
 
-          val animatedAlphaRaw by
-            animateFloatAsState(
-              targetValue = targetAlpha,
-              animationSpec = spring(dampingRatio = 0.84f, stiffness = 240f),
-              label = "lyricAlpha",
-            )
-          val animatedAlpha = animatedAlphaRaw.coerceIn(0f, 1f)
+          // Zero-recomposition draw-phase Animatables updated cleanly inside LaunchedEffects
+          val alphaAnim = remember { Animatable(targetAlpha) }
+          val scaleAnim = remember { Animatable(targetScale) }
+          val cascadeOffsetAnim = remember { Animatable(0f) }
 
-          // dokar3/amlv + AMLL subtle focus scale on active line
-          val targetScaleRaw by
-            animateFloatAsState(
-              targetValue = if (isActive && isSynced) config.syllableScaleBoost.coerceIn(1.0f, 1.08f) else 0.95f,
-              animationSpec = spring(dampingRatio = config.syllableSpringDamping.coerceIn(0.45f, 1.0f), stiffness = 240f),
-              label = "lyricLineScale",
+          LaunchedEffect(targetAlpha) {
+            alphaAnim.animateTo(
+              targetValue = targetAlpha,
+              animationSpec = spring(dampingRatio = 0.86f, stiffness = 260f),
             )
-          val targetScale = targetScaleRaw.coerceIn(0.85f, 1.15f)
+          }
+
+          LaunchedEffect(targetScale, config.syllableSpringDamping) {
+            scaleAnim.animateTo(
+              targetValue = targetScale,
+              animationSpec =
+                spring(
+                  dampingRatio = config.syllableSpringDamping.coerceIn(0.45f, 1.0f),
+                  stiffness = 260f,
+                ),
+            )
+          }
+
+          // AMLL distance-cascaded spring ripple when activeIndex steps forward/backward
+          val cascadeDisplacementPx = with(density) { 8.dp.toPx() }
+          LaunchedEffect(cascadeRevision) {
+            if (cascadeRevision > 0 && isSynced && !blurSuppressed && distance <= 7) {
+              val delayMs = (distance * 20L).coerceIn(0L, 140L)
+              val impulse = lastScrollDirection * (cascadeDisplacementPx + distance * 2.5f)
+              cascadeOffsetAnim.snapTo(impulse.coerceIn(-42f, 42f))
+              if (delayMs > 0L) delay(delayMs)
+              cascadeOffsetAnim.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(dampingRatio = 0.80f, stiffness = 210f),
+              )
+            } else if (cascadeOffsetAnim.value != 0f) {
+              cascadeOffsetAnim.snapTo(0f)
+            }
+          }
 
           val horizontalAlignment =
             when (line.agent) {
@@ -462,22 +651,19 @@ fun AppleMusicLyricsView(
                   mod
                 }
               }
-              .let { mod ->
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && animatedBlur > 0.25.dp) {
-                  mod.blur(radius = animatedBlur, edgeTreatment = BlurredEdgeTreatment.Unbounded)
-                } else {
-                  mod
-                }
-              }
-              .alpha(animatedAlpha)
               .graphicsLayer {
-                scaleX = targetScale
-                scaleY = targetScale
+                clip = false
+                alpha = alphaAnim.value.coerceIn(0f, 1f)
+                val sc = scaleAnim.value.coerceIn(0.85f, 1.15f)
+                scaleX = sc
+                scaleY = sc
+                translationY = cascadeOffsetAnim.value
                 transformOrigin =
                   TransformOrigin(
                     if (line.agent == LyricAgent.DUET_OPPOSITE) 1f else 0f,
                     0.5f,
                   )
+                renderEffect = lineRenderEffect
               }
               .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -487,8 +673,13 @@ fun AppleMusicLyricsView(
                     if (isSelected) selectedLineIds.remove(line.id) else selectedLineIds.add(line.id)
                   } else if (isSynced) {
                     isUserBrowsingLyrics = false
+                    isUserTouchingOrDragging = false
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onSeekToMs((line.startMs - trackOffsetMs).coerceAtLeast(0L))
+                    val targetMs = (line.startMs - trackOffsetMs).coerceAtLeast(0L)
+                    onSeekToMs(targetMs)
+                    scope.launch {
+                      scrollActiveLineWithSpring(idx, immediateFirstSnap = false)
+                    }
                   }
                 },
                 onLongClick = {
@@ -505,12 +696,13 @@ fun AppleMusicLyricsView(
               horizontalAlignment = horizontalAlignment,
             ) {
               val weight = FontWeight(config.fontWeightValue.coerceIn(400, 900))
+              val clampedFontSize = config.fontSizeSp.coerceIn(18f, 44f)
               val mainStyle =
                 TextStyle(
                   fontFamily = customFontFamily,
-                  fontSize = config.fontSizeSp.coerceIn(18f, 44f).sp,
+                  fontSize = clampedFontSize.sp,
                   fontWeight = weight,
-                  lineHeight = (config.fontSizeSp.coerceIn(18f, 44f) * 1.24f).sp,
+                  lineHeight = (clampedFontSize * 1.24f).sp,
                   letterSpacing = (-0.35).sp,
                   textAlign = textAlign,
                 )
@@ -529,12 +721,12 @@ fun AppleMusicLyricsView(
                     if (isActive && isSynced) {
                       mainStyle.copy(
                         fontWeight = FontWeight.Bold,
-                        shadow = Shadow(color = baseFg.copy(alpha = 0.28f), blurRadius = 14f),
+                        shadow = Shadow(color = baseFg.copy(alpha = 0.30f), blurRadius = 16f),
                       )
                     } else {
                       mainStyle.copy(fontWeight = FontWeight.Bold)
                     },
-                  color = if (isActive) baseFg else baseFg.copy(alpha = 0.84f),
+                  color = if (isActive) baseFg else baseFg.copy(alpha = 0.86f),
                 )
               }
 
@@ -542,7 +734,7 @@ fun AppleMusicLyricsView(
                 Text(
                   text = "(${line.backingText})",
                   fontFamily = customFontFamily,
-                  fontSize = (config.fontSizeSp * 0.76f).sp,
+                  fontSize = (clampedFontSize * 0.76f).sp,
                   fontWeight = FontWeight.Medium,
                   color = baseFg.copy(alpha = if (isActive) 0.76f else 0.48f),
                   textAlign = textAlign,
@@ -550,7 +742,7 @@ fun AppleMusicLyricsView(
                 )
               }
 
-              val subFontSize = (config.fontSizeSp * config.subLineScale).sp
+              val subFontSize = (clampedFontSize * config.subLineScale.coerceIn(0.45f, 0.9f)).sp
               val subColor = baseFg.copy(alpha = if (isActive) 0.82f else 0.50f)
               when (config.textOrder) {
                 LyricTextOrder.ORIGINAL_TRANSLIT_TRANSLATION -> {
@@ -617,6 +809,30 @@ fun AppleMusicLyricsView(
           }
         }
       }
+    }
+
+    // Floating "回到当前歌词" capsule while user manually browses lyrics
+    AnimatedVisibility(
+      visible = isUserBrowsingLyrics && isSynced && activeIndex >= 0 && !selectionMode,
+      enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 },
+      exit = fadeOut(tween(160)) + slideOutVertically(tween(180)) { it / 2 },
+      modifier =
+        Modifier
+          .align(Alignment.BottomCenter)
+          .padding(bottom = 10.dp),
+    ) {
+      LiquidGlassPillButton(
+        text = labels.backToCurrent,
+        icon = Icons.Rounded.MyLocation,
+        isDarkTheme = isDarkTheme,
+        highlighted = false,
+        modifier = Modifier.testTag("back_to_current_lyric_btn"),
+        onClick = {
+          isUserBrowsingLyrics = false
+          isUserTouchingOrDragging = false
+          manualSnapRequestTick++
+        },
+      )
     }
 
     // Transient quote card action bar ONLY shown when the user explicitly long-presses to select lines
@@ -726,6 +942,7 @@ private data class SyllableVisualSlice(
   val clipRight: Float,
   val lineTop: Float,
   val lineBottom: Float,
+  val sliceLayout: TextLayoutResult?,
 )
 
 private data class MeasuredKaraokeLine(
@@ -733,10 +950,6 @@ private data class MeasuredKaraokeLine(
   val slices: List<SyllableVisualSlice>,
 )
 
-/**
- * Aligns syllables against `line.text` while guaranteeing proper whitespace between English tokens
- * so words never visually concatenate even if an external parser omitted trailing spaces on spans.
- */
 private fun buildAlignedSyllables(line: LyricLine): Pair<String, List<AlignedSyllableToken>> {
   val rawSyllables = line.syllables.filter { it.text.isNotEmpty() }
   if (rawSyllables.isEmpty()) {
@@ -763,7 +976,7 @@ private fun buildAlignedSyllables(line: LyricLine): Pair<String, List<AlignedSyl
   var cursorInLineText = 0
 
   rawSyllables.forEachIndexed { index, syl: LyricSyllable ->
-    var chunk = syl.text
+    val chunk = syl.text
     if (needsGapRecovery && index > 0 && builder.isNotEmpty() && !builder.endsWith(' ') && !chunk.startsWith(' ')) {
       val searchAt = cursorInLineText.coerceIn(0, line.text.length)
       val matchedIdx = line.text.indexOf(chunk, startIndex = searchAt)
@@ -808,8 +1021,11 @@ private fun isLatinWordBoundary(prev: Char, next: Char): Boolean {
 private fun buildVisualSlices(
   layoutResult: TextLayoutResult,
   tokens: List<AlignedSyllableToken>,
-  fullTextLength: Int,
+  fullText: String,
+  textMeasurer: TextMeasurer,
+  boldStyle: TextStyle,
 ): List<SyllableVisualSlice> {
+  val fullTextLength = fullText.length
   if (layoutResult.lineCount <= 0 || tokens.isEmpty() || fullTextLength <= 0) return emptyList()
   val result = mutableListOf<SyllableVisualSlice>()
 
@@ -849,6 +1065,21 @@ private fun buildVisualSlices(
       val clipLeft = if (idxInRow == 0) visLeft - 10f else visLeft
       val clipRight = if (idxInRow == rowTokens.lastIndex) visRight + 14f else visRight
 
+      // Pre-measure isolated glyph segment for unclipped organic radial shadow glow (no rectangular blur box!)
+      val segText = fullText.substring(segStart, segEnd)
+      val segLayout =
+        if (segText.isNotBlank()) {
+          runCatching {
+            textMeasurer.measure(
+              text = segText,
+              style = boldStyle.copy(textAlign = TextAlign.Start),
+              softWrap = false,
+            )
+          }.getOrNull()
+        } else {
+          null
+        }
+
       result.add(
         SyllableVisualSlice(
           startMs = tok.startMs,
@@ -860,6 +1091,7 @@ private fun buildVisualSlices(
           clipRight = maxOf(clipRight, clipLeft + 2f),
           lineTop = lineTop,
           lineBottom = lineBottom,
+          sliceLayout = segLayout,
         )
       )
     }
@@ -869,10 +1101,10 @@ private fun buildVisualSlices(
 }
 
 /**
- * 60fps AMLL + Shiny `LyricInk` + Halcyon GPU-accelerated syllable karaoke renderer:
- * - Zero composition/layout inside 60fps frame ticks (`TextMeasurer.measure` runs only on line/width change).
- * - Smooth per-syllable horizontal alpha gradient wipe (`saveLayer` + `BlendMode.DstIn`).
- * - Subtle Halcyon upward word lift (`max(textSizePx * 0.055f, 4.5f)`) + luminous glow on sustained active words.
+ * 120fps AMLL + Shiny `LyricInk` + Halcyon GPU-accelerated syllable karaoke renderer:
+ * - Zero composition/layout inside frame ticks (`TextMeasurer.measure` runs only on line/width change).
+ * - Glyph-exact active word glow drawn with isolated `sliceLayout` and NO rectangular clip boundary.
+ * - Smooth per-syllable horizontal alpha gradient wipe (`saveLayer` + `BlendMode.DstIn`) + Halcyon upward lift.
  */
 @Composable
 private fun SyllableProgressLine(
@@ -902,14 +1134,20 @@ private fun SyllableProgressLine(
           )
         MeasuredKaraokeLine(
           layoutResult = layout,
-          slices = buildVisualSlices(layout, tokens, alignedText.length),
+          slices = buildVisualSlices(layout, tokens, alignedText, textMeasurer, boldStyle),
         )
       }
 
-    val canvasHeightDp = with(density) { (measured.layoutResult.size.height.toFloat() + topPadPx * 2f).toDp() }
+    val canvasHeightDp = with(density) { (measured.layoutResult.size.height.toFloat() + topPadPx * 2f).toDp() }.coerceAtLeast(1.dp)
     val dimFg = baseFg.copy(alpha = 0.34f)
 
-    Canvas(modifier = Modifier.fillMaxWidth().height(canvasHeightDp)) {
+    Canvas(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .height(canvasHeightDp)
+          .graphicsLayer { clip = false },
+    ) {
       val posMs = positionProvider()
       translate(left = 0f, top = topPadPx) {
         if (measured.slices.isEmpty()) {
@@ -917,6 +1155,33 @@ private fun SyllableProgressLine(
           return@translate
         }
 
+        // Pass 1 (Unclipped Glyph Glow): avoids rectangular blur box artifacts completely
+        for (slice in measured.slices) {
+          val spanMs = (slice.endMs - slice.startMs).coerceAtLeast(1L).toFloat()
+          val rawFrac = ((posMs - slice.startMs).toFloat() / spanMs).coerceIn(0f, 1f)
+          if (rawFrac <= 0f) continue
+
+          val activeWave = if (rawFrac < 1f) sin(rawFrac * PI).toFloat() else 0f
+          val liftPx = -liftAmplitudePx * activeWave
+          val glowAlpha =
+            when {
+              rawFrac < 1f -> (0.24f + 0.34f * activeWave).coerceIn(0f, 0.62f)
+              slice.isSustained && posMs >= slice.endMs && posMs - slice.endMs < 360L ->
+                (1f - (posMs - slice.endMs) / 360f).coerceIn(0f, 1f) * 0.44f
+              else -> 0f
+            }
+
+          if (glowAlpha > 0.02f && slice.sliceLayout != null) {
+            drawText(
+              textLayoutResult = slice.sliceLayout,
+              topLeft = Offset(slice.visualLeft, slice.lineTop + liftPx),
+              color = baseFg.copy(alpha = glowAlpha),
+              shadow = Shadow(color = baseFg.copy(alpha = 0.86f), blurRadius = 22f),
+            )
+          }
+        }
+
+        // Pass 2: Sharp glyph sweep & Halcyon upward lift per syllable
         for (slice in measured.slices) {
           val spanMs = (slice.endMs - slice.startMs).coerceAtLeast(1L).toFloat()
           val rawFrac = ((posMs - slice.startMs).toFloat() / spanMs).coerceIn(0f, 1f)
@@ -939,35 +1204,12 @@ private fun SyllableProgressLine(
                 }
 
                 rawFrac >= 1f -> {
-                  val tailGlowAlpha =
-                    if (slice.isSustained && posMs >= slice.endMs && posMs - slice.endMs < 360L) {
-                      (1f - (posMs - slice.endMs) / 360f).coerceIn(0f, 1f) * 0.48f
-                    } else {
-                      0f
-                    }
-                  if (tailGlowAlpha > 0.02f) {
-                    drawText(
-                      textLayoutResult = measured.layoutResult,
-                      color = baseFg.copy(alpha = tailGlowAlpha),
-                      shadow = Shadow(color = baseFg.copy(alpha = 0.85f), blurRadius = 22f),
-                    )
-                  }
                   drawText(textLayoutResult = measured.layoutResult, color = baseFg)
                 }
 
                 else -> {
-                  // Luminous glow bloom behind sustained/active syllable (matching Apple Music active word glow)
-                  val glowAlpha = (0.26f + 0.34f * activeWave).coerceIn(0f, 0.65f)
-                  drawText(
-                    textLayoutResult = measured.layoutResult,
-                    color = baseFg.copy(alpha = glowAlpha),
-                    shadow = Shadow(color = baseFg.copy(alpha = 0.90f), blurRadius = 22f),
-                  )
-
-                  // Unsung dim layer
                   drawText(textLayoutResult = measured.layoutResult, color = dimFg)
 
-                  // Smooth feather horizontal sweep layer masked with DstIn
                   val sliceWidth = (slice.visualRight - slice.visualLeft).coerceAtLeast(2f)
                   val sweepX = slice.visualLeft + sliceWidth * rawFrac
                   val feather = minOf(sliceWidth * 0.36f, liftAmplitudePx * 9f).coerceAtLeast(6f)
@@ -992,7 +1234,11 @@ private fun SyllableProgressLine(
                         endX = gradEnd,
                       ),
                     topLeft = Offset(slice.clipLeft, slice.lineTop - 6f),
-                    size = Size((slice.clipRight - slice.clipLeft).coerceAtLeast(1f), (slice.lineBottom - slice.lineTop + 12f).coerceAtLeast(1f)),
+                    size =
+                      Size(
+                        (slice.clipRight - slice.clipLeft).coerceAtLeast(1f),
+                        (slice.lineBottom - slice.lineTop + 12f).coerceAtLeast(1f),
+                      ),
                     blendMode = BlendMode.DstIn,
                   )
                   drawContext.canvas.restore()

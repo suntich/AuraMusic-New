@@ -38,6 +38,7 @@ data class AlbumMeshPalette(
   val secondary: Color = Color(0xFF3E2A78),
   val tertiary: Color = Color(0xFF1A4F7A),
   val quaternary: Color = Color(0xFF5D266A),
+  val bottomEdge: Color = primary,
 )
 
 object AlbumPaletteExtractor {
@@ -150,6 +151,9 @@ object AlbumPaletteExtractor {
       }
     }
 
+    // Sample dominant tone of the bottom ~15% strip of artwork so immersive cover fades into matching color
+    val bottomEdgeSeed = sampleBottomStripHsl(safeBmp, w, h)
+
     val result =
       if (seedHsls.isEmpty()) {
         // Pure monochrome artwork: rich deep midnight sapphire / violet aurora
@@ -167,20 +171,21 @@ object AlbumPaletteExtractor {
           seedHsls.add(floatArrayOf((anchor[0] + offsetDeg + 360f) % 360f, anchor[1], anchor[2]))
         }
 
+        val edgeSeed = bottomEdgeSeed ?: seedHsls[0]
         if (isDarkTheme) {
-          AlbumMeshPalette(
-            primary = purifyHslColor(seedHsls[0][0], seedHsls[0][1], targetSatMin = 0.58f, targetSatMax = 0.85f, targetLight = 0.34f, minLight = 0.22f, maxLight = 0.42f),
-            secondary = purifyHslColor(seedHsls[1][0], seedHsls[1][1], targetSatMin = 0.55f, targetSatMax = 0.82f, targetLight = 0.26f, minLight = 0.20f, maxLight = 0.38f),
-            tertiary = purifyHslColor(seedHsls[2][0], seedHsls[2][1], targetSatMin = 0.55f, targetSatMax = 0.84f, targetLight = 0.31f, minLight = 0.20f, maxLight = 0.40f),
-            quaternary = purifyHslColor(seedHsls[3][0], seedHsls[3][1], targetSatMin = 0.55f, targetSatMax = 0.80f, targetLight = 0.24f, minLight = 0.20f, maxLight = 0.36f),
-          )
+          val p = purifyHslColor(seedHsls[0][0], seedHsls[0][1], targetSatMin = 0.58f, targetSatMax = 0.85f, targetLight = 0.34f, minLight = 0.22f, maxLight = 0.42f)
+          val s = purifyHslColor(seedHsls[1][0], seedHsls[1][1], targetSatMin = 0.55f, targetSatMax = 0.82f, targetLight = 0.26f, minLight = 0.20f, maxLight = 0.38f)
+          val t = purifyHslColor(seedHsls[2][0], seedHsls[2][1], targetSatMin = 0.55f, targetSatMax = 0.84f, targetLight = 0.31f, minLight = 0.20f, maxLight = 0.40f)
+          val q = purifyHslColor(seedHsls[3][0], seedHsls[3][1], targetSatMin = 0.55f, targetSatMax = 0.80f, targetLight = 0.24f, minLight = 0.20f, maxLight = 0.36f)
+          val edge = purifyHslColor(edgeSeed[0], edgeSeed[1], targetSatMin = 0.48f, targetSatMax = 0.78f, targetLight = 0.22f, minLight = 0.16f, maxLight = 0.34f)
+          AlbumMeshPalette(primary = p, secondary = s, tertiary = t, quaternary = q, bottomEdge = edge)
         } else {
-          AlbumMeshPalette(
-            primary = purifyHslColor(seedHsls[0][0], seedHsls[0][1], targetSatMin = 0.55f, targetSatMax = 0.78f, targetLight = 0.68f, minLight = 0.60f, maxLight = 0.78f),
-            secondary = purifyHslColor(seedHsls[1][0], seedHsls[1][1], targetSatMin = 0.52f, targetSatMax = 0.74f, targetLight = 0.72f, minLight = 0.62f, maxLight = 0.80f),
-            tertiary = purifyHslColor(seedHsls[2][0], seedHsls[2][1], targetSatMin = 0.52f, targetSatMax = 0.76f, targetLight = 0.70f, minLight = 0.62f, maxLight = 0.80f),
-            quaternary = purifyHslColor(seedHsls[3][0], seedHsls[3][1], targetSatMin = 0.50f, targetSatMax = 0.72f, targetLight = 0.74f, minLight = 0.64f, maxLight = 0.82f),
-          )
+          val p = purifyHslColor(seedHsls[0][0], seedHsls[0][1], targetSatMin = 0.55f, targetSatMax = 0.78f, targetLight = 0.68f, minLight = 0.60f, maxLight = 0.78f)
+          val s = purifyHslColor(seedHsls[1][0], seedHsls[1][1], targetSatMin = 0.52f, targetSatMax = 0.74f, targetLight = 0.72f, minLight = 0.62f, maxLight = 0.80f)
+          val t = purifyHslColor(seedHsls[2][0], seedHsls[2][1], targetSatMin = 0.52f, targetSatMax = 0.76f, targetLight = 0.70f, minLight = 0.62f, maxLight = 0.80f)
+          val q = purifyHslColor(seedHsls[3][0], seedHsls[3][1], targetSatMin = 0.50f, targetSatMax = 0.72f, targetLight = 0.74f, minLight = 0.64f, maxLight = 0.82f)
+          val edge = purifyHslColor(edgeSeed[0], edgeSeed[1], targetSatMin = 0.45f, targetSatMax = 0.72f, targetLight = 0.70f, minLight = 0.60f, maxLight = 0.80f)
+          AlbumMeshPalette(primary = p, secondary = s, tertiary = t, quaternary = q, bottomEdge = edge)
         }
       }
 
@@ -189,6 +194,35 @@ object AlbumPaletteExtractor {
       paletteCache[fullKey] = result
     }
     return result
+  }
+
+  private fun sampleBottomStripHsl(bmp: Bitmap, w: Int, h: Int): FloatArray? {
+    val startY = ((h * 0.84f).toInt()).coerceIn(0, (h - 1).coerceAtLeast(0))
+    val stepX = (w / 24).coerceAtLeast(1)
+    val stepY = ((h - startY) / 8).coerceAtLeast(1)
+    val hsl = FloatArray(3)
+    var sinSum = 0.0
+    var cosSum = 0.0
+    var satSum = 0.0
+    var lightSum = 0.0
+    var weightSum = 0.0
+    for (y in startY until h step stepY) {
+      for (x in 0 until w step stepX) {
+        val px = bmp.getPixel(x, y)
+        if (((px ushr 24) and 0xFF) < 128) continue
+        ColorUtils.colorToHSL(px, hsl)
+        val wPx = (hsl[1].coerceAtLeast(0.12f)).toDouble()
+        val rad = Math.toRadians(hsl[0].toDouble())
+        sinSum += sin(rad) * wPx
+        cosSum += cos(rad) * wPx
+        satSum += hsl[1] * wPx
+        lightSum += hsl[2] * wPx
+        weightSum += wPx
+      }
+    }
+    if (weightSum <= 0.0) return null
+    val avgHue = ((Math.toDegrees(kotlin.math.atan2(sinSum, cosSum)) + 360.0) % 360.0).toFloat()
+    return floatArrayOf(avgHue, (satSum / weightSum).toFloat(), (lightSum / weightSum).toFloat())
   }
 
   private fun hueDistance(a: Float, b: Float): Float {
@@ -234,6 +268,7 @@ fun MeshGradientBackground(
   val c1 by animateColorAsState(palette.secondary, animationSpec = tween(800, easing = FastOutSlowInEasing), label = "meshC1")
   val c2 by animateColorAsState(palette.tertiary, animationSpec = tween(800, easing = FastOutSlowInEasing), label = "meshC2")
   val c3 by animateColorAsState(palette.quaternary, animationSpec = tween(800, easing = FastOutSlowInEasing), label = "meshC3")
+  val cBottom by animateColorAsState(palette.bottomEdge, animationSpec = tween(800, easing = FastOutSlowInEasing), label = "meshCBottom")
 
   val smoothedEnergy by animateFloatAsState(
     targetValue = if (isPlaying) audioEnergy.coerceIn(0f, 1f) else 0f,
@@ -328,20 +363,31 @@ fun MeshGradientBackground(
           if (!ok) {
             drawRect(if (isDarkTheme) Color(0xFF070911) else Color(0xFFF3F5FA))
           }
+          drawRect(
+            brush =
+              Brush.verticalGradient(
+                0.00f to Color.Transparent,
+                0.42f to Color.Transparent,
+                0.56f to cBottom.copy(alpha = if (isDarkTheme) 0.24f else 0.16f),
+                0.76f to cBottom.copy(alpha = if (isDarkTheme) 0.40f else 0.26f),
+                1.00f to (if (isDarkTheme) cBottom.copy(alpha = 0.28f) else cBottom.copy(alpha = 0.18f)),
+              ),
+          )
           if (isDarkTheme) {
             drawRect(
               brush =
                 Brush.verticalGradient(
                   colors =
                     listOf(
-                      Color.Black.copy(alpha = 0.16f),
+                      Color.Black.copy(alpha = 0.14f),
                       Color.Black.copy(alpha = 0.10f),
                       Color.Black.copy(alpha = 0.34f),
                     ),
                 ),
             )
           }
-          drawRect(brush = grainBrush, alpha = if (isDarkTheme) 0.45f else 0.28f)
+          // Subtle blue/monochrome noise dithering prevents 8-bit gradient banding across large screens
+          drawRect(brush = grainBrush, alpha = if (isDarkTheme) 0.56f else 0.36f)
         }
       }
     } else {
@@ -388,15 +434,25 @@ fun MeshGradientBackground(
             ),
           radius = radius,
         )
+        drawRect(
+          brush =
+            Brush.verticalGradient(
+              0.00f to Color.Transparent,
+              0.42f to Color.Transparent,
+              0.56f to cBottom.copy(alpha = if (isDarkTheme) 0.24f else 0.16f),
+              0.76f to cBottom.copy(alpha = if (isDarkTheme) 0.40f else 0.26f),
+              1.00f to cBottom.copy(alpha = if (isDarkTheme) 0.28f else 0.18f),
+            ),
+        )
         if (isDarkTheme) {
           drawRect(
             brush =
               Brush.verticalGradient(
-                colors = listOf(Color.Black.copy(alpha = 0.16f), Color.Black.copy(alpha = 0.10f), Color.Black.copy(alpha = 0.34f)),
+                colors = listOf(Color.Black.copy(alpha = 0.14f), Color.Black.copy(alpha = 0.10f), Color.Black.copy(alpha = 0.34f)),
               ),
           )
         }
-        drawRect(brush = grainBrush, alpha = if (isDarkTheme) 0.45f else 0.28f)
+        drawRect(brush = grainBrush, alpha = if (isDarkTheme) 0.56f else 0.36f)
       }
     }
     content()

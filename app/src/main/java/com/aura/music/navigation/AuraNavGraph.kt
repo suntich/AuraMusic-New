@@ -94,6 +94,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
   val scanDetail by viewModel.scanDetail.collectAsStateWithLifecycle()
   val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
   val manualSearchResults by viewModel.manualSearchResults.collectAsStateWithLifecycle()
+  val manualSearchError by viewModel.manualSearchError.collectAsStateWithLifecycle()
   val isSearchingManualLyrics by viewModel.isSearchingManualLyrics.collectAsStateWithLifecycle()
   val sleepTimerRemainingMs by viewModel.sleepTimerRemainingMs.collectAsStateWithLifecycle()
   val sleepAtEndOfTrack by viewModel.sleepAtEndOfTrack.collectAsStateWithLifecycle()
@@ -517,6 +518,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
             isDarkTheme = isDark,
             plugins = plugins,
             manualSearchResults = manualSearchResults,
+            manualSearchError = manualSearchError,
             isSearchingManualLyrics = isSearchingManualLyrics,
             sleepTimerRemainingMs = sleepTimerRemainingMs,
             sleepAtEndOfTrack = sleepAtEndOfTrack,

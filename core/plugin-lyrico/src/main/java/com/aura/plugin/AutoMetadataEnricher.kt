@@ -88,36 +88,40 @@ class AutoMetadataEnricher(
       val wantCover = autoFetchCover && !hasLocalCover
 
       for (plugin in activePlugins) {
-        if (matchedLyrics == null && plugin.manifest.capabilities.contains("lyrics")) {
-          val songs = pluginManager.searchSongs(plugin, query.title, query.artist, query.album, preferredFormat)
-          val best = pickBestMatch(songs, query.title, query.artist, minMatchScore)
-          if (best != null) {
-            val lyricRes =
-              pluginManager.fetchLyrics(
-                plugin = plugin,
-                match = best,
-                title = query.title,
-                artist = query.artist,
-                album = query.album,
-                preferredFormat = preferredFormat,
-              )
-            val parsedAndRaw = parsePluginLyricResult(lyricRes, preferredFormat)
-            if (parsedAndRaw != null) {
-              matchedLyrics = parsedAndRaw.first
-              matchedRaw = parsedAndRaw.second
-              matchedPluginName = plugin.manifest.name
-            }
-            val coverUrl = lyricRes?.coverUrl?.takeIf { it.isNotBlank() } ?: best.coverUrl
-            if (wantCover && fetchedCoverBytes == null && !coverUrl.isNullOrBlank()) {
-              fetchedCoverBytes = downloadBytes(coverUrl)
+        if (matchedLyrics == null && plugin.manifest.supportsLyricsSearch()) {
+          runCatching {
+            val songs = pluginManager.searchSongs(plugin, query.title, query.artist, query.album, preferredFormat)
+            val best = pickBestMatch(songs, query.title, query.artist, minMatchScore)
+            if (best != null) {
+              val lyricRes =
+                pluginManager.fetchLyrics(
+                  plugin = plugin,
+                  match = best,
+                  title = query.title,
+                  artist = query.artist,
+                  album = query.album,
+                  preferredFormat = preferredFormat,
+                )
+              val parsedAndRaw = parsePluginLyricResult(lyricRes, preferredFormat)
+              if (parsedAndRaw != null) {
+                matchedLyrics = parsedAndRaw.first
+                matchedRaw = parsedAndRaw.second
+                matchedPluginName = plugin.manifest.name
+              }
+              val coverUrl = lyricRes?.coverUrl?.takeIf { it.isNotBlank() } ?: best.coverUrl
+              if (wantCover && fetchedCoverBytes == null && !coverUrl.isNullOrBlank()) {
+                fetchedCoverBytes = downloadBytes(coverUrl)
+              }
             }
           }
         }
 
-        if (wantCover && fetchedCoverBytes == null && plugin.manifest.capabilities.contains("cover")) {
-          val coverUrl = pluginManager.fetchCoverUrl(plugin, query.title, query.artist, query.album)
-          if (!coverUrl.isNullOrBlank()) {
-            fetchedCoverBytes = downloadBytes(coverUrl)
+        if (wantCover && fetchedCoverBytes == null && plugin.manifest.supportsCoverSearch()) {
+          runCatching {
+            val coverUrl = pluginManager.fetchCoverUrl(plugin, query.title, query.artist, query.album)
+            if (!coverUrl.isNullOrBlank()) {
+              fetchedCoverBytes = downloadBytes(coverUrl)
+            }
           }
         }
 
@@ -164,6 +168,21 @@ class AutoMetadataEnricher(
     preferredFormat: String = "ttml",
   ): List<PluginCandidateMatch> =
     pluginManager.searchAllEnabledPlugins(
+      title = title,
+      artist = artist,
+      album = album,
+      onlyPluginId = onlyPluginId,
+      preferredFormat = preferredFormat,
+    )
+
+  suspend fun searchManualCandidatesDetailed(
+    title: String,
+    artist: String,
+    album: String,
+    onlyPluginId: String? = null,
+    preferredFormat: String = "ttml",
+  ): PluginSearchReport =
+    pluginManager.searchAllEnabledPluginsDetailed(
       title = title,
       artist = artist,
       album = album,

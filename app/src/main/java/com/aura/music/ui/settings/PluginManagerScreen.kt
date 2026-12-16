@@ -672,7 +672,9 @@ fun PluginManagerScreen(
                       "[${fmtTag}] ${songs.size} · ${top.title} - ${top.artist}\n\n$preview"
                     }
                   },
-                  onFailure = { it.localizedMessage ?: "Error" },
+                  onFailure = { err ->
+                    "ERROR: ${err.localizedMessage ?: err.javaClass.simpleName}"
+                  },
                 )
             }
           },
@@ -767,6 +769,7 @@ private fun DynamicPluginConfigField(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
           field.options.forEach { opt ->
             val selected = currentValue == opt
+            val displayLabel = field.optionLabels[opt]?.takeIf { it.isNotBlank() } ?: opt
             Box(
               modifier =
                 Modifier
@@ -776,7 +779,7 @@ private fun DynamicPluginConfigField(
                   .padding(horizontal = 10.dp, vertical = 6.dp),
             ) {
               Text(
-                text = opt,
+                text = displayLabel,
                 color = if (selected) MaterialTheme.colorScheme.primary else fg.copy(alpha = 0.78f),
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                 fontSize = 12.sp,

@@ -371,11 +371,10 @@ class AutoMixAudioProcessor : BaseAudioProcessor() {
       inputBuffer.position(inputBuffer.limit())
     }
 
-    val halfWin = winLen / 2
+    val halfWin = (winLen / 2).coerceAtLeast(16)
     val synthesisHop = halfWin
     val analysisHop = max(16, (synthesisHop * tempoRatio).toInt())
-    val maxFramesOut = (ringBuffer.availableFrames / max(1, analysisHop) + 2) * synthesisHop
-    if (maxFramesOut <= 0) return
+    val maxFramesOut = ((ringBuffer.availableFrames / max(1, analysisHop) + 2) * synthesisHop).coerceIn(1, 65_536)
 
     val outBuf = replaceOutputBuffer(maxFramesOut * channels * 2)
     outBuf.order(ByteOrder.LITTLE_ENDIAN)

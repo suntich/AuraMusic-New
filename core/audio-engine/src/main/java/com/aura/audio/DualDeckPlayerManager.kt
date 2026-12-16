@@ -7,6 +7,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -25,6 +26,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.aura.automix.AudioFeatureStore
 import com.aura.automix.CamelotWheel
 import com.aura.automix.TrackAudioFeatures
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -38,6 +40,197 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.random.Random
+
+enum class AutoMixTransitionStrategy {
+  PHRASE_BEAT_MATCH,
+  FILTERED_FADE,
+  BEAT_CUT,
+  SHORT_CROSSFADE,
+  FIXED_CROSSFADE,
+  GAPLESS,
+}
+
+data class AutoMixPlan(
+  val strategy: AutoMixTransitionStrategy,
+  val durationMs: Long,
+  val incomingCueMs: Long = 0L,
+  val tempoRatio: Float = 1.0f,
+  val targetBpm: Double? = null,
+  val keyCompatible: Boolean = true,
+  val camelotLabel: String? = null,
+  val statusLabel: String,
+  val downgradeReason: String? = null,
+)
+
+object AutoMixPlanner {
+  fun chooseDownbeatCueMs(features: TrackAudioFeatures?, windowMs: Long = 8_000L): Long {
+    if (features == null) return 0L
+    val intro = chooseNonClashingCueMs(features, windowMs)
+    val beats = features.beatTimestampsMs
+    val downbeats = features.downbeatIndices
+    if (beats.isEmpty() || downbeats.isEmpty()) return intro.coerceAtLeast(0L)
+    val nearestDownbeatMs =
+      downbeats
+        .mapNotNull { idx -> beats.getOrNull(idx) }
+        .filter { it in 0L..16_000L }
+        .minByOrNull { abs(it - intro) }
+    return (nearestDownbeatMs ?: intro).coerceAtLeast(0L)
+  }
+
+  fun chooseNonClashingCueMs(features: TrackAudioFeatures, windowMs: Long): Long {
+    val intro = features.introCueMs.coerceAtLeast(0L)
+    val vocalClash =
+      features.vocalIntervals.any { v -> v.startMs <= intro + windowMs && v.endMs >= intro }
+    return if (vocalClash && intro > 2_000L) 0L else intro
+  }
+
+  fun plan(
+    curTrack: PlayableTrack,
+    nextTrack: PlayableTrack,
+    featA: TrackAudioFeatures?,
+    featB: TrackAudioFeatures?,
+    transitionMode: TransitionMode,
+    crossfadeSeconds: Int,
+    protectSameAlbumGapless: Boolean,
+    remainingMs: Long,
+  ): AutoMixPlan {
+    val safeRemaining = remainingMs.coerceAtLeast(800L)
+    val isSameAlbum =
+      protectSameAlbumGapless &&
+        curTrack.album.isNotBlank() &&
+        curTrack.album.equals(nextTrack.album, ignoreCase = true)
+
+    if (isSameAlbum || transitionMode == TransitionMode.GAPLESS_CUT) {
+      val reason = if (isSameAlbum) "同专辑连播保护，已保持无缝直切" else null
+      return AutoMixPlan(
+        strategy = AutoMixTransitionStrategy.GAPLESS,
+        durationMs = 0L,
+        statusLabel = reason ?: "无缝直切 (Gapless)",
+        downgradeReason = reason,
+      )
+    }
+
+    if (transitionMode == TransitionMode.FIXED_CROSSFADE) {
+      val dur = (crossfadeSeconds * 1000L).coerceIn(1_000L, 12_000L).coerceAtMost(safeRemaining)
+      return AutoMixPlan(
+        strategy = AutoMixTransitionStrategy.FIXED_CROSSFADE,
+        durationMs = dur,
+        statusLabel = "Crossfade · ${(dur / 1000L).coerceAtLeast(1L)}s 渐变过渡中",
+      )
+    }
+
+    val validA = featA != null && featA.hasReliableBpm && featA.bpm in 50.0..215.0
+    val validB = featB != null && featB.hasReliableBpm && featB.bpm in 50.0..215.0
+
+    if (featA == null || featB == null || !validA || !validB) {
+      val reason =
+        when {
+          !validA && !validB -> "未找到当前与下一首 BPM，已降级为淡入淡出"
+          !validA -> "未找到当前曲目 BPM，已降级为淡入淡出"
+          else -> "未找到下一首 BPM，已降级为滤波淡出"
+        }
+      return if (validA && featA != null && featA.beatTimestampsMs.size >= 4) {
+        AutoMixPlan(
+          strategy = AutoMixTransitionStrategy.FILTERED_FADE,
+          durationMs = minOf(safeRemaining, 3_500L).coerceAtLeast(1_000L),
+          incomingCueMs = 0L,
+          statusLabel = reason,
+          downgradeReason = reason,
+        )
+      } else {
+        AutoMixPlan(
+          strategy = AutoMixTransitionStrategy.SHORT_CROSSFADE,
+          durationMs = minOf(safeRemaining, 2_500L).coerceAtLeast(800L),
+          incomingCueMs = 0L,
+          statusLabel = if (!validA && !validB) "未找到 BPM，已降级为淡入淡出" else reason,
+          downgradeReason = reason,
+        )
+      }
+    }
+
+    val a = featA
+    val b = featB
+    val bpmA = a.bpm.coerceIn(55.0, 210.0)
+    val bpmB = b.bpm.coerceIn(55.0, 210.0)
+    val ratioCandidates = listOf(bpmA / bpmB, (bpmA * 2.0) / bpmB, (bpmA * 0.5) / bpmB)
+    val bestRatio = ratioCandidates.minByOrNull { abs(it - 1.0) } ?: 1.0
+    val bpmDiff = abs(bestRatio - 1.0)
+    val keyCompatible = CamelotWheel.isHarmonicCompatible(a.camelotKey, b.camelotKey)
+    val camelotStr = "${a.camelotKey} → ${b.camelotKey}"
+    val hasBeatGrids = a.beatTimestampsMs.size >= 4 && b.beatTimestampsMs.size >= 4
+
+    // Priority 1: Phrase-aligned beat-matched mix
+    if (bpmDiff <= 0.065 && hasBeatGrids) {
+      val cueMs = chooseDownbeatCueMs(b, windowMs = 8_000L)
+      val mixLabel =
+        buildString {
+          append("Auto Mix · 乐句节拍同步 ${bpmA.roundToInt()} BPM")
+          if (keyCompatible) append(" · ${b.camelotKey}")
+        }
+      return AutoMixPlan(
+        strategy = AutoMixTransitionStrategy.PHRASE_BEAT_MATCH,
+        durationMs = safeRemaining.coerceIn(4_000L, 10_000L),
+        incomingCueMs = cueMs,
+        tempoRatio = bestRatio.toFloat().coerceIn(0.935f, 1.065f),
+        targetBpm = bpmA,
+        keyCompatible = keyCompatible,
+        camelotLabel = camelotStr,
+        statusLabel = mixLabel,
+      )
+    }
+
+    // Priority 2: Filtered fade-out (when BPM delta is moderate or beat grid is partial)
+    if (bpmDiff <= 0.14) {
+      val reason =
+        if (!hasBeatGrids) {
+          "缺少完整节拍网格，已降级为滤波淡出"
+        } else {
+          "BPM 差值 (${bpmA.roundToInt()}→${bpmB.roundToInt()}) 过大，已降级为滤波淡出"
+        }
+      return AutoMixPlan(
+        strategy = AutoMixTransitionStrategy.FILTERED_FADE,
+        durationMs = minOf(safeRemaining, 4_500L).coerceAtLeast(2_000L),
+        incomingCueMs = chooseNonClashingCueMs(b, windowMs = 6_000L),
+        tempoRatio = 1.0f,
+        targetBpm = bpmB,
+        keyCompatible = keyCompatible,
+        camelotLabel = camelotStr,
+        statusLabel = reason,
+        downgradeReason = reason,
+      )
+    }
+
+    // Priority 3: Beat-aligned cut (when BPMs differ widely but both tracks have reliable beat grids)
+    if (hasBeatGrids) {
+      val reason = "BPM 跨度过大 (${bpmA.roundToInt()}→${bpmB.roundToInt()})，已降级为节拍对齐切换"
+      return AutoMixPlan(
+        strategy = AutoMixTransitionStrategy.BEAT_CUT,
+        durationMs = 360L,
+        incomingCueMs = chooseDownbeatCueMs(b, windowMs = 4_000L),
+        tempoRatio = 1.0f,
+        targetBpm = bpmB,
+        keyCompatible = keyCompatible,
+        camelotLabel = camelotStr,
+        statusLabel = reason,
+        downgradeReason = reason,
+      )
+    }
+
+    // Priority 4: Short crossfade
+    val reason = "BPM 跨度过大且无节拍网格，已降级为淡入淡出"
+    return AutoMixPlan(
+      strategy = AutoMixTransitionStrategy.SHORT_CROSSFADE,
+      durationMs = minOf(safeRemaining, 2_500L).coerceAtLeast(800L),
+      incomingCueMs = 0L,
+      tempoRatio = 1.0f,
+      targetBpm = bpmB,
+      keyCompatible = keyCompatible,
+      camelotLabel = camelotStr,
+      statusLabel = reason,
+      downgradeReason = reason,
+    )
+  }
+}
 
 enum class TransitionMode(val displayName: String, val description: String) {
   AUTO_MIX(
@@ -146,6 +339,8 @@ class DualDeckPlayerManager(private val context: Context) {
   private var desiredPlaying = false
   private var hasAudioFocus = false
   private var focusRequestObj: AudioFocusRequest? = null
+  private var pendingSeekTargetMs: Long = -1L
+  private var pendingSeekSetElapsedMs: Long = 0L
 
   var onActivePlayerChanged: ((ExoPlayer) -> Unit)? = null
   var trackUriResolver: (suspend (PlayableTrack) -> String?)? = null
@@ -439,6 +634,8 @@ class DualDeckPlayerManager(private val context: Context) {
 
   fun seekTo(positionMs: Long) {
     val clamped = positionMs.coerceAtLeast(0L)
+    pendingSeekTargetMs = clamped
+    pendingSeekSetElapsedMs = android.os.SystemClock.elapsedRealtime()
     activePlayer.seekTo(clamped)
     _positionMsFlow.value = clamped
     _state.value = _state.value.copy(positionMs = clamped)
@@ -680,7 +877,20 @@ class DualDeckPlayerManager(private val context: Context) {
           player.isPlaying ||
             (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING) ||
             (resolveTrackJob?.isActive == true && desiredPlaying)
-        val pos = player.currentPosition.coerceAtLeast(0L)
+        val rawPos = player.currentPosition.coerceAtLeast(0L)
+        val pendingTarget = pendingSeekTargetMs
+        val pos =
+          if (pendingTarget >= 0L) {
+            val ageMs = android.os.SystemClock.elapsedRealtime() - pendingSeekSetElapsedMs
+            if (abs(rawPos - pendingTarget) <= 350L || ageMs > 450L) {
+              pendingSeekTargetMs = -1L
+              rawPos
+            } else {
+              pendingTarget
+            }
+          } else {
+            rawPos
+          }
         val dur = player.duration.takeIf { it > 0L } ?: _state.value.currentTrack?.durationMs ?: 0L
         val rms = if (player.isPlaying) activeProcessor.rmsEnergy.value else 0f
 
@@ -689,7 +899,7 @@ class DualDeckPlayerManager(private val context: Context) {
         }
 
         val cur = _state.value
-        val coarsePosChanged = abs(cur.positionMs - pos) >= 1000L || !playing && cur.positionMs != pos
+        val coarsePosChanged = abs(cur.positionMs - pos) >= 1000L || (!playing && cur.positionMs != pos)
         if (coarsePosChanged || cur.durationMs != dur || cur.isPlaying != playing || abs(cur.audioEnergy - rms) > 0.015f) {
           _state.value =
             cur.copy(
@@ -711,34 +921,62 @@ class DualDeckPlayerManager(private val context: Context) {
   }
 
   private fun maybeTriggerDeckTransition(posMs: Long, durMs: Long) {
-    val st = _state.value
-    val curTrack = st.currentTrack ?: return
-    if (!st.isPlaying || durMs <= 14_000L || st.queue.size <= 1) return
-    if (isTransitionScheduledForTrackId == curTrack.id || transitionJob?.isActive == true) return
+    runCatching {
+      val st = _state.value
+      val curTrack = st.currentTrack ?: return
+      if (!st.isPlaying || durMs <= 14_000L || st.queue.size <= 1) return
+      if (st.repeatMode == RepeatMode.ONE) return
+      if (st.repeatMode == RepeatMode.OFF && !st.isShuffleEnabled && st.currentIndex >= st.queue.lastIndex) return
+      if (isTransitionScheduledForTrackId == curTrack.id || transitionJob?.isActive == true) return
 
-    val nextIdx = (st.currentIndex + 1) % st.queue.size
-    val nextTrack = st.queue[nextIdx]
+      val nextIdx = (st.currentIndex + 1) % st.queue.size
+      val nextTrack = st.queue[nextIdx]
 
-    // Album protection: keep gapless for sequential tracks on the same album
-    val isSameAlbum =
-      st.protectSameAlbumGapless &&
-        curTrack.album.isNotBlank() &&
-        curTrack.album.equals(nextTrack.album, ignoreCase = true)
+      val remainingMs = durMs - posMs
+      if (remainingMs < 1_000L) return
 
-    if (st.transitionMode == TransitionMode.GAPLESS_CUT || isSameAlbum) return
-
-    val leadTimeMs =
-      if (st.transitionMode == TransitionMode.AUTO_MIX) 12_000L
-      else (st.crossfadeSeconds * 1000L).coerceIn(1_000L, 12_000L)
-
-    val remainingMs = durMs - posMs
-    if (remainingMs in 1_000L..leadTimeMs) {
-      isTransitionScheduledForTrackId = curTrack.id
-      if (st.transitionMode == TransitionMode.AUTO_MIX) {
-        executeAutoMixTransition(curTrack, nextTrack, nextIdx, remainingMs)
-      } else {
-        executeFixedCrossfade(nextTrack, nextIdx, leadTimeMs)
+      if (st.transitionMode != TransitionMode.AUTO_MIX) {
+        val isSameAlbum =
+          st.protectSameAlbumGapless &&
+            curTrack.album.isNotBlank() &&
+            curTrack.album.equals(nextTrack.album, ignoreCase = true)
+        if (st.transitionMode == TransitionMode.GAPLESS_CUT || isSameAlbum) return
+        val leadTimeMs = (st.crossfadeSeconds * 1000L).coerceIn(1_000L, 12_000L)
+        if (remainingMs <= leadTimeMs) {
+          isTransitionScheduledForTrackId = curTrack.id
+          executeFixedCrossfade(nextTrack, nextIdx, leadTimeMs)
+        }
+        return
       }
+
+      val previewPlan =
+        AutoMixPlanner.plan(
+          curTrack = curTrack,
+          nextTrack = nextTrack,
+          featA = AudioFeatureStore.get(curTrack.id),
+          featB = AudioFeatureStore.get(nextTrack.id),
+          transitionMode = st.transitionMode,
+          crossfadeSeconds = st.crossfadeSeconds,
+          protectSameAlbumGapless = st.protectSameAlbumGapless,
+          remainingMs = remainingMs,
+        )
+      if (previewPlan.strategy == AutoMixTransitionStrategy.GAPLESS) return
+
+      val triggerWindowMs =
+        when (previewPlan.strategy) {
+          AutoMixTransitionStrategy.PHRASE_BEAT_MATCH -> 12_000L
+          AutoMixTransitionStrategy.FILTERED_FADE -> 5_500L
+          AutoMixTransitionStrategy.BEAT_CUT -> 2_800L
+          AutoMixTransitionStrategy.SHORT_CROSSFADE -> 3_000L
+          AutoMixTransitionStrategy.FIXED_CROSSFADE -> previewPlan.durationMs.coerceIn(1_000L, 12_000L)
+          AutoMixTransitionStrategy.GAPLESS -> 0L
+        }
+      if (remainingMs <= triggerWindowMs) {
+        isTransitionScheduledForTrackId = curTrack.id
+        executeAutoMixTransition(curTrack, nextTrack, nextIdx, remainingMs)
+      }
+    }.onFailure { err ->
+      runCatching { Log.w("AuraAutoMix", "maybeTriggerDeckTransition error guarded: ${err.message}") }
     }
   }
 
@@ -750,169 +988,487 @@ class DualDeckPlayerManager(private val context: Context) {
   ) {
     val featA = AudioFeatureStore.get(curTrack.id)
     val featB = AudioFeatureStore.get(nextTrack.id)
+    val st = _state.value
+    val plan =
+      AutoMixPlanner.plan(
+        curTrack = curTrack,
+        nextTrack = nextTrack,
+        featA = featA,
+        featB = featB,
+        transitionMode = st.transitionMode,
+        crossfadeSeconds = st.crossfadeSeconds,
+        protectSameAlbumGapless = st.protectSameAlbumGapless,
+        remainingMs = remainingMs,
+      )
 
-    if (featA == null || featB == null) {
-      // Fall back smoothly to 5s crossfade if tracks haven't been analyzed yet
-      executeFixedCrossfade(nextTrack, nextIdx, durationMs = minOf(5_000L, remainingMs))
-      return
+    if (plan.downgradeReason != null) {
+      runCatching { Log.w("AuraAutoMix", "AutoMix downgraded to ${plan.strategy}: ${plan.downgradeReason}") }
+    } else {
+      runCatching { Log.i("AuraAutoMix", "AutoMix executing ${plan.strategy}: ${plan.statusLabel}") }
     }
 
-    val bpmA = featA.bpm.coerceIn(55.0, 210.0)
-    val bpmB = featB.bpm.coerceIn(55.0, 210.0)
+    when (plan.strategy) {
+      AutoMixTransitionStrategy.GAPLESS -> {
+        isTransitionScheduledForTrackId = null
+        return
+      }
+      AutoMixTransitionStrategy.FIXED_CROSSFADE,
+      AutoMixTransitionStrategy.SHORT_CROSSFADE -> {
+        executeCrossfadeWithPlan(nextTrack, nextIdx, plan)
+      }
+      AutoMixTransitionStrategy.FILTERED_FADE -> {
+        executeFilteredFadeTransition(nextTrack, nextIdx, plan)
+      }
+      AutoMixTransitionStrategy.BEAT_CUT -> {
+        executeBeatAlignedCutTransition(featA, nextTrack, nextIdx, plan)
+      }
+      AutoMixTransitionStrategy.PHRASE_BEAT_MATCH -> {
+        executePhraseBeatMatchedMix(featA, featB, nextTrack, nextIdx, plan)
+      }
+    }
+  }
 
-    // Evaluate BPM compatibility (+/- 6%, or 0.5x / 2.0x half-double time)
-    val ratioCandidates = listOf(bpmA / bpmB, (bpmA * 2.0) / bpmB, (bpmA * 0.5) / bpmB)
-    val bestRatio = ratioCandidates.minByOrNull { abs(it - 1.0) } ?: 1.0
-    val bpmCompatible = abs(bestRatio - 1.0) <= 0.065
-    val keyCompatible = CamelotWheel.isHarmonicCompatible(featA.camelotKey, featB.camelotKey)
-
-    if (!bpmCompatible) {
-      // Incompatible tempo: avoid trainwrecking beats; use brief 2.5s fade
-      executeFixedCrossfade(nextTrack, nextIdx, durationMs = 2_500L)
-      return
+  private suspend fun prepareStandbyDeckMuted(
+    nextTrack: PlayableTrack,
+    cueMs: Long,
+    tempoRatio: Float,
+    enableIncomingHpf: Boolean,
+  ): Pair<ExoPlayer, AutoMixAudioProcessor>? {
+    val resolvedNextUri =
+      if (nextTrack.uriString.startsWith("qqmusic://")) {
+        runCatching { trackUriResolver?.invoke(nextTrack) }.getOrNull()
+      } else {
+        nextTrack.uriString
+      }
+    if (resolvedNextUri.isNullOrBlank()) {
+      runCatching { Log.w("AuraAutoMix", "Failed to resolve next URI for standby preload: ${nextTrack.title}") }
+      return null
     }
 
-    // Check if incoming track's cue has lead vocals immediately; if so, nudge cue slightly earlier
-    val startCueMs =
-      chooseNonClashingCueMs(featB, windowMs = 8_000L)
+    val inPlayer = standbyPlayer
+    val inProc = standbyProcessor
+    inProc.gain = 0.0f
+    inProc.tempoRatio = tempoRatio.coerceIn(0.82f, 1.22f)
+    if (enableIncomingHpf) {
+      inProc.setFilter(BiquadMode.HIGH_PASS, 250.0)
+    } else {
+      inProc.setFilter(BiquadMode.BYPASS)
+    }
+    inProc.setReplayGainDb(nextTrack.replayGainDb)
 
+    val standbyFactory = if (activeIsA) httpFactoryB else httpFactoryA
+    val cookieHeader =
+      if (nextTrack.uriString.startsWith("qqmusic://")) {
+        runCatching { trackCookieProvider?.invoke(nextTrack) }.getOrNull()
+      } else {
+        null
+      }
+    updateHttpHeaders(standbyFactory, cookieHeader)
+
+    inPlayer.setMediaItem(
+      MediaItem.Builder().setUri(Uri.parse(resolvedNextUri)).setMediaId(nextTrack.id).build()
+    )
+    inPlayer.prepare()
+    if (cueMs > 0L) {
+      inPlayer.seekTo(cueMs.coerceAtLeast(0L))
+    }
+
+    var waitTicks = 0
+    while (inPlayer.playbackState == Player.STATE_BUFFERING && waitTicks < 25) {
+      delay(40L)
+      waitTicks++
+    }
+    return inPlayer to inProc
+  }
+
+  private suspend fun alignToNextBeatOrDownbeat(
+    outPlayer: ExoPlayer,
+    featA: TrackAudioFeatures?,
+    preferDownbeat: Boolean,
+  ) {
+    if (featA == null || featA.beatTimestampsMs.isEmpty()) return
+    val outPos = outPlayer.currentPosition.coerceAtLeast(0L)
+    val candidate =
+      if (preferDownbeat && featA.downbeatIndices.isNotEmpty()) {
+        featA.downbeatIndices
+          .mapNotNull { featA.beatTimestampsMs.getOrNull(it) }
+          .firstOrNull { it > outPos + 80L }
+      } else {
+        null
+      } ?: featA.beatTimestampsMs.firstOrNull { it > outPos + 80L }
+    if (candidate != null) {
+      val waitMs = candidate - outPos
+      if (waitMs in 20L..900L) {
+        delay(waitMs)
+      }
+    }
+  }
+
+  private fun executePhraseBeatMatchedMix(
+    featA: TrackAudioFeatures?,
+    featB: TrackAudioFeatures?,
+    nextTrack: PlayableTrack,
+    nextIdx: Int,
+    plan: AutoMixPlan,
+  ) {
     transitionJob =
       scope.launch {
-        val resolvedNextUri =
-          if (nextTrack.uriString.startsWith("qqmusic://")) {
-            runCatching { trackUriResolver?.invoke(nextTrack) }.getOrNull()
-          } else {
-            nextTrack.uriString
+        try {
+          val prepared =
+            prepareStandbyDeckMuted(
+              nextTrack = nextTrack,
+              cueMs = plan.incomingCueMs,
+              tempoRatio = plan.tempoRatio,
+              enableIncomingHpf = true,
+            )
+          if (prepared == null) {
+            cancelOngoingTransition()
+            return@launch
           }
-        if (resolvedNextUri.isNullOrBlank()) {
-          cancelOngoingTransition()
-          return@launch
-        }
 
-        val outPlayer = activePlayer
-        val outProc = activeProcessor
-        val inPlayer = standbyPlayer
-        val inProc = standbyProcessor
+          val outPlayer = activePlayer
+          val outProc = activeProcessor
+          val (inPlayer, inProc) = prepared
 
-        // Prepare Deck B with HPF (~250Hz) and WSOLA tempo-lock to Deck A's BPM
-        inProc.gain = 0.02f
-        inProc.tempoRatio = bestRatio.toFloat().coerceIn(0.88f, 1.12f)
-        inProc.setFilter(BiquadMode.HIGH_PASS, 250.0)
-        inProc.setReplayGainDb(nextTrack.replayGainDb)
+          alignToNextBeatOrDownbeat(outPlayer, featA, preferDownbeat = true)
 
-        val standbyFactory = if (activeIsA) httpFactoryB else httpFactoryA
-        val cookieHeader =
-          if (nextTrack.uriString.startsWith("qqmusic://")) {
-            runCatching { trackCookieProvider?.invoke(nextTrack) }.getOrNull()
-          } else {
-            null
-          }
-        updateHttpHeaders(standbyFactory, cookieHeader)
+          inPlayer.playWhenReady = true
+          _state.value =
+            _state.value.copy(
+              autoMixState =
+                AutoMixLiveState(
+                  isTransitioning = true,
+                  statusLabel = plan.statusLabel,
+                  activeDeck = if (activeIsA) "Deck A → B" else "Deck B → A",
+                  targetBpm = plan.targetBpm,
+                  camelotMatch = plan.camelotLabel,
+                )
+            )
+          refreshSignalPath()
 
-        inPlayer.setMediaItem(
-          MediaItem.Builder().setUri(Uri.parse(resolvedNextUri)).setMediaId(nextTrack.id).build()
-        )
-        inPlayer.prepare()
-        inPlayer.seekTo(startCueMs)
+          val steps = 40
+          val stepDelay = (plan.durationMs.coerceIn(4_000L, 10_000L) / steps).coerceAtLeast(60L)
+          var bassSwapped = false
 
-        // Wait briefly for standby deck readiness & downbeat alignment
-        var waitTicks = 0
-        while (inPlayer.playbackState == Player.STATE_BUFFERING && waitTicks < 25) {
-          delay(40L)
-          waitTicks++
-        }
-
-        // Align phase to nearest upcoming beat on Deck A
-        val outPos = outPlayer.currentPosition
-        val nextBeatA = featA.beatTimestampsMs.firstOrNull { it > outPos + 80L }
-        if (nextBeatA != null && nextBeatA - outPos < 900L) {
-          delay(nextBeatA - outPos)
-        }
-
-        inPlayer.playWhenReady = true
-        val mixLabel =
-          buildString {
-            append("Auto Mix · ${bpmA.roundToInt()} BPM 节拍同步过渡中")
-            if (keyCompatible) append(" · ${featB.camelotKey}")
-          }
-        _state.value =
-          _state.value.copy(
-            autoMixState =
-              AutoMixLiveState(
-                isTransitioning = true,
-                statusLabel = mixLabel,
-                activeDeck = if (activeIsA) "Deck A → B" else "Deck B → A",
-                targetBpm = bpmA,
-                camelotMatch = "${featA.camelotKey} → ${featB.camelotKey}",
-              )
-          )
-        refreshSignalPath()
-
-        val steps = 40
-        val stepDelay = (remainingMs.coerceIn(4_000L, 10_000L) / steps).coerceAtLeast(60L)
-        var bassSwapped = false
-
-        for (s in 1..steps) {
-          val t = s.toFloat() / steps.toFloat()
-          if (t < 0.5f) {
-            // Pre-drop: incoming highs/mids blend in with HPF active
-            inProc.gain = (t * 2f) * 0.85f
-            outProc.gain = 1f - (t * 0.18f)
-          } else {
-            if (!bassSwapped) {
-              // Downbeat Bass Swap: open Deck B sub-bass and low-pass Deck A
-              inProc.setFilter(BiquadMode.BYPASS)
-              outProc.setFilter(BiquadMode.LOW_PASS, 320.0)
-              bassSwapped = true
+          for (s in 1..steps) {
+            val t = s.toFloat() / steps.toFloat()
+            if (t < 0.5f) {
+              // First half: incoming plays with ~250Hz HPF so sub-bass doesn't clash
+              inProc.gain = (t * 2f) * 0.85f
+              outProc.gain = 1f - (t * 0.18f)
+            } else {
+              if (!bassSwapped) {
+                // Downbeat Bass-Swap: open Deck B sub-bass and apply 320Hz LPF on Deck A
+                inProc.setFilter(BiquadMode.BYPASS)
+                outProc.setFilter(BiquadMode.LOW_PASS, 320.0)
+                bassSwapped = true
+              }
+              val postT = (t - 0.5f) * 2f
+              inProc.gain = 0.85f + postT * 0.15f
+              outProc.gain = (0.82f * (1f - postT)).coerceAtLeast(0f)
             }
-            val postT = (t - 0.5f) * 2f
-            inProc.gain = 0.85f + postT * 0.15f
-            outProc.gain = (0.82f * (1f - postT)).coerceAtLeast(0f)
+            delay(stepDelay)
           }
-          delay(stepDelay)
+
+          outPlayer.stop()
+          outPlayer.clearMediaItems()
+          outProc.setFilter(BiquadMode.BYPASS)
+          outProc.gain = 1.0f
+
+          activeIsA = !activeIsA
+          val recoveredBpm = featB?.bpm?.takeIf { it > 0.0 } ?: plan.targetBpm
+          _state.value =
+            _state.value.copy(
+              currentIndex = nextIdx,
+              currentTrack = nextTrack,
+              autoMixState =
+                AutoMixLiveState(
+                  isTransitioning = true,
+                  statusLabel = "Auto Mix · 平滑恢复原速中",
+                  activeDeck = if (activeIsA) "Deck A" else "Deck B",
+                  targetBpm = recoveredBpm,
+                ),
+            )
+          refreshSignalPath()
+
+          val startTempo = inProc.tempoRatio
+          val recoverySteps = 40
+          for (r in 1..recoverySteps) {
+            val rt = r.toFloat() / recoverySteps.toFloat()
+            inProc.tempoRatio = startTempo + (1.0f - startTempo) * rt
+            delay(200L)
+          }
+          inProc.tempoRatio = 1.0f
+
+          _state.value =
+            _state.value.copy(
+              autoMixState =
+                AutoMixLiveState(
+                  isTransitioning = false,
+                  statusLabel = null,
+                  activeDeck = if (activeIsA) "Deck A" else "Deck B",
+                )
+            )
+          refreshSignalPath()
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (t: Throwable) {
+          runCatching { Log.e("AuraAutoMix", "Phrase beat-match failed, canceling cleanly: ${t.message}", t) }
+          cancelOngoingTransition()
         }
+      }
+  }
 
-        outPlayer.stop()
-        outPlayer.clearMediaItems()
-        outProc.setFilter(BiquadMode.BYPASS)
-        outProc.gain = 1.0f
+  private fun executeFilteredFadeTransition(
+    nextTrack: PlayableTrack,
+    nextIdx: Int,
+    plan: AutoMixPlan,
+  ) {
+    transitionJob =
+      scope.launch {
+        try {
+          val prepared =
+            prepareStandbyDeckMuted(
+              nextTrack = nextTrack,
+              cueMs = plan.incomingCueMs,
+              tempoRatio = 1.0f,
+              enableIncomingHpf = true,
+            )
+          if (prepared == null) {
+            cancelOngoingTransition()
+            return@launch
+          }
 
-        // Swap active deck pointer
-        activeIsA = !activeIsA
-        _state.value =
-          _state.value.copy(
-            currentIndex = nextIdx,
-            currentTrack = nextTrack,
-            autoMixState =
-              AutoMixLiveState(
-                isTransitioning = true,
-                statusLabel = "Auto Mix · 平滑恢复原速中",
-                activeDeck = if (activeIsA) "Deck A" else "Deck B",
-                targetBpm = bpmB,
-              ),
-          )
-        refreshSignalPath()
+          val outPlayer = activePlayer
+          val outProc = activeProcessor
+          val (inPlayer, inProc) = prepared
 
-        // Ramp Deck B playback tempo smoothly back to 1.0x over 8 seconds
-        val startTempo = inProc.tempoRatio
-        val recoverySteps = 40
-        for (r in 1..recoverySteps) {
-          val rt = r.toFloat() / recoverySteps.toFloat()
-          inProc.tempoRatio = startTempo + (1.0f - startTempo) * rt
-          delay(200L)
+          inPlayer.playWhenReady = true
+          _state.value =
+            _state.value.copy(
+              autoMixState =
+                AutoMixLiveState(
+                  isTransitioning = true,
+                  statusLabel = plan.statusLabel,
+                  activeDeck = if (activeIsA) "Deck A → B" else "Deck B → A",
+                  targetBpm = plan.targetBpm,
+                  camelotMatch = plan.camelotLabel,
+                )
+            )
+          refreshSignalPath()
+
+          val steps = 32
+          val stepMs = (plan.durationMs.coerceIn(1_000L, 6_000L) / steps).coerceAtLeast(40L)
+          var halfSwitched = false
+          for (s in 1..steps) {
+            val t = s.toFloat() / steps.toFloat()
+            if (t >= 0.48f && !halfSwitched) {
+              inProc.setFilter(BiquadMode.BYPASS)
+              outProc.setFilter(BiquadMode.LOW_PASS, 360.0)
+              halfSwitched = true
+            }
+            inProc.gain = kotlin.math.sin(t * Math.PI * 0.5).toFloat()
+            outProc.gain = kotlin.math.cos(t * Math.PI * 0.5).toFloat()
+            delay(stepMs)
+          }
+
+          outPlayer.stop()
+          outPlayer.clearMediaItems()
+          outProc.setFilter(BiquadMode.BYPASS)
+          outProc.gain = 1.0f
+          activeIsA = !activeIsA
+
+          _state.value =
+            _state.value.copy(
+              currentIndex = nextIdx,
+              currentTrack = nextTrack,
+              autoMixState =
+                AutoMixLiveState(
+                  isTransitioning = false,
+                  statusLabel = plan.downgradeReason,
+                  activeDeck = if (activeIsA) "Deck A" else "Deck B",
+                ),
+            )
+          refreshSignalPath()
+          if (plan.downgradeReason != null) {
+            delay(2_400L)
+            if (_state.value.autoMixState.statusLabel == plan.downgradeReason && !_state.value.autoMixState.isTransitioning) {
+              _state.value =
+                _state.value.copy(
+                  autoMixState = _state.value.autoMixState.copy(statusLabel = null),
+                )
+            }
+          }
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (t: Throwable) {
+          runCatching { Log.e("AuraAutoMix", "Filtered fade failed, canceling cleanly: ${t.message}", t) }
+          cancelOngoingTransition()
         }
-        inProc.tempoRatio = 1.0f
+      }
+  }
 
-        _state.value =
-          _state.value.copy(
-            autoMixState =
-              AutoMixLiveState(
-                isTransitioning = false,
-                statusLabel = null,
-                activeDeck = if (activeIsA) "Deck A" else "Deck B",
-              )
-          )
-        refreshSignalPath()
+  private fun executeBeatAlignedCutTransition(
+    featA: TrackAudioFeatures?,
+    nextTrack: PlayableTrack,
+    nextIdx: Int,
+    plan: AutoMixPlan,
+  ) {
+    transitionJob =
+      scope.launch {
+        try {
+          val prepared =
+            prepareStandbyDeckMuted(
+              nextTrack = nextTrack,
+              cueMs = plan.incomingCueMs,
+              tempoRatio = 1.0f,
+              enableIncomingHpf = false,
+            )
+          if (prepared == null) {
+            cancelOngoingTransition()
+            return@launch
+          }
+
+          val outPlayer = activePlayer
+          val outProc = activeProcessor
+          val (inPlayer, inProc) = prepared
+
+          alignToNextBeatOrDownbeat(outPlayer, featA, preferDownbeat = true)
+
+          inPlayer.playWhenReady = true
+          _state.value =
+            _state.value.copy(
+              autoMixState =
+                AutoMixLiveState(
+                  isTransitioning = true,
+                  statusLabel = plan.statusLabel,
+                  activeDeck = if (activeIsA) "Deck A → B" else "Deck B → A",
+                  targetBpm = plan.targetBpm,
+                ),
+            )
+          refreshSignalPath()
+
+          val steps = 8
+          val stepMs = (plan.durationMs.coerceIn(160L, 800L) / steps).coerceAtLeast(20L)
+          for (s in 1..steps) {
+            val t = s.toFloat() / steps.toFloat()
+            inProc.gain = kotlin.math.sin(t * Math.PI * 0.5).toFloat()
+            outProc.gain = kotlin.math.cos(t * Math.PI * 0.5).toFloat()
+            delay(stepMs)
+          }
+
+          outPlayer.stop()
+          outPlayer.clearMediaItems()
+          outProc.gain = 1.0f
+          activeIsA = !activeIsA
+
+          _state.value =
+            _state.value.copy(
+              currentIndex = nextIdx,
+              currentTrack = nextTrack,
+              autoMixState =
+                AutoMixLiveState(
+                  isTransitioning = false,
+                  statusLabel = plan.downgradeReason,
+                  activeDeck = if (activeIsA) "Deck A" else "Deck B",
+                ),
+            )
+          refreshSignalPath()
+          if (plan.downgradeReason != null) {
+            delay(2_400L)
+            if (_state.value.autoMixState.statusLabel == plan.downgradeReason && !_state.value.autoMixState.isTransitioning) {
+              _state.value =
+                _state.value.copy(
+                  autoMixState = _state.value.autoMixState.copy(statusLabel = null),
+                )
+            }
+          }
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (t: Throwable) {
+          runCatching { Log.e("AuraAutoMix", "Beat cut failed, canceling cleanly: ${t.message}", t) }
+          cancelOngoingTransition()
+        }
+      }
+  }
+
+  private fun executeCrossfadeWithPlan(
+    nextTrack: PlayableTrack,
+    nextIdx: Int,
+    plan: AutoMixPlan,
+  ) {
+    transitionJob =
+      scope.launch {
+        try {
+          val prepared =
+            prepareStandbyDeckMuted(
+              nextTrack = nextTrack,
+              cueMs = plan.incomingCueMs,
+              tempoRatio = 1.0f,
+              enableIncomingHpf = false,
+            )
+          if (prepared == null) {
+            cancelOngoingTransition()
+            return@launch
+          }
+
+          val outPlayer = activePlayer
+          val outProc = activeProcessor
+          val (inPlayer, inProc) = prepared
+
+          inPlayer.playWhenReady = true
+          _state.value =
+            _state.value.copy(
+              autoMixState =
+                AutoMixLiveState(
+                  isTransitioning = true,
+                  statusLabel = plan.statusLabel,
+                  activeDeck = if (activeIsA) "Deck A → B" else "Deck B → A",
+                )
+            )
+          refreshSignalPath()
+
+          val steps = 30
+          val stepMs = (plan.durationMs.coerceAtLeast(600L) / steps).coerceAtLeast(25L)
+          for (s in 1..steps) {
+            val t = s.toFloat() / steps.toFloat()
+            inProc.gain = kotlin.math.sin(t * Math.PI * 0.5).toFloat()
+            outProc.gain = kotlin.math.cos(t * Math.PI * 0.5).toFloat()
+            delay(stepMs)
+          }
+
+          outPlayer.stop()
+          outPlayer.clearMediaItems()
+          outProc.gain = 1.0f
+          activeIsA = !activeIsA
+
+          _state.value =
+            _state.value.copy(
+              currentIndex = nextIdx,
+              currentTrack = nextTrack,
+              autoMixState =
+                AutoMixLiveState(
+                  isTransitioning = false,
+                  statusLabel = plan.downgradeReason,
+                  activeDeck = if (activeIsA) "Deck A" else "Deck B",
+                ),
+            )
+          refreshSignalPath()
+          if (plan.downgradeReason != null) {
+            delay(2_400L)
+            if (_state.value.autoMixState.statusLabel == plan.downgradeReason && !_state.value.autoMixState.isTransitioning) {
+              _state.value =
+                _state.value.copy(
+                  autoMixState = _state.value.autoMixState.copy(statusLabel = null),
+                )
+            }
+          }
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (t: Throwable) {
+          runCatching { Log.e("AuraAutoMix", "Crossfade failed, canceling cleanly: ${t.message}", t) }
+          cancelOngoingTransition()
+        }
       }
   }
 
@@ -921,84 +1477,17 @@ class DualDeckPlayerManager(private val context: Context) {
     nextIdx: Int,
     durationMs: Long,
   ) {
-    transitionJob =
-      scope.launch {
-        val resolvedNextUri =
-          if (nextTrack.uriString.startsWith("qqmusic://")) {
-            runCatching { trackUriResolver?.invoke(nextTrack) }.getOrNull()
-          } else {
-            nextTrack.uriString
-          }
-        if (resolvedNextUri.isNullOrBlank()) {
-          cancelOngoingTransition()
-          return@launch
-        }
-
-        val outPlayer = activePlayer
-        val outProc = activeProcessor
-        val inPlayer = standbyPlayer
-        val inProc = standbyProcessor
-
-        inProc.gain = 0.0f
-        inProc.tempoRatio = 1.0f
-        inProc.setFilter(BiquadMode.BYPASS)
-        inProc.setReplayGainDb(nextTrack.replayGainDb)
-
-        val standbyFactory = if (activeIsA) httpFactoryB else httpFactoryA
-        val cookieHeader =
-          if (nextTrack.uriString.startsWith("qqmusic://")) {
-            runCatching { trackCookieProvider?.invoke(nextTrack) }.getOrNull()
-          } else {
-            null
-          }
-        updateHttpHeaders(standbyFactory, cookieHeader)
-
-        inPlayer.setMediaItem(
-          MediaItem.Builder().setUri(Uri.parse(resolvedNextUri)).setMediaId(nextTrack.id).build()
-        )
-        inPlayer.prepare()
-        inPlayer.playWhenReady = true
-
-        _state.value =
-          _state.value.copy(
-            autoMixState =
-              AutoMixLiveState(
-                isTransitioning = true,
-                statusLabel = "Crossfade · ${durationMs / 1000}s 渐变过渡中",
-                activeDeck = if (activeIsA) "Deck A → B" else "Deck B → A",
-              )
-          )
-
-        val steps = 30
-        val stepMs = (durationMs / steps).coerceAtLeast(40L)
-        for (s in 1..steps) {
-          val t = s.toFloat() / steps.toFloat()
-          // Equal-power fade curve
-          inProc.gain = kotlin.math.sin(t * Math.PI * 0.5).toFloat()
-          outProc.gain = kotlin.math.cos(t * Math.PI * 0.5).toFloat()
-          delay(stepMs)
-        }
-
-        outPlayer.stop()
-        outPlayer.clearMediaItems()
-        outProc.gain = 1.0f
-        activeIsA = !activeIsA
-
-        _state.value =
-          _state.value.copy(
-            currentIndex = nextIdx,
-            currentTrack = nextTrack,
-            autoMixState = AutoMixLiveState(activeDeck = if (activeIsA) "Deck A" else "Deck B"),
-          )
-        refreshSignalPath()
-      }
-  }
-
-  private fun chooseNonClashingCueMs(features: TrackAudioFeatures, windowMs: Long): Long {
-    val intro = features.introCueMs
-    val vocalClash =
-      features.vocalIntervals.any { v -> v.startMs <= intro + windowMs && v.endMs >= intro }
-    return if (vocalClash && intro > 2_000L) 0L else intro
+    val safeDur = durationMs.coerceIn(800L, 12_000L)
+    executeCrossfadeWithPlan(
+      nextTrack = nextTrack,
+      nextIdx = nextIdx,
+      plan =
+        AutoMixPlan(
+          strategy = AutoMixTransitionStrategy.FIXED_CROSSFADE,
+          durationMs = safeDur,
+          statusLabel = "Crossfade · ${(safeDur / 1000L).coerceAtLeast(1L)}s 渐变过渡中",
+        ),
+    )
   }
 
   private fun cancelOngoingTransition() {

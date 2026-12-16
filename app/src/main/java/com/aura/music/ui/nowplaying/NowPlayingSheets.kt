@@ -840,6 +840,7 @@ fun ManualLyricSearchSheet(
   initialAlbum: String,
   plugins: List<InstalledLyricoPlugin>,
   candidates: List<PluginCandidateMatch>,
+  searchError: String? = null,
   isSearching: Boolean,
   isDarkTheme: Boolean,
   onSearch: (title: String, artist: String, album: String, onlyPluginId: String?) -> Unit,
@@ -906,7 +907,7 @@ fun ManualLyricSearchSheet(
           fg = fg,
           onClick = { selectedPluginId = null },
         )
-        plugins.filter { it.enabled && it.manifest.capabilities.contains("lyrics") }.forEach { pl ->
+        plugins.filter { it.enabled && it.manifest.supportsLyricsSearch() }.forEach { pl ->
           FilterChipPill(
             label = pl.manifest.name,
             selected = selectedPluginId == pl.manifest.id,
@@ -930,6 +931,24 @@ fun ManualLyricSearchSheet(
         },
       )
 
+      if (!searchError.isNullOrBlank()) {
+        Box(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(12.dp))
+              .background(Color(0x28FF453A))
+              .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+          Text(
+            text = searchError,
+            color = Color(0xFFFF6961),
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
+          )
+        }
+      }
+
       if (isSearching) {
         Box(
           modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
@@ -937,7 +956,7 @@ fun ManualLyricSearchSheet(
         ) {
           CircularProgressIndicator(color = accent)
         }
-      } else if (candidates.isEmpty()) {
+      } else if (candidates.isEmpty() && searchError.isNullOrBlank()) {
         Box(
           modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
           contentAlignment = Alignment.Center,
@@ -948,7 +967,7 @@ fun ManualLyricSearchSheet(
             fontSize = 12.sp,
           )
         }
-      } else {
+      } else if (candidates.isNotEmpty()) {
         LazyColumn(
           modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp),
           contentPadding = PaddingValues(vertical = 4.dp),

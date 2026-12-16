@@ -124,33 +124,40 @@ object LibraryAnalysisScheduler {
   }
 
   /**
-   * Low-overhead Queue-Priority on-demand analyzer: analyzes up to 3 upcoming tracks sequentially
-   * without scanning the entire library, keeping CPU/RAM minimal during active playback.
+   * On-demand analyzer for current + next queued tracks (including forced next-track analysis
+   * independent of background strategy). Wraps all decode/inference steps in error guards so
+   * failures log and never interrupt active playback.
    */
   suspend fun analyzeQueueSlice(context: Context, tracks: List<PendingAnalysisTrack>) =
     withContext(Dispatchers.IO) {
       val missing = tracks.filter { AudioFeatureStore.get(it.trackId) == null }.take(3)
       if (missing.isEmpty()) return@withContext
-      queueMutex.withLock {
-        AudioFeatureStore.init(context)
-        val modelManager = ModelDownloadManager(context)
-        val analyzer = OnnxAudioAnalyzer(context, modelManager)
-        for (item in missing) {
-          if (AudioFeatureStore.get(item.trackId) != null) continue
-          runCatching {
-            val uri = Uri.parse(item.uriString)
-            val feature =
-              analyzer.analyzeTrack(
-                trackId = item.trackId,
-                uri = uri,
-                embeddedBpm = item.embeddedBpm,
-                embeddedKey = item.embeddedKey,
-                knownDurationMs = item.durationMs,
-              )
-            AudioFeatureStore.put(feature, persistNow = false)
+      runCatching {
+        queueMutex.withLock {
+          AudioFeatureStore.init(context)
+          val modelManager = ModelDownloadManager(context)
+          val analyzer = OnnxAudioAnalyzer(context, modelManager)
+          for (item in missing) {
+            if (AudioFeatureStore.get(item.trackId) != null) continue
+            runCatching {
+              val uri = Uri.parse(item.uriString)
+              val feature =
+                analyzer.analyzeTrack(
+                  trackId = item.trackId,
+                  uri = uri,
+                  embeddedBpm = item.embeddedBpm,
+                  embeddedKey = item.embeddedKey,
+                  knownDurationMs = item.durationMs,
+                )
+              AudioFeatureStore.put(feature, persistNow = false)
+            }.onFailure { err ->
+              runCatching { android.util.Log.w("AuraAutoMix", "Queue track analysis failed for ${item.trackId}: ${err.message}") }
+            }
           }
+          AudioFeatureStore.flush()
         }
-        AudioFeatureStore.flush()
+      }.onFailure { err ->
+        runCatching { android.util.Log.w("AuraAutoMix", "analyzeQueueSlice failed safely: ${err.message}") }
       }
     }
 }

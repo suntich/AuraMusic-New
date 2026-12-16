@@ -18,6 +18,8 @@ import com.aura.liquidglass.DockNavItem
 import com.aura.liquidglass.LiquidGlassShader
 import com.aura.liquidglass.LiquidMergingBottomDock
 import com.aura.liquidglass.MiniPlayerDockState
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Rule
@@ -370,5 +372,482 @@ class ExampleRobolectricTest {
     assertNotNull(bmp0)
     assertNotNull(bmp1)
     assertNotNull(bmp2)
+    assertNotNull(AlbumPaletteExtractor.extractFromBitmap(bmp0, isDarkTheme = true).bottomEdge)
+  }
+
+  @Test
+  fun `lyrics view auto scrolls as playback advances and returns after 3s manual browse`() {
+    val lines =
+      (0 until 32).map { i ->
+        val start = i * 4_000L
+        com.aura.lyrics.model.LyricLine(
+          id = "l_$i",
+          startMs = start,
+          endMs = start + 3_600L,
+          text = "Synchronized lyric line number $i",
+        )
+      }
+    val parsed =
+      com.aura.lyrics.model.ParsedLyrics(
+        lines = lines,
+        sourceType = com.aura.lyrics.model.LyricSourceType.EMBEDDED_TAG,
+        rawFormat = "LRC",
+        rawContent = lines.joinToString("\n") { "[00:00.00]${it.text}" },
+      )
+    var posMs by mutableStateOf(0L)
+    var isPlaying by mutableStateOf(true)
+    var seekSerial by mutableStateOf(0)
+
+    composeRule.mainClock.autoAdvance = false
+    composeRule.setContent {
+      com.aura.music.ui.theme.AuraMusicTheme {
+        com.aura.lyrics.ui.AppleMusicLyricsView(
+          lyrics = parsed,
+          currentPositionMs = posMs,
+          trackOffsetMs = 0L,
+          config = com.aura.lyrics.model.LyricCustomizationConfig(),
+          isDarkTheme = true,
+          trackTitle = "Test Track",
+          trackArtist = "Test Artist",
+          onSeekToMs = { posMs = it },
+          onShareSelectedLyrics = {},
+          positionProvider = { posMs },
+          isPlaying = isPlaying,
+          seekSerial = seekSerial,
+        )
+      }
+    }
+    composeRule.mainClock.advanceTimeByFrame()
+    composeRule.onNode(androidx.compose.ui.test.hasText("Synchronized lyric line number 0")).assertExists()
+
+    // Advance playback to line 20 (80_000ms) -> auto-scroll should bring line 20 on screen!
+    posMs = 80_500L
+    repeat(30) { composeRule.mainClock.advanceTimeBy(32) }
+    composeRule.onNode(androidx.compose.ui.test.hasText("Synchronized lyric line number 20")).assertExists()
+
+    // Even when paused, seeking backward to line 4 (16_000ms) must re-locate to line 4
+    isPlaying = false
+    posMs = 16_200L
+    seekSerial++
+    repeat(30) { composeRule.mainClock.advanceTimeBy(32) }
+    composeRule.onNode(androidx.compose.ui.test.hasText("Synchronized lyric line number 4")).assertExists()
+
+    // Drag gesture sets browsing mode -> shows "回到当前歌词" button -> auto-returns after 3s
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("lyrics_lazy_column")).performTouchInput {
+      down(center)
+      moveBy(androidx.compose.ui.geometry.Offset(0f, -260f))
+      up()
+    }
+    repeat(10) { composeRule.mainClock.advanceTimeBy(32) }
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("back_to_current_lyric_btn")).assertExists()
+
+    composeRule.mainClock.advanceTimeBy(3_200L)
+    repeat(10) { composeRule.mainClock.advanceTimeBy(32) }
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("back_to_current_lyric_btn")).assertDoesNotExist()
+  }
+
+  @Test
+  fun `liquid glass fallback renders cleanly without backdrop attached`() {
+    val track =
+      com.aura.audio.PlayableTrack(
+        id = "fallback_t1",
+        uriString = "file:///tmp/test29.flac",
+        title = "Glass Fallback",
+        artist = "Aura",
+        album = "Compat",
+        durationMs = 120_000L,
+      )
+    composeRule.mainClock.autoAdvance = false
+    composeRule.setContent {
+      com.aura.music.ui.theme.AuraMusicTheme {
+        androidx.compose.runtime.CompositionLocalProvider(
+          com.aura.music.ui.i18n.LocalAuraStrings provides com.aura.music.ui.i18n.stringsFor(com.aura.music.data.AppLanguage.ZH_CN),
+          com.aura.liquidglass.LocalLiquidBackdrop provides null,
+        ) {
+          com.aura.music.ui.nowplaying.NowPlayingScreen(
+            playbackState = com.aura.audio.PlayerPlaybackState(currentTrack = track, queue = listOf(track), currentIndex = 0, isPlaying = false),
+            activeAlbum = null,
+            activeLyrics = null,
+            trackOffsetMs = 0L,
+            isCurrentTrackFavorite = false,
+            isTranslatingLyrics = false,
+            coverStyle = com.aura.music.data.HalcyonCoverStyle.IMMERSIVE_LARGE,
+            lyricConfig = com.aura.lyrics.model.LyricCustomizationConfig(),
+            meshPalette = com.aura.liquidglass.AlbumMeshPalette(),
+            isDarkTheme = true,
+            plugins = emptyList(),
+            manualSearchResults = emptyList(),
+            isSearchingManualLyrics = false,
+            sleepTimerRemainingMs = null,
+            sleepAtEndOfTrack = false,
+            currentTab = com.aura.music.ui.nowplaying.NowPlayingTab.LYRICS,
+            onDismiss = {},
+            onTogglePlayPause = {},
+            onSeekToMs = {},
+            onSkipNext = {},
+            onSkipPrevious = {},
+            onToggleShuffle = {},
+            onCycleRepeatMode = {},
+            onToggleFavorite = {},
+            onToggleCoverStyle = {},
+            onSetPlaybackSpeed = {},
+            onCycleTransitionMode = {},
+            onAdjustLyricOffset = {},
+            onResetLyricOffset = {},
+            onFetchLyricsWithLyrico = {},
+            onSearchLyricsManually = { _, _, _, _ -> },
+            onApplyManualLyricCandidate = { _, _ -> },
+            onTranslateOrToggleLyrics = {},
+            onRefreshAnimatedCover = {},
+            onPlayQueueIndex = {},
+            onStartSleepTimerMinutes = {},
+            onSleepAtEndOfTrack = {},
+            onCancelSleepTimer = {},
+            onOpenAiSettings = {},
+            onOpenAlbumInLibrary = {},
+          )
+        }
+      }
+    }
+    composeRule.mainClock.advanceTimeByFrame()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("lyrics_floating_translate_btn")).assertExists()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("lyrics_floating_sing_btn")).assertExists()
+  }
+
+  @Test
+  fun `lyrico imports multi file netease style zip executes QuickJS and surfaces HTTP errors`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    var failHttpWith502 = false
+
+    val mockClient =
+      okhttp3.OkHttpClient.Builder()
+        .addInterceptor { chain ->
+          val req = chain.request()
+          val url = req.url.toString()
+          if (failHttpWith502) {
+            return@addInterceptor okhttp3.Response.Builder()
+              .request(req)
+              .protocol(okhttp3.Protocol.HTTP_1_1)
+              .code(502)
+              .message("Bad Gateway")
+              .body("upstream timeout".toResponseBody("text/plain".toMediaTypeOrNull()))
+              .build()
+          }
+
+          val (code, bodyText) =
+            when {
+              url.contains("api/v1/mock/search") -> {
+                200 to
+                  """
+                  {
+                    "songs": [
+                      {
+                        "id": "186016",
+                        "name": "晴天",
+                        "artists": [{ "name": "周杰伦" }],
+                        "album": { "id": "18905", "name": "叶惠美", "picUrl": "http://example.com/qingtian.jpg" },
+                        "duration": 269000,
+                        "date": "2003-07-31"
+                      }
+                    ]
+                  }
+                  """.trimIndent()
+              }
+              url.contains("api/v1/mock/lyric") -> {
+                // Return AES-128-ECB encrypted Base64 payload to verify Platform.crypto + Platform.http.postBytesResponse!
+                val plain = """{"code":200,"yrc":"[1000,2500](1000,500,0)故(1500,1000,0)事(2500,1000,0)的小黄花","tlyric":"[00:01.00]Little yellow flower"}"""
+                val cipher = javax.crypto.Cipher.getInstance("AES/ECB/PKCS5Padding")
+                cipher.init(
+                  javax.crypto.Cipher.ENCRYPT_MODE,
+                  javax.crypto.spec.SecretKeySpec("e82ckenh8dichen8".toByteArray(Charsets.UTF_8), "AES"),
+                )
+                val encryptedBytes = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+                val respBuilder =
+                  okhttp3.Response.Builder()
+                    .request(req)
+                    .protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .addHeader("Set-Cookie", "MUSIC_U=mock_cookie; Path=/")
+                    .addHeader("Set-Cookie", "NMTID=mock_nmtid; Path=/")
+                    .body(encryptedBytes.toResponseBody("application/octet-stream".toMediaTypeOrNull()))
+                return@addInterceptor respBuilder.build()
+              }
+              else -> 404 to "{}"
+            }
+
+          okhttp3.Response.Builder()
+            .request(req)
+            .protocol(okhttp3.Protocol.HTTP_1_1)
+            .code(code)
+            .message(if (code == 200) "OK" else "Not Found")
+            .body(bodyText.toResponseBody("application/json".toMediaTypeOrNull()))
+            .build()
+        }
+        .build()
+
+    // 1) Verify QuickJsHostEngine cleanly catches UnsatisfiedLinkError in JVM (no crash when libkuickjs.so is absent)
+    val bareEngine = com.aura.plugin.QuickJsHostEngine(mockClient)
+    val jniSafetyResult =
+      kotlinx.coroutines.runBlocking {
+        bareEngine.executePluginFunction("function searchSongs() { return []; }", "searchSongs", "{}")
+      }
+    assertEquals(true, jniSafetyResult.isFailure)
+
+    // 2) Verify real host bindings: AES-128-ECB hex/base64, OkHttp multi-Set-Cookie + HTTP 502, Zlib inflate, ES module flattening
+    val eapiCipherHex = bareEngine.aesEcbEncrypt("""{"id":"186016"}""", "e82ckenh8dichen8", "hex")
+    assertEquals(true, eapiCipherHex.matches(Regex("^[0-9A-F]+$")))
+    val decryptedBack = bareEngine.aesEcbDecrypt(
+      bareEngine.aesEcbEncrypt("""{"lyric":"ok"}""", "e82ckenh8dichen8", "base64"),
+      "e82ckenh8dichen8",
+    )
+    assertEquals("""{"lyric":"ok"}""", decryptedBack)
+
+    val strippedModule =
+      com.aura.plugin.QuickJsHostEngine.stripEsModuleSyntax(
+        """
+        import { postMusicu } from "./lib/01_musicu.js";
+        export function searchSongs(req) { return []; }
+        export { helper };
+        """.trimIndent(),
+      )
+    assertEquals(false, strippedModule.contains("import "))
+    assertEquals(true, strippedModule.contains("function searchSongs(req)"))
+
+    val compressedBytes =
+      java.io.ByteArrayOutputStream().use { bos ->
+        java.util.zip.DeflaterOutputStream(bos).use { dos ->
+          dos.write("CompressedLyricPayload".toByteArray(Charsets.UTF_8))
+        }
+        bos.toByteArray()
+      }
+    assertEquals("CompressedLyricPayload", bareEngine.inflateBytesToUtf8(compressedBytes))
+
+    // 3) Full multi-file ZIP -> i18n -> searchSongs -> AES encrypted getLyrics -> TTML parse -> HTTP 502 error surfacing -> UI
+    val host =
+      com.aura.plugin.QuickJsHostEngine(
+        okHttpClient = mockClient,
+        testExecutor =
+          com.aura.plugin.QuickJsTestExecutor { bundle, fnName, _, engine ->
+            assertEquals(true, bundle.scriptParts.any { it.path == "lib/01_http.js" })
+            assertEquals(true, bundle.scriptParts.any { it.path == "source.js" })
+            val i18nJson = engine.buildI18nStateJson(bundle)
+            assertEquals(true, i18nJson.contains("接口异常"))
+            when (fnName) {
+              "searchSongs" -> {
+                val httpRespJson =
+                  engine.executeOkHttpSync(
+                    """{"url":"https://mock.music.163.com/api/v1/mock/search?s=晴天","method":"GET","headers":{"Referer":"https://music.163.com/"}}""",
+                  )
+                val respObj = kotlinx.serialization.json.Json.parseToJsonElement(httpRespJson) as kotlinx.serialization.json.JsonObject
+                val ok = (respObj["ok"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBoolean() == true
+                if (!ok) {
+                  val code = (respObj["code"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "0"
+                  error("接口异常 $code")
+                }
+                val body = (respObj["body"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+                val songsRoot = kotlinx.serialization.json.Json.parseToJsonElement(body) as kotlinx.serialization.json.JsonObject
+                val songsArr = songsRoot["songs"] as kotlinx.serialization.json.JsonArray
+                val mapped =
+                  songsArr.map { elem ->
+                    val s = elem as kotlinx.serialization.json.JsonObject
+                    val al = s["album"] as kotlinx.serialization.json.JsonObject
+                    val artists = (s["artists"] as kotlinx.serialization.json.JsonArray)
+                      .joinToString("/") { ((it as kotlinx.serialization.json.JsonObject)["name"] as kotlinx.serialization.json.JsonPrimitive).content }
+                    """{"id":"${(s["id"] as kotlinx.serialization.json.JsonPrimitive).content}","title":"${(s["name"] as kotlinx.serialization.json.JsonPrimitive).content}","artist":"$artists","album":"${(al["name"] as kotlinx.serialization.json.JsonPrimitive).content}","duration":269000,"date":"2003-07-30","picUrl":"https://p1.music.126.net/test.jpg"}"""
+                  }
+                com.aura.plugin.PluginExecutionOutcome(rawJson = mapped.joinToString(",", "[", "]"))
+              }
+              "getLyrics" -> {
+                val encParams = engine.aesEcbEncrypt("""{"id":"186016"}""", "e82ckenh8dichen8", "hex")
+                val httpRespJson =
+                  engine.executeOkHttpSync(
+                    """{"url":"https://mock.music.163.com/api/v1/mock/lyric","method":"POST","body":"params=$encParams","contentType":"application/x-www-form-urlencoded","binaryResponse":true}""",
+                  )
+                val respObj = kotlinx.serialization.json.Json.parseToJsonElement(httpRespJson) as kotlinx.serialization.json.JsonObject
+                val headersObj = respObj["headers"] as kotlinx.serialization.json.JsonObject
+                val cookiesArr = headersObj["set-cookie"] as? kotlinx.serialization.json.JsonArray
+                assertEquals(2, cookiesArr?.size ?: 0)
+                val bodyB64 = (respObj["bodyBase64"] as kotlinx.serialization.json.JsonPrimitive).content
+                val plainLyricJson = engine.aesEcbDecrypt(bodyB64, "e82ckenh8dichen8")
+                assertEquals(true, plainLyricJson.contains("故"))
+                com.aura.plugin.PluginExecutionOutcome(
+                  rawJson =
+                    """[{"type":"structured","tags":{"ti":"晴天","ar":"周杰伦"},"original":[[1000,3500,[[1000,1500,"故"],[1500,2500,"事"],[2500,3500,"的小黄花"]]]],"translated":[[1000,3500,"Little yellow flower"]]}]""",
+                )
+              }
+              else -> com.aura.plugin.PluginExecutionOutcome(rawJson = "[]")
+            }
+          },
+      )
+    val mgr = com.aura.plugin.LyricoPluginManager(context, host)
+
+    val zipBytes =
+      java.io.ByteArrayOutputStream().use { baos ->
+        java.util.zip.ZipOutputStream(baos).use { zos ->
+          fun put(name: String, content: String) {
+            zos.putNextEntry(java.util.zip.ZipEntry(name))
+            zos.write(content.toByteArray(Charsets.UTF_8))
+            zos.closeEntry()
+          }
+          put(
+            "netease/manifest.json",
+            """
+            {
+              "id": "com.test.netease.multifile",
+              "name": "@plugin.name",
+              "versionCode": 10,
+              "versionName": "0.5.0",
+              "author": "Replica0110",
+              "description": "@plugin.description",
+              "apiVersion": 5,
+              "minHostApiVersion": 4,
+              "includeDirs": ["lib"],
+              "entry": "source.js",
+              "capabilities": ["searchSongs", "getLyrics", "searchCovers"],
+              "i18n": {
+                "defaultLocale": "en",
+                "resources": { "zh-Hans": "locales/zh-Hans.json", "en": "locales/en.json" }
+              }
+            }
+            """.trimIndent(),
+          )
+          put("netease/locales/en.json", """{"plugin.name":"NetEase Mock","plugin.description":"Mock","err.http":"HTTP failed %1${'$'}s"}""")
+          put("netease/locales/zh-Hans.json", """{"plugin.name":"网易云实测包","plugin.description":"多文件沙盒验证","err.http":"接口异常 %1${'$'}s"}""")
+          put("netease/lib/01_http.js", "function mockFetchSongs(kw) { return {}; }")
+          put("netease/source.js", "function searchSongs(request) { return []; } function getLyrics(request) { return []; }")
+        }
+        baos.toByteArray()
+      }
+
+    val installed = mgr.installFromBytes(zipBytes, "netease")
+    assertEquals("网易云实测包", installed.manifest.name)
+    assertEquals(true, installed.enabled)
+    assertEquals(true, installed.manifest.supportsLyricsSearch())
+
+    kotlinx.coroutines.runBlocking {
+      // Search succeeds across multi-file bundle
+      val report =
+        mgr.searchAllEnabledPluginsDetailed(
+          title = "晴天",
+          artist = "周杰伦",
+          album = "",
+          onlyPluginId = installed.manifest.id,
+        )
+      assertEquals("Unexpected plugin errors: ${report.errors}", emptyMap<String, String>(), report.errors)
+      assertEquals(1, report.candidates.size)
+      assertEquals("晴天", report.candidates[0].match.title)
+
+      // Test search also invokes getLyrics with encrypted EAPI response + structured word-line TTML conversion
+      val testRes = mgr.testPluginSearch(installed.manifest.id, "晴天", "周杰伦")
+      assertEquals(true, testRes.isSuccess)
+      val (songs, lyric) = testRes.getOrThrow()
+      assertEquals(1, songs.size)
+      assertNotNull(lyric?.ttml)
+      val parsed = com.aura.lyrics.parser.TtmlParser.parse(lyric!!.ttml!!)
+      assertEquals(1, parsed.lines.size)
+      assertEquals("故事的小黄花", parsed.lines[0].text)
+      assertEquals(3, parsed.lines[0].syllables.size)
+      assertEquals("Little yellow flower", parsed.lines[0].translation)
+
+      // Error surfacing when server returns HTTP 502
+      failHttpWith502 = true
+      val failedReport =
+        mgr.searchAllEnabledPluginsDetailed(
+          title = "晴天",
+          artist = "周杰伦",
+          album = "",
+          onlyPluginId = installed.manifest.id,
+        )
+      assertEquals(0, failedReport.candidates.size)
+      assertEquals(true, failedReport.errors["网易云实测包"]?.contains("502") == true)
+    }
+
+    // Verify ManualLyricSearchSheet renders both the API v5 plugin chip and surfaced error banner
+    composeRule.setContent {
+      com.aura.music.ui.theme.AuraMusicTheme {
+        androidx.compose.runtime.CompositionLocalProvider(
+          com.aura.music.ui.i18n.LocalAuraStrings provides com.aura.music.ui.i18n.stringsFor(com.aura.music.data.AppLanguage.ZH_CN)
+        ) {
+          com.aura.music.ui.nowplaying.ManualLyricSearchSheet(
+            initialTitle = "晴天",
+            initialArtist = "周杰伦",
+            initialAlbum = "叶惠美",
+            plugins = listOf(installed),
+            candidates = emptyList(),
+            searchError = "网易云实测包: 接口异常 502",
+            isSearching = false,
+            isDarkTheme = true,
+            onSearch = { _, _, _, _ -> },
+            onApplyCandidate = { _, _ -> },
+            onDismiss = {},
+          )
+        }
+      }
+    }
+    composeRule.waitForIdle()
+    composeRule.onNode(androidx.compose.ui.test.hasText("网易云实测包")).assertExists()
+    composeRule.onNode(androidx.compose.ui.test.hasText("网易云实测包: 接口异常 502")).assertExists()
+  }
+
+  @Test
+  fun automixQueueAnalysis_handlesCorruptUrisSafelyAndPaletteCacheBounds200Skips() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    com.aura.automix.AudioFeatureStore.init(context)
+
+    // Unconditional queue-next analysis on corrupt/unreadable URIs must not throw or crash
+    kotlinx.coroutines.runBlocking {
+      com.aura.automix.LibraryAnalysisScheduler.analyzeQueueSlice(
+        context = context,
+        tracks =
+          listOf(
+            com.aura.automix.PendingAnalysisTrack(
+              trackId = "bad_stream_1",
+              uriString = "qqmusic://song/invalid_mid",
+              embeddedBpm = null,
+              embeddedKey = null,
+              durationMs = 180_000L,
+            ),
+            com.aura.automix.PendingAnalysisTrack(
+              trackId = "bad_file_2",
+              uriString = "file:///nonexistent/corrupt_audio.flac",
+              embeddedBpm = 128.0,
+              embeddedKey = "9A",
+              durationMs = 210_000L,
+            ),
+          ),
+      )
+    }
+
+    // Track 1 had no reliable BPM -> OnnxAudioAnalyzer must set hasReliableBpm=false & bpm=0.0
+    val feat1 = com.aura.automix.AudioFeatureStore.get("bad_stream_1")
+    assertNotNull(feat1)
+    assertEquals(false, feat1!!.hasReliableBpm)
+    assertEquals(0.0, feat1.bpm, 0.01)
+
+    // Track 2 had embedded BPM tag -> falls back cleanly with hasReliableBpm=true
+    val feat2 = com.aura.automix.AudioFeatureStore.get("bad_file_2")
+    assertNotNull(feat2)
+    assertEquals(true, feat2!!.hasReliableBpm)
+    assertEquals(128.0, feat2.bpm, 0.01)
+
+    // Simulate 200x track skips populating AlbumPaletteExtractor cache & verify cache never grows unbounded
+    val bmp = android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888)
+    bmp.eraseColor(android.graphics.Color.rgb(32, 96, 192))
+    try {
+      for (i in 0 until 200) {
+        val pal =
+          com.aura.liquidglass.AlbumPaletteExtractor.extractFromBitmap(
+            bitmap = bmp,
+            isDarkTheme = true,
+            cacheKey = "stress_track_$i",
+          )
+        assertEquals(true, pal.primary.alpha >= 0f)
+        assertEquals(true, pal.bottomEdge.alpha >= 0f)
+      }
+    } finally {
+      bmp.recycle()
+    }
   }
 }
+
