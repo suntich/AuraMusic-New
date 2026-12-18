@@ -324,6 +324,7 @@ class AuraStrings(
     else -> reason
   }
   val nextMix get() = when(lang) { AppLanguage.EN -> "Next transition"; AppLanguage.JA -> "次の曲間ミックス"; else -> "下一次混音计划" }
+  val openLyricFile get() = when(lang) { AppLanguage.EN -> "Open TTML or LRC file"; AppLanguage.JA -> "TTML・LRC ファイルを開く"; else -> "打开 TTML 或 LRC 文件" }
   val lyricOptics get() = when(lang) {
     AppLanguage.EN -> listOf("Word fade width","Focus position","Spring scroll","Hide passed lines","Interlude dots","Background FPS","Render scale","Flow speed","Static background")
     AppLanguage.JA -> listOf("文字の光幅","注目行の位置","ばねスクロール","過去の行を隠す","間奏ドット","背景FPS","描画倍率","流速","静止背景")

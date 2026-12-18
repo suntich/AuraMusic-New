@@ -635,6 +635,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
             lyricLocked = sameSong && lyricSession.locked,
             preview = lyricPreview.takeIf {sameSong},
             onRestoreLyrics = viewModel::restoreAutomaticLyrics,
+            previewDocument=viewModel::previewLyricDocument, saveDocument=viewModel::lockSelectedLyrics,
             trackOffsetMs = activeEntity?.lyricOffsetMs ?: 0L,
             isCurrentTrackFavorite = activeEntity?.isFavorite ?: false,
             isTranslatingLyrics = isTranslatingLyrics,

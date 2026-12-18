@@ -171,6 +171,8 @@ fun NowPlayingScreen(
   lyricLocked: Boolean = false,
   preview: Pair<PluginCandidateMatch, ParsedLyrics>? = null,
   onRestoreLyrics: () -> Unit = {},
+  previewDocument:(suspend (Uri)->ParsedLyrics?)? = null,
+  saveDocument:((String,ParsedLyrics)->Unit)? = null,
   trackOffsetMs: Long,
   isCurrentTrackFavorite: Boolean,
   isTranslatingLyrics: Boolean,
@@ -891,6 +893,7 @@ fun NowPlayingScreen(
       isDarkTheme = isDarkTheme,
       onSearch = onSearchLyricsManually,
       onApplyCandidate = onApplyManualLyricCandidate,
+      previewDocument=previewDocument, saveDocument=saveDocument?.let { save -> { parsed -> save(track.id,parsed) } },
       preview = preview, locked = lyricLocked, onRestore = onRestoreLyrics,
       onDismiss = { showManualSearchSheet = false },
     )

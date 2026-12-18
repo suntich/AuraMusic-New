@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
           cache: gradle
       - name: Install Android SDK for compileSdk 37.2
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" "platform-tools"'
@@ -66,6 +66,16 @@ jobs:
             grep -E '(^e: | FAILED$|requires |^   >)' "$RUNNER_TEMP/tests.log" | head -25 | while read -r line; do echo "::error::$line"; done
             exit 1
           }
+      - name: Report first test errors
+        if: failure()
+        run: |
+          python3 - <<'PYTHON'
+          import pathlib, xml.etree.ElementTree as ET
+          for report in pathlib.Path('.').glob('**/build/test-results/testDebugUnitTest/*.xml'):
+              for case in ET.parse(report).iter('testcase'):
+                  for failure in case.findall('failure')[:1]:
+                      print('::error::'+case.get('name','')+': '+failure.get('message','')[:400])
+          PYTHON
       - uses: actions/upload-artifact@v4
         if: always()
         with:

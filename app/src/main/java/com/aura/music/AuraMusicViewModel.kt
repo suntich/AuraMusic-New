@@ -1311,6 +1311,14 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
       }; return
     }
     val parsed=_preview.value?.takeIf {it.first==candidate}?.second ?: return
+    lockSelectedLyrics(track.id,parsed)
+  }
+
+  suspend fun previewLyricDocument(uri:Uri) = isolated { lyricRepository.previewDocument(uri,settingsState.value.lyricConfig.charsetMode) }
+
+  fun lockSelectedLyrics(trackId:String,parsed:ParsedLyrics) {
+    val track=playbackState.value.currentTrack ?: return
+    if(track.id!=trackId || lyricState.value.request.trackId!=trackId || parsed.lines.isEmpty()) return
     lyricLoad?.cancel(); translationJob?.cancel(); _isTranslatingLyrics.value=false
     val lockedRequest=lyricSession.begin(track.id)
     lyricLoad=viewModelScope.launch(safeHandler) {

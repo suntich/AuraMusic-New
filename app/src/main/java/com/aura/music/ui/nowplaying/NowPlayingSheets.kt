@@ -864,6 +864,8 @@ fun ManualLyricSearchSheet(
   onSearch: (title: String, artist: String, album: String, onlyPluginId: String?) -> Unit,
   onApplyCandidate: (PluginCandidateMatch, persistToLibrary: Boolean) -> Unit,
   preview: Pair<PluginCandidateMatch, com.aura.lyrics.model.ParsedLyrics>? = null,
+  previewDocument:(suspend (Uri)->com.aura.lyrics.model.ParsedLyrics?)?=null,
+  saveDocument:((com.aura.lyrics.model.ParsedLyrics)->Unit)?=null,
   locked: Boolean = false,
   onRestore: () -> Unit = {},
   onDismiss: () -> Unit,
@@ -875,6 +877,11 @@ fun ManualLyricSearchSheet(
   val subFg = fg.copy(alpha = 0.65f)
   val accent = MaterialTheme.colorScheme.primary
 
+  var document by remember { mutableStateOf<Uri?>(null) }
+  var localLyrics by remember(document) { mutableStateOf<com.aura.lyrics.model.ParsedLyrics?>(null) }
+  var unavailable by remember(document) { mutableStateOf(false) }
+  val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if(uri!=null) document=uri }
+  androidx.compose.runtime.LaunchedEffect(document) { document?.let { uri -> localLyrics=previewDocument?.invoke(uri); unavailable=localLyrics==null } }
   var titleQuery by remember(initialTitle) { mutableStateOf(initialTitle) }
   var artistQuery by remember(initialArtist) { mutableStateOf(initialArtist) }
   var selectedPluginId by remember { mutableStateOf<String?>(null) }
@@ -903,6 +910,13 @@ fun ManualLyricSearchSheet(
         }
       }
 
+      if(previewDocument!=null && saveDocument!=null) {
+        Row { androidx.compose.material3.TextButton({ picker.launch(arrayOf("*/*")) }) { Text(s.openLyricFile) }
+          localLyrics?.let { parsed -> androidx.compose.material3.TextButton({ saveDocument(parsed); onDismiss() }) { Text(s.save) } }
+        }
+        if(unavailable) Text(s.noLyricsTitle,color=subFg)
+        localLyrics?.let { parsed -> Text(parsed.lines.take(3).joinToString("\n"){it.text}, maxLines=3,color=fg) }
+      }
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
           value = titleQuery,

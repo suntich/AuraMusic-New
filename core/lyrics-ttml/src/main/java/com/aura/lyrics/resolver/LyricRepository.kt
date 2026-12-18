@@ -56,6 +56,19 @@ class LyricRepository(private val context: Context) {
       null
     }
 
+  suspend fun previewDocument(uri: Uri, charset: LyricCharsetMode): ParsedLyrics? = withContext(Dispatchers.IO) {
+    if(uri.scheme!="content") return@withContext null
+    val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+      val output=java.io.ByteArrayOutputStream(); val chunk=ByteArray(8192)
+      while(true) { val n=input.read(chunk); if(n<0) break
+        if(output.size()+n>2_000_000) return@use null
+        output.write(chunk,0,n)
+      }; output.toByteArray()
+    } ?: return@withContext null
+    val raw=decodeBytes(bytes,charset); val xml=TtmlParser.looksLikeTtml(raw)
+    parseRawLyrics(raw, if(xml) LyricSourceType.SIDECAR_TTML else LyricSourceType.SIDECAR_LRC).takeIf { it.lines.isNotEmpty() }
+  }
+
   fun parseRawLyrics(rawContent: String, sourceType: LyricSourceType): ParsedLyrics {
     val parsed =
       if (TtmlParser.looksLikeTtml(rawContent)) {
