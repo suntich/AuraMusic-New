@@ -398,7 +398,7 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun autoMixPlanner_executesFullFourTierFallbackChainWithClearDowngradeReasons() {
+  fun autoMixPlanner_executesThreeTierFallbackChainWithClearDowngradeReasons() {
     fun track(id: String, album: String = "Album_$id") =
       com.aura.audio.PlayableTrack(
         id = id,
@@ -431,6 +431,8 @@ class ExampleUnitTest {
         outroCueMs = 195_000L,
         vocalIntervals = if (vocalStartsAt0) listOf(com.aura.automix.VocalInterval(500L, 12_000L)) else emptyList(),
         avgEnergy = 0.7f,
+        confidence=if(reliable) .9 else 0.0, tailConfidence=if(reliable) .85 else 0.0, tailBpm=bpm,
+        tailBeats=beats.map { 194_000L+it },tailDownbeats=downbeats.map { 194_000L+beats[it] },
         hasReliableBpm = reliable,
       )
     }
@@ -449,7 +451,7 @@ class ExampleUnitTest {
       )
     assertEquals(com.aura.audio.AutoMixTransitionStrategy.PHRASE_BEAT_MATCH, tier1.strategy)
     assertEquals(null, tier1.downgradeReason)
-    assertTrue(tier1.tempoRatio in 0.94f..1.06f)
+    assertTrue(tier1.tempoRatio in 0.96f..1.04f)
 
     // Tier 2: Filtered fade-out (moderate BPM diff ~10%, 118 vs 130 BPM)
     val tier2 =
@@ -464,9 +466,9 @@ class ExampleUnitTest {
         remainingMs = 9_000L,
       )
     assertEquals(com.aura.audio.AutoMixTransitionStrategy.FILTERED_FADE, tier2.strategy)
-    assertTrue(tier2.downgradeReason?.contains("滤波淡出") == true)
+    assertTrue(tier2.downgradeReason != null && tier2.tempoRatio == 1f)
 
-    // Tier 3: Beat-aligned cut (large BPM gap 90 vs 140 BPM with reliable beat grids)
+    // Large delta with usable grids stays on assisted/no stretch.
     val tier3 =
       com.aura.audio.AutoMixPlanner.plan(
         curTrack = track("A"),
@@ -478,10 +480,10 @@ class ExampleUnitTest {
         protectSameAlbumGapless = true,
         remainingMs = 8_000L,
       )
-    assertEquals(com.aura.audio.AutoMixTransitionStrategy.BEAT_CUT, tier3.strategy)
-    assertTrue(tier3.downgradeReason?.contains("节拍对齐切换") == true)
+    assertEquals(com.aura.audio.AutoMixTransitionStrategy.FILTERED_FADE, tier3.strategy)
+    assertTrue(tier3.downgradeReason != null && tier3.tempoRatio == 1f)
 
-    // Tier 4: Short crossfade (missing BPM -> explicit downgrade reason)
+    // No measured grids -> equal-power fade.
     val tier4 =
       com.aura.audio.AutoMixPlanner.plan(
         curTrack = track("A"),
@@ -494,8 +496,19 @@ class ExampleUnitTest {
         remainingMs = 8_000L,
       )
     assertEquals(com.aura.audio.AutoMixTransitionStrategy.SHORT_CROSSFADE, tier4.strategy)
-    assertTrue(tier4.downgradeReason?.contains("未找到") == true)
+    assertTrue(tier4.downgradeReason != null && tier4.durationMs in 3000L..8000L)
 
+    fun plan(a:Double,b:Double,remaining:Long=8000) = com.aura.audio.AutoMixPlanner.plan(track("A"),track("B"),features("A",a),features("B",b),com.aura.audio.TransitionMode.AUTO_MIX,6,false,remaining)
+    assertEquals(1f,plan(80.0,160.0).tempoRatio,0.001f)
+    assertEquals(com.aura.audio.AutoMixTransitionStrategy.PHRASE_BEAT_MATCH,plan(104.0,100.0).strategy)
+    assertEquals(com.aura.audio.AutoMixTransitionStrategy.FILTERED_FADE,plan(104.1,100.0).strategy)
+    assertTrue(plan(120.0,120.0,180).durationMs in 0..180L)
+    fun evidence(a:com.aura.automix.TrackAudioFeatures?,b:com.aura.automix.TrackAudioFeatures?,power:Boolean=false) =
+      com.aura.audio.AutoMixPlanner.plan(track("A"),track("B"),a,b,com.aura.audio.TransitionMode.AUTO_MIX,6,false,9000,economy=power)
+    assertEquals(com.aura.audio.AutoMixTransitionStrategy.FILTERED_FADE,evidence(null,features("B",100.0)).strategy)
+    assertEquals(com.aura.audio.AutoMixTransitionStrategy.FILTERED_FADE,evidence(features("A",100.0),null).strategy)
+    assertEquals(com.aura.audio.AutoMixTransitionStrategy.SHORT_CROSSFADE,evidence(features("A",100.0),features("B",100.0),true).strategy)
+    assertEquals(com.aura.audio.AutoMixTransitionStrategy.SHORT_CROSSFADE,evidence(null,features("B",100.0).copy(confidence=Double.NaN)).strategy)
     // Same-album gapless protection
     val albumGapless =
       com.aura.audio.AutoMixPlanner.plan(

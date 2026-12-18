@@ -8,6 +8,7 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -25,70 +26,6 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-@Serializable
-data class VocalInterval(
-  val startMs: Long,
-  val endMs: Long,
-)
-
-@Serializable
-data class TrackAudioFeatures(
-  val trackId: String,
-  val bpm: Double,
-  val camelotKey: String,
-  val beatTimestampsMs: List<Long>,
-  val downbeatIndices: List<Int>,
-  val introCueMs: Long,
-  val outroCueMs: Long,
-  val vocalIntervals: List<VocalInterval>,
-  val avgEnergy: Float,
-  val usedOnnxVad: Boolean = false,
-  val hasReliableBpm: Boolean = true,
-)
-
-/**
- * Camelot Wheel harmonic mixing helper (`1A`..`12B`).
- */
-object CamelotWheel {
-  // Pitch class (0=C, 1=C#, ..., 11=B) -> Major (B) and Minor (A) Camelot codes
-  private val majorCamelot = arrayOf("8B", "3B", "10B", "5B", "12B", "7B", "2B", "9B", "4B", "11B", "6B", "1B")
-  private val minorCamelot = arrayOf("5A", "12A", "7A", "2A", "9A", "4A", "11A", "6A", "1A", "8A", "3A", "10A")
-
-  fun fromPitchClass(pitchClass: Int, isMajor: Boolean): String {
-    val idx = ((pitchClass % 12) + 12) % 12
-    return if (isMajor) majorCamelot[idx] else minorCamelot[idx]
-  }
-
-  fun normalizeKeyTag(rawKey: String?): String? {
-    if (rawKey.isNullOrBlank()) return null
-    val trimmed = rawKey.trim().uppercase()
-    if (Regex("""^(1[0-2]|[1-9])[AB]$""").matches(trimmed)) return trimmed
-    val rootMap =
-      mapOf(
-        "C" to 0, "C#" to 1, "DB" to 1, "D" to 2, "D#" to 3, "EB" to 3,
-        "E" to 4, "F" to 5, "F#" to 6, "GB" to 6, "G" to 7, "G#" to 8,
-        "AB" to 8, "A" to 9, "A#" to 10, "BB" to 10, "B" to 11,
-      )
-    val isMinor = trimmed.endsWith("M") || trimmed.contains("MIN")
-    val root = trimmed.replace("MIN", "").replace("MAJ", "").replace("M", "").trim()
-    val pc = rootMap[root] ?: return null
-    return fromPitchClass(pc, !isMinor)
-  }
-
-  fun isHarmonicCompatible(keyA: String, keyB: String): Boolean {
-    val numA = keyA.dropLast(1).toIntOrNull() ?: return true
-    val modeA = keyA.lastOrNull() ?: return true
-    val numB = keyB.dropLast(1).toIntOrNull() ?: return true
-    val modeB = keyB.lastOrNull() ?: return true
-    if (numA == numB) return true // Same key or relative major/minor (8A <-> 8B)
-    if (modeA == modeB) {
-      val diff = abs(numA - numB)
-      return diff == 1 || diff == 11 // Adjacent step on Camelot circle
-    }
-    return false
-  }
-}
-
 /**
  * Decodes local audio tracks into mono PCM windows and runs:
  * 1) Spectral flux onset + autocorrelation BPM + dynamic beat grid & downbeat index extraction
@@ -100,6 +37,11 @@ class OnnxAudioAnalyzer(
   private val context: Context,
   private val modelManager: ModelDownloadManager,
 ) {
+  companion object {
+    private val analysisDispatcher = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+      Thread({ android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); r.run() },"AuraBeatAnalysis").apply { isDaemon=true }
+    }.asCoroutineDispatcher()
+  }
   suspend fun analyzeTrack(
     trackId: String,
     uri: Uri,
@@ -107,45 +49,36 @@ class OnnxAudioAnalyzer(
     embeddedKey: String? = null,
     knownDurationMs: Long = 0L,
   ): TrackAudioFeatures =
-    withContext(Dispatchers.Default) {
-      val decoded = decodeMonoPcm(uri, targetSampleRate = 16_000, maxSeconds = 45)
+    withContext(analysisDispatcher) {
+      val decoded = decodeMonoPcm(uri, 16_000, 20)
       val samples = decoded.samples
       val sampleRate = decoded.sampleRate
-      val durationMs = max(knownDurationMs, decoded.durationMs)
-
-      if (samples.isEmpty()) {
-        val validEmbedded = embeddedBpm?.takeIf { it in 50.0..210.0 }
-        val beats =
-          if (validEmbedded != null) synthesizeBeatGrid(validEmbedded, durationMs.coerceAtLeast(30_000L))
-          else emptyList()
-        return@withContext TrackAudioFeatures(
-          trackId = trackId,
-          bpm = validEmbedded ?: 0.0,
-          camelotKey = CamelotWheel.normalizeKeyTag(embeddedKey) ?: "8A",
-          beatTimestampsMs = beats,
-          downbeatIndices = beats.indices.filter { it % 4 == 0 },
-          introCueMs = if (validEmbedded != null) 4_000L else 0L,
-          outroCueMs = if (validEmbedded != null) (durationMs - 14_000L).coerceAtLeast(0L) else 0L,
-          vocalIntervals = emptyList(),
-          avgEnergy = 0.45f,
-          usedOnnxVad = false,
-          hasReliableBpm = validEmbedded != null,
-        )
-      }
-
-      val (estimatedBpm, beatTimes, downbeats) = extractBeatsAndDownbeats(samples, sampleRate, embeddedBpm)
+      val durationMs = max(knownDurationMs, decoded.durationMs).coerceIn(0L, 86_400_000L)
+      val grid = BeatEvidence.measure(samples, sampleRate)
+      val tailStart = (durationMs - 20_000).coerceAtLeast(0L)
+      val tail = if (tailStart == 0L || samples.isEmpty()) decoded else decodeMonoPcm(uri, 16_000, 20, tailStart)
+      val tailGrid = if (tail === decoded) grid else BeatEvidence.measure(tail.samples,tail.sampleRate)
+      if (samples.size < sampleRate || tail.samples.size < tail.sampleRate) return@withContext TrackAudioFeatures(
+        trackId, 0.0, "", emptyList(), emptyList(), 0, 0, emptyList(), 0f, hasReliableBpm=false)
       val camelot = CamelotWheel.normalizeKeyTag(embeddedKey) ?: estimateCamelotKey(samples, sampleRate)
-      val (introCueMs, outroCueMs, avgEnergy) = extractCuePointsAndEnergy(samples, sampleRate, durationMs)
+      val (introCueMs, _, avgEnergy) = extractCuePointsAndEnergy(samples, sampleRate, durationMs)
+      val (_, relativeOutro, _) = extractCuePointsAndEnergy(tail.samples,tail.sampleRate,(durationMs-tailStart).coerceAtLeast(0L))
       val (vocalIntervals, usedOnnx) = extractVocalIntervals(samples, sampleRate)
 
       TrackAudioFeatures(
         trackId = trackId,
-        bpm = estimatedBpm,
+        bpm = grid.bpm,
         camelotKey = camelot,
-        beatTimestampsMs = beatTimes,
-        downbeatIndices = downbeats,
+        beatTimestampsMs = grid.beats,
+        downbeatIndices = grid.downbeats,
         introCueMs = introCueMs,
-        outroCueMs = outroCueMs,
+        outroCueMs = tailStart + relativeOutro,
+        confidence = grid.confidence,
+        tailBpm = tailGrid.bpm,
+        tailConfidence = tailGrid.confidence,
+        tailBeats = tailGrid.beats.map { it + tailStart },
+        tailDownbeats = tailGrid.downbeats.map { tailGrid.beats[it] + tailStart },
+        hasReliableBpm = grid.confidence >= .2,
         vocalIntervals = vocalIntervals,
         avgEnergy = avgEnergy,
         usedOnnxVad = usedOnnx,
@@ -158,7 +91,7 @@ class OnnxAudioAnalyzer(
     val durationMs: Long,
   )
 
-  private fun decodeMonoPcm(uri: Uri, targetSampleRate: Int, maxSeconds: Int): DecodedAudio {
+  private fun decodeMonoPcm(uri: Uri, targetSampleRate: Int, maxSeconds: Int, startMs: Long = 0L): DecodedAudio {
     val extractor = MediaExtractor()
     var codec: MediaCodec? = null
     return try {
@@ -176,6 +109,7 @@ class OnnxAudioAnalyzer(
       if (trackIdx < 0 || format == null) return DecodedAudio(FloatArray(0), targetSampleRate, 0L)
 
       extractor.selectTrack(trackIdx)
+      if (startMs > 0) extractor.seekTo(startMs*1000L, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
       val mime = format.getString(MediaFormat.KEY_MIME) ?: return DecodedAudio(FloatArray(0), targetSampleRate, 0L)
       val srcRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8000)
       val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
@@ -198,7 +132,9 @@ class OnnxAudioAnalyzer(
       var sawOutputEos = false
       var loopGuard = 0
 
+      val deadline = android.os.SystemClock.elapsedRealtime() + 8_000L
       while (!sawOutputEos && outCount < maxSamples && loopGuard++ < 20_000) {
+        if (android.os.SystemClock.elapsedRealtime() >= deadline) return DecodedAudio(FloatArray(0), targetSampleRate, 0L)
         if (!sawInputEos) {
           val inIdx = codec.dequeueInputBuffer(5_000)
           if (inIdx >= 0) {
@@ -222,7 +158,7 @@ class OnnxAudioAnalyzer(
         val outIdx = codec.dequeueOutputBuffer(info, 5_000)
         if (outIdx >= 0) {
           val outBuf = codec.getOutputBuffer(outIdx)
-          if (outBuf != null && info.size > 0) {
+          if (outBuf != null && info.size > 0 && info.presentationTimeUs >= startMs*1000L) {
             outBuf.position(info.offset)
             outBuf.limit(info.offset + info.size)
             val shortBuf = outBuf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
@@ -259,98 +195,6 @@ class OnnxAudioAnalyzer(
     }
   }
 
-  private fun extractBeatsAndDownbeats(
-    samples: FloatArray,
-    sampleRate: Int,
-    embeddedBpm: Double?,
-  ): Triple<Double, List<Long>, List<Int>> {
-    val hop = 320 // 20ms @ 16kHz -> 50 fps onset curve
-    val frameCount = (samples.size / hop).coerceAtLeast(1)
-    val onsetEnv = FloatArray(frameCount)
-    var prevEnergy = 0f
-
-    for (f in 0 until frameCount) {
-      val start = f * hop
-      val end = min(start + hop, samples.size)
-      var e = 0f
-      for (i in start until end) {
-        val s = samples[i]
-        e += s * s
-      }
-      e = sqrt(e / (end - start).coerceAtLeast(1))
-      onsetEnv[f] = max(0f, e - prevEnergy)
-      prevEnergy = e
-    }
-
-    val bpm =
-      if (embeddedBpm != null && embeddedBpm in 55.0..205.0) {
-        embeddedBpm
-      } else {
-        // Autocorrelation across 65..175 BPM
-        val fps = sampleRate.toDouble() / hop
-        var bestBpm = 120.0
-        var bestCorr = -1.0
-        for (candidateBpm in 65..175) {
-          val lag = ((60.0 / candidateBpm) * fps).roundToInt().coerceAtLeast(1)
-          var corr = 0.0
-          val limit = onsetEnv.size - lag
-          for (i in 0 until limit) {
-            corr += onsetEnv[i] * onsetEnv[i + lag]
-          }
-          if (corr > bestCorr) {
-            bestCorr = corr
-            bestBpm = candidateBpm.toDouble()
-          }
-        }
-        bestBpm
-      }
-
-    // Find optimal starting beat phase over first 4 seconds
-    val beatPeriodMs = 60_000.0 / bpm
-    val frameMs = (hop * 1000.0) / sampleRate
-    var bestPhaseMs = 0.0
-    var bestPhaseScore = -1.0
-    val stepMs = 20.0
-    var phase = 0.0
-    while (phase < beatPeriodMs) {
-      var score = 0.0
-      for (k in 0 until 16) {
-        val tMs = phase + k * beatPeriodMs
-        val idx = (tMs / frameMs).roundToInt()
-        if (idx in onsetEnv.indices) score += onsetEnv[idx]
-      }
-      if (score > bestPhaseScore) {
-        bestPhaseScore = score
-        bestPhaseMs = phase
-      }
-      phase += stepMs
-    }
-
-    val totalMs = (samples.size * 1000L) / sampleRate
-    val beats = mutableListOf<Long>()
-    var t = bestPhaseMs
-    while (t < totalMs) {
-      beats.add(t.roundToLongOrZero())
-      t += beatPeriodMs
-    }
-
-    // Score 4 possible downbeat phases (0, 1, 2, 3) by local beat energy
-    var bestOffset = 0
-    var bestDownScore = -1.0
-    for (offset in 0..3) {
-      var s = 0.0
-      for (i in offset until beats.size step 4) {
-        val idx = (beats[i] / frameMs).roundToInt()
-        if (idx in onsetEnv.indices) s += onsetEnv[idx]
-      }
-      if (s > bestDownScore) {
-        bestDownScore = s
-        bestOffset = offset
-      }
-    }
-    val downbeats = beats.indices.filter { (it - bestOffset) % 4 == 0 && it >= bestOffset }
-    return Triple(bpm, beats, downbeats)
-  }
 
   private fun estimateCamelotKey(samples: FloatArray, sampleRate: Int): String {
     // 12 pitch classes computed via Goertzel bank across octaves 3..5
@@ -511,8 +355,8 @@ class OnnxAudioAnalyzer(
     sampleRate: Int,
   ): List<VocalInterval> {
     val env = OrtEnvironment.getEnvironment()
-    val opts = OrtSession.SessionOptions()
-    val session = env.createSession(modelPath, opts)
+    val opts = OrtSession.SessionOptions().apply { setIntraOpNumThreads(1); setInterOpNumThreads(1) }
+    val session = opts.use { env.createSession(modelPath, it) }
     val intervals = mutableListOf<VocalInterval>()
     try {
       val chunkSize = 512 // 32ms @ 16kHz
@@ -565,16 +409,4 @@ class OnnxAudioAnalyzer(
     return intervals
   }
 
-  private fun synthesizeBeatGrid(bpm: Double, durationMs: Long): List<Long> {
-    val period = (60_000.0 / bpm).coerceAtLeast(250.0)
-    val list = mutableListOf<Long>()
-    var t = 0.0
-    while (t < durationMs) {
-      list.add(t.roundToLongOrZero())
-      t += period
-    }
-    return list
-  }
-
-  private fun Double.roundToLongOrZero(): Long = if (isNaN()) 0L else kotlin.math.round(this).toLong()
 }

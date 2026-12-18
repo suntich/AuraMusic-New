@@ -838,8 +838,8 @@ class ExampleRobolectricTest {
     // Track 2 had embedded BPM tag -> falls back cleanly with hasReliableBpm=true
     val feat2 = com.aura.automix.AudioFeatureStore.get("bad_file_2")
     assertNotNull(feat2)
-    assertEquals(true, feat2!!.hasReliableBpm)
-    assertEquals(128.0, feat2.bpm, 0.01)
+    assertEquals(false, feat2!!.hasReliableBpm)
+    assertEquals(0.0, feat2.confidence, 0.01)
 
     // Simulate 200x track skips populating AlbumPaletteExtractor cache & verify cache never grows unbounded
     val bmp = android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888)

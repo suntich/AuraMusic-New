@@ -8,7 +8,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.aura.taglib.TagLibHelper
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,7 +18,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.io.File
 
 enum class BackgroundAnalysisStrategy(val displayName: String, val subtitle: String) {
   QUEUE_PRIORITY(
@@ -26,8 +25,8 @@ enum class BackgroundAnalysisStrategy(val displayName: String, val subtitle: Str
     "仅在播放时后台轻量分析当前与接下来 2 首曲目，零卡顿、低功耗、不抢占解码资源",
   ),
   CHARGING_ONLY(
-    "仅充电闲置时全库分析",
-    "仅在设备连接电源且系统闲置时自动分析全部歌曲的 BPM 与 Camelot 和声",
+    "充电时分析当前队列",
+    "充电时分析当前与接下来两首歌曲",
   ),
   MANUAL_ONLY(
     "仅手动触发",
@@ -43,37 +42,32 @@ object AudioFeatureStore {
   private val _features = MutableStateFlow<Map<String, TrackAudioFeatures>>(emptyMap())
   val features: StateFlow<Map<String, TrackAudioFeatures>> = _features.asStateFlow()
 
-  private var storeFile: File? = null
-  private var dirtyCount = 0
-
-  fun init(context: Context) {
-    val file = File(context.filesDir, "automix_features.json")
-    storeFile = file
-    if (file.exists() && _features.value.isEmpty()) {
-      runCatching {
-        val list = json.decodeFromString<List<TrackAudioFeatures>>(file.readText())
-        _features.value = list.associateBy { it.trackId }
+  private var helper: android.database.sqlite.SQLiteOpenHelper? = null
+  @Synchronized fun init(context: Context) {
+    if (helper != null) return
+    helper = object : android.database.sqlite.SQLiteOpenHelper(context.applicationContext,"automix-evidence.db",null,1) {
+      override fun onCreate(db: android.database.sqlite.SQLiteDatabase) {
+        db.execSQL("CREATE TABLE evidence(id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, payload TEXT NOT NULL)")
       }
+      override fun onUpgrade(db: android.database.sqlite.SQLiteDatabase, old: Int, new: Int) = Unit
     }
   }
-
-  fun put(feature: TrackAudioFeatures, persistNow: Boolean = true) {
-    val next = _features.value + (feature.trackId to feature)
-    _features.value = next
-    dirtyCount++
-    if (persistNow || dirtyCount >= 5) {
-      flush()
-    }
+  private fun publish(f: TrackAudioFeatures) {
+    _features.value = (_features.value.entries.filterNot { it.key == f.trackId }.takeLast(31).associate { it.toPair() }) + (f.trackId to f)
   }
-
-  fun flush() {
-    val snapshot = _features.value
-    dirtyCount = 0
-    storeFile?.let { file ->
-      runCatching { file.writeText(json.encodeToString(snapshot.values.toList())) }
-    }
+  @Synchronized fun cached(id: String, fingerprint: String): Boolean {
+    val payload = helper?.readableDatabase?.rawQuery("SELECT payload FROM evidence WHERE id=? AND fingerprint=?", arrayOf(id,fingerprint))?.use {
+      if(it.moveToFirst()) it.getString(0) else null
+    } ?: return false.also { _features.value = _features.value-id }
+    publish(json.decodeFromString<TrackAudioFeatures>(payload)); return true
   }
-
+  @Synchronized fun put(f: TrackAudioFeatures, fingerprint: String) {
+    val db = helper?.writableDatabase ?: return
+    db.execSQL("INSERT OR REPLACE INTO evidence VALUES(?,?,?)",arrayOf(f.trackId,fingerprint,json.encodeToString(f)))
+    db.execSQL("DELETE FROM evidence WHERE rowid NOT IN (SELECT rowid FROM evidence ORDER BY rowid DESC LIMIT 256)")
+    publish(f)
+  }
+  @Synchronized fun clear() { helper?.writableDatabase?.delete("evidence",null,null); _features.value=emptyMap() }
   fun get(trackId: String): TrackAudioFeatures? = _features.value[trackId]
 }
 
@@ -128,38 +122,53 @@ object LibraryAnalysisScheduler {
    * independent of background strategy). Wraps all decode/inference steps in error guards so
    * failures log and never interrupt active playback.
    */
-  suspend fun analyzeQueueSlice(context: Context, tracks: List<PendingAnalysisTrack>) =
-    withContext(Dispatchers.IO) {
-      val missing = tracks.filter { AudioFeatureStore.get(it.trackId) == null }.take(3)
-      if (missing.isEmpty()) return@withContext
-      runCatching {
-        queueMutex.withLock {
-          AudioFeatureStore.init(context)
-          val modelManager = ModelDownloadManager(context)
-          val analyzer = OnnxAudioAnalyzer(context, modelManager)
-          for (item in missing) {
-            if (AudioFeatureStore.get(item.trackId) != null) continue
-            runCatching {
-              val uri = Uri.parse(item.uriString)
-              val feature =
-                analyzer.analyzeTrack(
-                  trackId = item.trackId,
-                  uri = uri,
-                  embeddedBpm = item.embeddedBpm,
-                  embeddedKey = item.embeddedKey,
-                  knownDurationMs = item.durationMs,
-                )
-              AudioFeatureStore.put(feature, persistNow = false)
-            }.onFailure { err ->
-              runCatching { android.util.Log.w("AuraAutoMix", "Queue track analysis failed for ${item.trackId}: ${err.message}") }
-            }
-          }
-          AudioFeatureStore.flush()
+  fun conservePower(context: Context): Boolean = runCatching {
+    val capacity = context.getSystemService(android.os.BatteryManager::class.java)?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+    context.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true || (capacity ?: -1) in 1..15
+  }.getOrDefault(true)
+
+  private fun fingerprint(context: Context,item: PendingAnalysisTrack): String {
+    val digest=java.security.MessageDigest.getInstance("SHA-256")
+    digest.update("v1|${item.uriString}|${item.durationMs}".toByteArray())
+    val uri=Uri.parse(item.uriString)
+    if(uri.scheme in listOf("file","content")) runCatching {
+      context.contentResolver.openAssetFileDescriptor(uri,"r")?.use { fd ->
+        digest.update(fd.length.toString().toByteArray()); fd.createInputStream().use { input ->
+          val buf=ByteArray(32768); val n=input.read(buf); if(n>0) digest.update(buf,0,n)
         }
-      }.onFailure { err ->
-        runCatching { android.util.Log.w("AuraAutoMix", "analyzeQueueSlice failed safely: ${err.message}") }
       }
     }
+    return digest.digest().joinToString("") { "%02x".format(it) }
+  }
+  suspend fun clearCache() = withContext(Dispatchers.IO) { queueMutex.withLock { AudioFeatureStore.clear() } }
+  suspend fun analyzeQueueSlice(context: Context, tracks: List<PendingAnalysisTrack>) = withContext(Dispatchers.IO) {
+    queueMutex.withLock {
+      if(conservePower(context)) return@withLock
+      val slice = tracks.distinctBy { it.trackId }.take(3)
+      val analyzer = OnnxAudioAnalyzer(context, ModelDownloadManager(context))
+      AudioFeatureStore.init(context)
+      var done=0
+      try {
+        for(item in slice) {
+          kotlinx.coroutines.currentCoroutineContext().ensureActive(); if(conservePower(context)) break
+          updateProgress(done,slice.size,true)
+          try {
+            val key=fingerprint(context,item)
+            if(!AudioFeatureStore.cached(item.trackId,key)) {
+              val uri=Uri.parse(item.uriString)
+              val feature=if(uri.scheme in listOf("content","file")) analyzer.analyzeTrack(item.trackId,uri,item.embeddedBpm,item.embeddedKey,item.durationMs)
+                else TrackAudioFeatures(item.trackId,0.0,"",emptyList(),emptyList(),0,0,emptyList(),0f,hasReliableBpm=false)
+              kotlinx.coroutines.currentCoroutineContext().ensureActive()
+              AudioFeatureStore.put(feature,key)
+            }
+          } catch(cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+            catch(e:Exception) { android.util.Log.w("AuraAutoMix","Queue analysis failed",e) }
+          done++
+        }
+      } finally { updateProgress(done,slice.size,false) }
+    }
+  }
+
 }
 
 class LibraryAnalysisWorker(
@@ -167,50 +176,8 @@ class LibraryAnalysisWorker(
   workerParams: WorkerParameters,
 ) : CoroutineWorker(appContext, workerParams) {
 
-  override suspend fun doWork(): Result {
-    AudioFeatureStore.init(applicationContext)
-    val modelManager = ModelDownloadManager(applicationContext)
-    val analyzer = OnnxAudioAnalyzer(applicationContext, modelManager)
-    val candidates =
-      LibraryAnalysisScheduler.pendingTracksProvider().filter {
-        AudioFeatureStore.get(it.trackId) == null
-      }
-    if (candidates.isEmpty()) {
-      LibraryAnalysisScheduler.updateProgress(0, 0, false)
-      return Result.success()
-    }
-
-    LibraryAnalysisScheduler.updateProgress(0, candidates.size, true)
-    candidates.forEachIndexed { idx, item ->
-      if (isStopped) {
-        AudioFeatureStore.flush()
-        LibraryAnalysisScheduler.updateProgress(idx, candidates.size, false)
-        return Result.retry()
-      }
-      val uri = Uri.parse(item.uriString)
-      val tagBpm =
-        item.embeddedBpm ?: if (uri.scheme == "content") {
-          TagLibHelper.readMetadata(applicationContext, uri, readPictures = false)?.bpm
-        } else null
-      val tagKey =
-        item.embeddedKey ?: if (uri.scheme == "content") {
-          TagLibHelper.readMetadata(applicationContext, uri, readPictures = false)?.initialKey
-        } else null
-
-      val feature =
-        analyzer.analyzeTrack(
-          trackId = item.trackId,
-          uri = uri,
-          embeddedBpm = tagBpm,
-          embeddedKey = tagKey,
-          knownDurationMs = item.durationMs,
-        )
-      AudioFeatureStore.put(feature, persistNow = false)
-      LibraryAnalysisScheduler.updateProgress(idx + 1, candidates.size, true)
-    }
-
-    AudioFeatureStore.flush()
-    LibraryAnalysisScheduler.updateProgress(candidates.size, candidates.size, false)
-    return Result.success()
-  }
+  override suspend fun doWork(): Result = try {
+    LibraryAnalysisScheduler.analyzeQueueSlice(applicationContext,LibraryAnalysisScheduler.pendingTracksProvider())
+    Result.success()
+  } catch(cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch(e:Exception) { Result.failure() }
 }

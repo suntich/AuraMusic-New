@@ -484,12 +484,13 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     AudioEngineLocator.ensureSessionConnected(appContext)
 
     LibraryAnalysisScheduler.pendingTracksProvider = {
-      tracks.value.map { t ->
+      val pb=playbackState.value
+      pb.queue.drop(pb.currentIndex.coerceAtLeast(0)).take(3).map { t ->
         PendingAnalysisTrack(
           trackId = t.id,
           uriString = t.uriString,
-          embeddedBpm = t.bpm,
-          embeddedKey = t.initialKey,
+          embeddedBpm = null,
+          embeddedKey = null,
           durationMs = t.durationMs,
         )
       }
@@ -497,7 +498,8 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
 
     viewModelScope.launch(safeHandler) {
       settingsState.collect { st ->
-        playerManager.setTransitionMode(st.transitionMode)
+        playerManager.setTransitionMode(if(st.mixEnabled) st.transitionMode else TransitionMode.GAPLESS_CUT)
+        playerManager.setMixLimits(st.mixStretch,st.mixMin,st.mixMax)
         playerManager.setCrossfadeSeconds(st.crossfadeSeconds)
         playerManager.setProtectSameAlbumGapless(st.protectSameAlbumGapless)
         playerManager.setEqPreset(st.audioEqPreset)
@@ -566,6 +568,20 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
       }
     }
 
+    viewModelScope.launch(Dispatchers.IO + safeHandler) {
+      val queueSlice = playbackState.map { st ->
+        if (!st.isPlaying || st.isShuffleEnabled || st.currentIndex !in st.queue.indices) emptyList()
+        else (0..2).mapNotNull { st.queue.getOrNull(st.currentIndex+it) }
+      }.distinctUntilChanged()
+      combine(queueSlice,settingsState.map { it.mixEnabled && it.transitionMode == TransitionMode.AUTO_MIX &&
+        it.backgroundAnalysisStrategy == BackgroundAnalysisStrategy.QUEUE_PRIORITY }.distinctUntilChanged()) { slice,on ->
+        if(on) slice else emptyList()
+      }.distinctUntilChanged().collectLatest { slice ->
+        if(slice.isNotEmpty()) LibraryAnalysisScheduler.analyzeQueueSlice(appContext,slice.map { p ->
+          PendingAnalysisTrack(p.id,p.uriString,durationMs=p.durationMs)
+        })
+      }
+    }
     // Trigger lyrics + animated cover + lazy TagLib + queue-priority analysis when active track changes
     viewModelScope.launch(safeHandler) {
       playbackState
@@ -577,6 +593,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
             if (_sleepAtEndOfTrack.value && sleepEndTrackId != null && sleepEndTrackId != playable.id) {
               _sleepAtEndOfTrack.value = false
               sleepEndTrackId = null
+              playerManager.deferTransitionForSleep(false)
               playerManager.pausePlayback()
               showMessage(
                 msg(
@@ -691,52 +708,12 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
       }
     }
 
-    // 4. Stage C：无论后台分析策略为何（QUEUE_PRIORITY / CHARGING_ONLY / MANUAL_ONLY），
-    //    队列中的当前曲目与下一首（currentIndex + 1）都必须强制预分析以保证 AutoMix 有可靠 BPM/节拍，
-    //    并在 QUEUE_PRIORITY 模式下额外预热至 +2 首；所有异常捕获记录日志且不中断播放。
-    viewModelScope.launch(Dispatchers.IO + safeHandler) {
-      runCatching {
-        val pb = playbackState.value
-        val q = pb.queue
-        if (q.isNotEmpty() && pb.currentIndex in q.indices) {
-          val lookAheadOffsets =
-            if (cfg.backgroundAnalysisStrategy == BackgroundAnalysisStrategy.QUEUE_PRIORITY) {
-              0..2
-            } else {
-              0..1
-            }
-          val prioritizedOffsets =
-            if (q.size > 1) {
-              // Ensure next track (currentIndex + 1) is always analyzed alongside current track
-              lookAheadOffsets.toList()
-            } else {
-              listOf(0)
-            }
-          val slice =
-            prioritizedOffsets
-              .map { offset -> q[(pb.currentIndex + offset) % q.size] }
-              .distinctBy { it.id }
-              .map { p ->
-                val stored = tracks.value.firstOrNull { it.id == p.id }
-                PendingAnalysisTrack(
-                  trackId = p.id,
-                  uriString = p.uriString,
-                  embeddedBpm = stored?.bpm,
-                  embeddedKey = stored?.initialKey,
-                  durationMs = p.durationMs,
-                )
-              }
-          LibraryAnalysisScheduler.analyzeQueueSlice(appContext, slice)
-        }
-      }.onFailure { err ->
-        runCatching { android.util.Log.w("AuraAutoMix", "Queue-next pre-analysis failed safely: ${err.message}") }
-      }
-    }
+
   }
 
   private fun scheduleAnalysisAccordingToStrategy() {
     val cfg = settingsState.value
-    if (cfg.transitionMode != TransitionMode.AUTO_MIX) {
+    if (!cfg.mixEnabled || cfg.transitionMode != TransitionMode.AUTO_MIX) {
       runCatching { LibraryAnalysisScheduler.cancelAll(appContext) }
       return
     }
@@ -1146,6 +1123,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     sleepTimerJob?.cancel()
     _sleepAtEndOfTrack.value = false
     sleepEndTrackId = null
+    playerManager.deferTransitionForSleep(false)
     val totalMs = minutes.coerceAtLeast(1) * 60_000L
     _sleepTimerRemainingMs.value = totalMs
     sleepTimerJob =
@@ -1174,6 +1152,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
       return
     }
     sleepEndTrackId = curId
+    playerManager.deferTransitionForSleep(true)
     _sleepAtEndOfTrack.value = true
     showMessage(msg("将在本首歌曲播放结束后自动暂停", "Will pause at end of track", "この曲の終了後に一時停止します"))
   }
@@ -1184,6 +1163,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     _sleepTimerRemainingMs.value = null
     _sleepAtEndOfTrack.value = false
     sleepEndTrackId = null
+    playerManager.deferTransitionForSleep(false)
     showMessage(msg("已取消睡眠定时", "Sleep timer canceled", "タイマーを解除しました"))
   }
 
@@ -1202,6 +1182,8 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     }
   }
 
+  fun setMixLimits(enabled:Boolean,stretch:Int,min:Int,max:Int) { viewModelScope.launch(safeHandler) { prefsRepo.setMixLimits(enabled,stretch,min,max) } }
+  fun clearMixCache() { viewModelScope.launch(safeHandler) { LibraryAnalysisScheduler.clearCache() } }
   fun setBackgroundAnalysisStrategy(strategy: BackgroundAnalysisStrategy) {
     viewModelScope.launch(safeHandler) {
       prefsRepo.setBackgroundAnalysisStrategy(strategy)
@@ -1625,12 +1607,12 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
   }
 
   fun runLibraryAnalysisNow() {
-    if (tracks.value.isEmpty()) {
-      showMessage(msg("请先导入或扫描本机歌曲后再运行 Auto Mix 分析", "Import music before analyzing", "先に音楽を取り込んでください"))
+    if (playbackState.value.queue.isEmpty()) {
+      showMessage(msg("请先将歌曲加入播放队列", "Add tracks to the queue first", "先に再生キューに曲を追加してください"))
       return
     }
     runCatching { LibraryAnalysisScheduler.enqueue(appContext, requiresCharging = false) }
-    showMessage(msg("已启动后台节拍与和声（Camelot）全库分析", "Started background BPM & Camelot analysis", "バックグラウンド解析を開始しました"))
+    showMessage(msg("已启动当前队列的节拍与和声分析", "Started background BPM & Camelot analysis", "バックグラウンド解析を開始しました"))
   }
 
   fun updateArtistRules(delimiters: List<String>, whitelist: List<String>) {

@@ -449,6 +449,8 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
               composable<AutoMixModelRoute> {
                 AutoMixModelScreen(
                   settings = settings,
+                  nextPlan = playbackState.nextMixPlan,
+                  setLimits = viewModel::setMixLimits, clearCache = viewModel::clearMixCache,
                   modelStatuses = modelStatuses,
                   analyzedFeatures = audioFeatures,
                   isAnalyzing = isAnalyzing,
