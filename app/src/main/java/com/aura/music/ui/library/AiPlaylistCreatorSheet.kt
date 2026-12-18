@@ -1,5 +1,6 @@
 package com.aura.music.ui.library
 
+import com.aura.music.ui.theme.auraPalette
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,7 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.aura.liquidglass.LiquidGlassPillButton
 import com.aura.liquidglass.gelPress
 import com.aura.music.data.TrackEntity
-import com.aura.music.ui.components.InsetGroupedSection
+import com.aura.music.ui.components.InsetGroupedList
 import com.aura.music.ui.i18n.LocalAuraStrings
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -66,9 +67,9 @@ fun AiPlaylistCreatorSheet(
   onDismiss: () -> Unit,
 ) {
   val s = LocalAuraStrings.current
-  val sheetBg = if (isDarkTheme) Color(0xFF121520) else Color(0xFFF6F8FC)
-  val cardTint = if (isDarkTheme) Color(0xB81E2332) else Color(0xE8FFFFFF)
-  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+  val sheetBg = auraPalette(isDarkTheme).background
+  val cardTint = auraPalette(isDarkTheme).surface
+  val fg = auraPalette(isDarkTheme).ink
   val subFg = fg.copy(alpha = 0.65f)
   val accent = MaterialTheme.colorScheme.primary
 
@@ -79,9 +80,9 @@ fun AiPlaylistCreatorSheet(
   var manualName by remember { mutableStateOf("") }
   val selectedTrackIds = remember { mutableStateListOf<String>() }
 
-  ModalBottomSheet(
-    onDismissRequest = { if (!isGenerating) onDismiss() },
-    containerColor = sheetBg,
+  com.aura.music.ui.components.GlassSheet(
+    onDismiss = { if (!isGenerating) onDismiss() },
+    dark = isDarkTheme,
   ) {
     Column(
       modifier =
@@ -117,7 +118,7 @@ fun AiPlaylistCreatorSheet(
       }
 
       if (useAiMode) {
-        InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 14.dp) {
+        InsetGroupedList(isDarkTheme = isDarkTheme, cornerRadius = 14.dp) {
           Row(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,

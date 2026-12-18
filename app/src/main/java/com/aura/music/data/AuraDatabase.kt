@@ -264,6 +264,9 @@ interface TrackDao {
 
 @Dao
 interface AlbumDao {
+  @Query("SELECT * FROM albums WHERE albumKey IN (SELECT albumKey FROM tracks WHERE sourceType = :source) ORDER BY updatedAtMs DESC")
+  fun observeBySource(source: String): Flow<List<AlbumEntity>>
+
   @Query("SELECT * FROM albums ORDER BY updatedAtMs DESC")
   fun observeAllAlbums(): Flow<List<AlbumEntity>>
 
@@ -310,6 +313,18 @@ interface AlbumDao {
 
 @Dao
 interface PlaylistDao {
+  @Query("SELECT * FROM playlists WHERE id IN (SELECT p.playlistId FROM playlist_tracks p JOIN tracks t ON t.id=p.trackId WHERE t.sourceType=:source) OR (:source='LOCAL' AND NOT EXISTS (SELECT 1 FROM playlist_tracks p WHERE p.playlistId=playlists.id)) ORDER BY createdAtMs DESC")
+  fun observeBySource(source: String): Flow<List<PlaylistEntity>>
+
+  @Query("UPDATE playlists SET name=:name WHERE id=:id")
+  suspend fun rename(id:String,name:String)
+
+  @Query("SELECT p.playlistId AS playlistId, COUNT(*) AS count FROM playlist_tracks p JOIN tracks t ON t.id=p.trackId WHERE t.sourceType=:source GROUP BY p.playlistId")
+  fun observeCounts(source:String): Flow<List<PlaylistTrackCount>>
+
+  @Query("SELECT t.* FROM tracks t JOIN playlist_tracks p ON t.id=p.trackId WHERE p.playlistId=:id AND t.sourceType=:source ORDER BY p.position")
+  fun observeMembers(id: String, source: String): Flow<List<TrackEntity>>
+
   @Query("SELECT * FROM playlists ORDER BY createdAtMs DESC")
   fun observePlaylists(): Flow<List<PlaylistEntity>>
 

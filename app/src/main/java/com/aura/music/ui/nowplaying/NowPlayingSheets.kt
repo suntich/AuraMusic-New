@@ -1,5 +1,6 @@
 package com.aura.music.ui.nowplaying
 
+import com.aura.music.ui.theme.auraPalette
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -167,7 +168,7 @@ fun NowPlayingMorePopover(
   onDismiss: () -> Unit,
 ) {
   val s = LocalAuraStrings.current
-  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+  val fg = auraPalette(isDarkTheme).ink
   val subFg = fg.copy(alpha = 0.66f)
   val dividerColor = fg.copy(alpha = 0.10f)
   val accent = MaterialTheme.colorScheme.primary
@@ -781,9 +782,9 @@ fun AddToPlaylistSheet(
   onDismiss: () -> Unit,
 ) {
   val s = LocalAuraStrings.current
-  val sheetBg = if (isDarkTheme) Color(0xFF121520) else Color(0xFFF6F8FC)
-  val cardTint = if (isDarkTheme) Color(0xB81E2332) else Color(0xE8FFFFFF)
-  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+  val sheetBg = auraPalette(isDarkTheme).background
+  val cardTint = auraPalette(isDarkTheme).surface
+  val fg = auraPalette(isDarkTheme).ink
   val subFg = fg.copy(alpha = 0.65f)
   val accent = MaterialTheme.colorScheme.primary
 
@@ -865,9 +866,9 @@ fun ManualLyricSearchSheet(
   onDismiss: () -> Unit,
 ) {
   val s = LocalAuraStrings.current
-  val sheetBg = if (isDarkTheme) Color(0xFF121520) else Color(0xFFF6F8FC)
-  val cardTint = if (isDarkTheme) Color(0xB81E2332) else Color(0xE8FFFFFF)
-  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+  val sheetBg = auraPalette(isDarkTheme).background
+  val cardTint = auraPalette(isDarkTheme).surface
+  val fg = auraPalette(isDarkTheme).ink
   val subFg = fg.copy(alpha = 0.65f)
   val accent = MaterialTheme.colorScheme.primary
 
@@ -954,12 +955,12 @@ fun ManualLyricSearchSheet(
             Modifier
               .fillMaxWidth()
               .clip(RoundedCornerShape(12.dp))
-              .background(Color(0x28FF453A))
+              .background(auraPalette(isDarkTheme).danger.copy(alpha = 0.16f))
               .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
           Text(
             text = searchError,
-            color = Color(0xFFFF6961),
+            color = auraPalette(isDarkTheme).danger,
             fontSize = 11.sp,
             lineHeight = 15.sp,
           )
@@ -1080,8 +1081,8 @@ fun SleepTimerSheet(
   onDismiss: () -> Unit,
 ) {
   val s = LocalAuraStrings.current
-  val sheetBg = if (isDarkTheme) Color(0xFF121520) else Color(0xFFF6F8FC)
-  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+  val sheetBg = auraPalette(isDarkTheme).background
+  val fg = auraPalette(isDarkTheme).ink
   val accent = MaterialTheme.colorScheme.primary
 
   ModalBottomSheet(

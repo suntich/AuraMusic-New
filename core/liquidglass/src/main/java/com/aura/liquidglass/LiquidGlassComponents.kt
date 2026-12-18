@@ -15,6 +15,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,7 +73,7 @@ import androidx.compose.ui.unit.sp
  */
 fun Modifier.gelPress(
   enabled: Boolean = true,
-  pressedScale: Float = 0.94f,
+  pressedScale: Float = 0.97f,
   onClick: () -> Unit,
 ): Modifier = composed {
   val interactionSource = remember { MutableInteractionSource() }
@@ -80,8 +81,8 @@ fun Modifier.gelPress(
   val haptic = LocalHapticFeedback.current
   val scale by
     animateFloatAsState(
-      targetValue = if (isPressed && enabled) pressedScale else 1f,
-      animationSpec = spring(dampingRatio = 0.75f, stiffness = 460f),
+      targetValue = if (isPressed && enabled && !LocalGlassStyle.current.reduced) pressedScale.coerceIn(0.9f, 1.05f) else 1f,
+      animationSpec = spring(dampingRatio = 0.8f, stiffness = 400f),
       label = "gelScale",
     )
 
@@ -141,6 +142,7 @@ fun LiquidMergingBottomDock(
   onTogglePlayPause: () -> Unit,
   onSkipNext: () -> Unit,
   modifier: Modifier = Modifier,
+  miniTint: Color? = null,
   artworkContent: @Composable () -> Unit = {},
 ) {
   val tilt by rememberDeviceTiltState()
@@ -154,11 +156,7 @@ fun LiquidMergingBottomDock(
   val capsuleGap = capsuleGapRaw.coerceAtLeast(0.dp)
 
   val tintColor =
-    if (isDarkTheme) Color(0xCC141721) else Color(0xE8F8FAFF)
-  val fgColor = AdaptiveLuminance.adaptiveForeground(tintColor)
-  val secondaryColor = AdaptiveLuminance.adaptiveSecondaryForeground(tintColor)
-  val accentColor = MaterialTheme.colorScheme.primary
-
+    MaterialTheme.colorScheme.surface
   val glassStyle =
     LiquidGlassStyle(
       cornerRadius = 32.dp,
@@ -185,146 +183,180 @@ fun LiquidMergingBottomDock(
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(capsuleGap),
     ) {
-      if (miniPlayer != null) {
-        Row(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .height(64.dp)
-              .liquidGlass(style = glassStyle, tilt = tilt, scrollOffset = scrollOffsetPx)
-              .gelPress(pressedScale = 0.97f, onClick = onOpenNowPlaying)
-              .padding(horizontal = 12.dp)
-              .testTag("mini_player_capsule"),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Box(
-            modifier = Modifier.size(46.dp),
-            contentAlignment = Alignment.Center,
-          ) {
-            Box(
-              modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)),
-              contentAlignment = Alignment.Center,
-            ) {
-              artworkContent()
-            }
-            Canvas(modifier = Modifier.size(46.dp)) {
-              drawArc(
-                color = fgColor.copy(alpha = 0.16f),
-                startAngle = -90f,
-                sweepAngle = 360f,
-                useCenter = false,
-                style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round),
-              )
-              drawArc(
-                color = accentColor,
-                startAngle = -90f,
-                sweepAngle = 360f * miniPlayer.progress.coerceIn(0f, 1f),
-                useCenter = false,
-                style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round),
-              )
-            }
-          }
-
-          Spacer(Modifier.width(12.dp))
-
-          Column(modifier = Modifier.weight(1f)) {
-            if (miniPlayer.autoMixActiveLabel != null) {
-              Text(
-                text = miniPlayer.autoMixActiveLabel,
-                color = accentColor,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-            Text(
-              text = miniPlayer.title,
-              color = fgColor,
-              fontSize = 14.sp,
-              fontWeight = FontWeight.SemiBold,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-              text = miniPlayer.artist,
-              color = secondaryColor,
-              fontSize = 12.sp,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-
-          AnimatedWaveformBars(
-            isPlaying = miniPlayer.isPlaying,
-            energy = miniPlayer.audioEnergy,
-            color = accentColor,
-            modifier = Modifier.padding(end = 6.dp),
-          )
-
-          IconButton(
-            onClick = onTogglePlayPause,
-            modifier = Modifier.size(48.dp).testTag("mini_player_play_pause"),
-          ) {
-            Icon(
-              imageVector = if (miniPlayer.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-              contentDescription = if (miniPlayer.isPlaying) "Pause" else "Play",
-              tint = fgColor,
-            )
-          }
-
-          IconButton(
-            onClick = onSkipNext,
-            modifier = Modifier.size(48.dp).testTag("mini_player_next"),
-          ) {
-            Icon(
-              imageVector = Icons.Rounded.SkipNext,
-              contentDescription = "Next track",
-              tint = fgColor,
-            )
-          }
+      val tabs = navItems.filterNot { it.id == "search" }
+      val search = navItems.firstOrNull { it.id == "search" }
+      var manualExpand by remember(selectedNavId,isScrolledDown) { mutableStateOf(false) }
+      val compact = isScrolledDown && !manualExpand
+      if (!compact && miniPlayer != null) GlassMiniPlayer(miniPlayer, glassStyle.copy(tintColor = miniTint ?: tintColor), tilt, scrollOffsetPx,
+        onOpenNowPlaying, onTogglePlayPause, onSkipNext, artworkContent)
+      Row(Modifier.fillMaxWidth().animateContentSize(spring(dampingRatio=0.8f, stiffness=400f)), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (compact) {
+          val current = tabs.firstOrNull { it.id == selectedNavId } ?: tabs.firstOrNull()
+          if(current != null) IconButton({ manualExpand = true }, Modifier.size(48.dp).liquidGlass(glassStyle, CircleShape).testTag(current.testTag)) { Icon(current.icon,current.label) }
+          if(miniPlayer != null) Row(Modifier.weight(1f).height(48.dp).liquidGlass(glassStyle.copy(tintColor=miniTint ?: tintColor)).gelPress(onClick=onOpenNowPlaying),verticalAlignment=Alignment.CenterVertically) {
+            Box(Modifier.padding(start=4.dp).size(40.dp).clip(RoundedCornerShape(8.dp))) { artworkContent() }
+            Text(miniPlayer.title,Modifier.weight(1f).padding(start=4.dp),maxLines=1,overflow=TextOverflow.Ellipsis)
+            IconButton(onTogglePlayPause) { Icon(if(miniPlayer.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, miniPlayer.title) }
+          } else Spacer(Modifier.weight(1f))
+        } else Box(Modifier.weight(1f)) { GlassTabBar(tabs, selectedNavId, onSelectNav, false, glassStyle, tilt, scrollOffsetPx) }
+        if(search != null) IconButton({ onSelectNav(search.id) },Modifier.size(48.dp).liquidGlass(glassStyle,CircleShape).testTag(search.testTag)) {
+          Icon(search.icon,search.label,tint=if(selectedNavId==search.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
         }
       }
+    }
+  }
+}
 
-      val navHeightRaw by
-        animateDpAsState(
-          targetValue = if (isScrolledDown) 52.dp else 62.dp,
-          animationSpec = spring(dampingRatio = 0.65f, stiffness = 380f),
-          label = "navCapsuleHeight",
-        )
-      val navHeight = navHeightRaw.coerceAtLeast(48.dp)
-      val navHorizontalPaddingRaw by
-        animateDpAsState(
-          targetValue = if (isScrolledDown) 36.dp else 0.dp,
-          animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 360f),
-          label = "navHorizontalShrink",
-        )
-      val navHorizontalPadding = navHorizontalPaddingRaw.coerceAtLeast(0.dp)
-
-      Row(
-        modifier =
-          Modifier
-            .fillMaxWidth()
-            .padding(horizontal = navHorizontalPadding)
-            .height(navHeight)
-            .liquidGlass(style = glassStyle, tilt = tilt, scrollOffset = scrollOffsetPx)
-            .padding(horizontal = 8.dp)
-            .testTag("liquid_nav_capsule"),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
+/** Standalone mini-player; [artworkContent] draws media, callbacks own transport. */
+@Composable fun GlassMiniPlayer(miniPlayer: MiniPlayerDockState, glassStyle: LiquidGlassStyle, tilt: DeviceTilt,
+  scrollOffsetPx: Float, onOpenNowPlaying: () -> Unit, onTogglePlayPause: () -> Unit, onSkipNext: () -> Unit,
+  artworkContent: @Composable () -> Unit) {
+  val fgColor = AdaptiveLuminance.adaptiveForeground(glassStyle.tintColor)
+  val secondaryColor = AdaptiveLuminance.adaptiveSecondaryForeground(glassStyle.tintColor)
+  val accentColor = MaterialTheme.colorScheme.primary
+  Row(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .height(64.dp)
+        .liquidGlass(style = glassStyle, tilt = tilt, scrollOffset = scrollOffsetPx)
+        .gelPress(pressedScale = 0.97f, onClick = onOpenNowPlaying)
+        .padding(horizontal = 12.dp)
+        .testTag("mini_player_capsule"),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Box(
+      modifier = Modifier.size(46.dp),
+      contentAlignment = Alignment.Center,
+    ) {
+      Box(
+        modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)),
+        contentAlignment = Alignment.Center,
       ) {
-        navItems.forEach { item ->
-          val selected = item.id == selectedNavId
-          LiquidNavPillItem(
-            item = item,
-            selected = selected,
-            showLabel = !isScrolledDown,
-            fgColor = fgColor,
-            accentColor = accentColor,
-            onClick = { onSelectNav(item.id) },
-          )
-        }
+        artworkContent()
       }
+      Canvas(modifier = Modifier.size(46.dp)) {
+        drawArc(
+          color = fgColor.copy(alpha = 0.16f),
+          startAngle = -90f,
+          sweepAngle = 360f,
+          useCenter = false,
+          style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round),
+        )
+        drawArc(
+          color = accentColor,
+          startAngle = -90f,
+          sweepAngle = 360f * miniPlayer.progress.coerceIn(0f, 1f),
+          useCenter = false,
+          style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round),
+        )
+      }
+    }
+
+    Spacer(Modifier.width(12.dp))
+
+    Column(modifier = Modifier.weight(1f)) {
+      if (miniPlayer.autoMixActiveLabel != null) {
+        Text(
+          text = miniPlayer.autoMixActiveLabel,
+          color = accentColor,
+          fontSize = 10.sp,
+          fontWeight = FontWeight.Bold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+      Text(
+        text = miniPlayer.title,
+        color = fgColor,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Text(
+        text = miniPlayer.artist,
+        color = secondaryColor,
+        fontSize = 12.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+
+    AnimatedWaveformBars(
+      isPlaying = miniPlayer.isPlaying,
+      energy = miniPlayer.audioEnergy,
+      color = accentColor,
+      modifier = Modifier.padding(end = 6.dp),
+    )
+
+    IconButton(
+      onClick = onTogglePlayPause,
+      modifier = Modifier.size(48.dp).testTag("mini_player_play_pause"),
+    ) {
+      Icon(
+        imageVector = if (miniPlayer.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+        contentDescription = if (miniPlayer.isPlaying) "Pause" else "Play",
+        tint = fgColor,
+      )
+    }
+
+    IconButton(
+      onClick = onSkipNext,
+      modifier = Modifier.size(48.dp).testTag("mini_player_next"),
+    ) {
+      Icon(
+        imageVector = Icons.Rounded.SkipNext,
+        contentDescription = "Next track",
+        tint = fgColor,
+      )
+    }
+  }
+}
+
+/** Floating navigation capsule; [isScrolledDown] selects the compact presentation. */
+@Composable fun GlassTabBar(navItems: List<DockNavItem>, selectedNavId: String, onSelectNav: (String) -> Unit,
+  isScrolledDown: Boolean, glassStyle: LiquidGlassStyle, tilt: DeviceTilt, scrollOffsetPx: Float) {
+  val fgColor = AdaptiveLuminance.adaptiveForeground(glassStyle.tintColor)
+  val accentColor = MaterialTheme.colorScheme.primary
+  val navHeightRaw by
+    animateDpAsState(
+      targetValue = if (isScrolledDown) 52.dp else 62.dp,
+      animationSpec = spring(dampingRatio = 0.65f, stiffness = 380f),
+      label = "navCapsuleHeight",
+    )
+  val navHeight = navHeightRaw.coerceAtLeast(48.dp)
+  val navHorizontalPaddingRaw by
+    animateDpAsState(
+      targetValue = if (isScrolledDown) 36.dp else 0.dp,
+      animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 360f),
+      label = "navHorizontalShrink",
+    )
+  val navHorizontalPadding = navHorizontalPaddingRaw.coerceAtLeast(0.dp)
+
+  Row(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .padding(horizontal = navHorizontalPadding)
+        .height(navHeight)
+        .liquidGlass(style = glassStyle, tilt = tilt, scrollOffset = scrollOffsetPx)
+        .padding(horizontal = 8.dp)
+        .testTag("liquid_nav_capsule"),
+    horizontalArrangement = Arrangement.SpaceEvenly,
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    navItems.forEach { item ->
+      val selected = item.id == selectedNavId
+      LiquidNavPillItem(
+        item = item,
+        selected = selected,
+        showLabel = !isScrolledDown,
+        fgColor = fgColor,
+        accentColor = accentColor,
+        onClick = { onSelectNav(item.id) },
+      )
     }
   }
 }
@@ -516,12 +548,8 @@ fun LiquidGlassPillButton(
   val tint =
     if (highlighted) {
       accentColor.copy(alpha = 0.82f)
-    } else if (isDarkTheme) {
-      Color(0xB8222634)
-    } else {
-      Color(0xD8FFFFFF)
-    }
-  val fg = if (highlighted) Color.White else AdaptiveLuminance.adaptiveForeground(tint)
+    } else MaterialTheme.colorScheme.surface
+  val fg = AdaptiveLuminance.adaptiveForeground(tint)
 
   Row(
     modifier =
@@ -571,7 +599,7 @@ fun LiquidGlassFloatingPopover(
   modifier: Modifier = Modifier,
   content: @Composable () -> Unit,
 ) {
-  val tint = if (isDarkTheme) Color(0xEA171A26) else Color(0xF6F8FAFF)
+  val tint = MaterialTheme.colorScheme.surface
   val rimColor = if (isDarkTheme) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.92f)
   val shape = RoundedCornerShape(22.dp)
   Box(
@@ -611,9 +639,9 @@ fun LiquidGlassSegmentedSwitch(
 ) {
   if (options.isEmpty()) return
   val safeIndex = selectedIndex.coerceIn(0, options.lastIndex)
-  val containerTint = if (isDarkTheme) Color(0x9E141824) else Color(0xD8EEF2FB)
+  val containerTint = MaterialTheme.colorScheme.surface
   val activePillBg = if (isDarkTheme) Color.White.copy(alpha = 0.19f) else Color.White.copy(alpha = 0.94f)
-  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+  val fg = MaterialTheme.colorScheme.onSurface
   val subFg = fg.copy(alpha = 0.68f)
 
   Row(

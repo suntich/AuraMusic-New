@@ -1,97 +1,50 @@
 package com.aura.music.ui.theme
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import com.aura.liquidglass.AdaptiveLuminance
-import com.aura.liquidglass.AlbumMeshPalette
+import com.aura.music.data.AccentChoice
 import com.aura.music.data.AppearanceMode
-import com.example.R
 
-val PlusJakartaSansFamily =
-  FontFamily(
-    Font(R.font.plus_jakarta_sans, FontWeight.Normal),
-    Font(R.font.plus_jakarta_sans, FontWeight.Medium),
-    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
-    Font(R.font.plus_jakarta_sans, FontWeight.Bold),
-  )
+private fun type(size: Int, weight: FontWeight = FontWeight.Normal, heading: Boolean = false) = TextStyle(
+  fontFamily = FontFamily.SansSerif, fontWeight = weight, fontSize = size.sp,
+  lineHeight = (size * 1.35f).sp, letterSpacing = (if (heading) size * -0.003f else 0f).sp,
+  fontFeatureSettings = "tnum",
+)
+val AuraTypography = Typography(
+  displaySmall = type(34, FontWeight.Bold, true), headlineLarge = type(28, FontWeight.Bold, true),
+  headlineMedium = type(22, FontWeight.Bold, true), titleLarge = type(20, FontWeight.SemiBold, true),
+  titleMedium = type(17, FontWeight.SemiBold), bodyLarge = type(17), bodyMedium = type(16),
+  titleSmall = type(15), bodySmall = type(13), labelMedium = type(12),
+)
 
-val JetBrainsMonoFamily =
-  FontFamily(
-    Font(R.font.jetbrains_mono, FontWeight.Normal),
-    Font(R.font.jetbrains_mono, FontWeight.Medium),
-  )
 
-val AuraTypography =
-  Typography(
-    displaySmall =
-      TextStyle(
-        fontFamily = PlusJakartaSansFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 32.sp,
-        lineHeight = 38.sp,
-        letterSpacing = (-0.6).sp,
-      ),
-    headlineMedium =
-      TextStyle(
-        fontFamily = PlusJakartaSansFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 24.sp,
-        lineHeight = 30.sp,
-        letterSpacing = (-0.3).sp,
-      ),
-    titleLarge =
-      TextStyle(
-        fontFamily = PlusJakartaSansFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp,
-        lineHeight = 26.sp,
-        letterSpacing = (-0.2).sp,
-      ),
-    titleMedium =
-      TextStyle(
-        fontFamily = PlusJakartaSansFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
-      ),
-    bodyLarge =
-      TextStyle(
-        fontFamily = PlusJakartaSansFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 22.sp,
-      ),
-    bodyMedium =
-      TextStyle(
-        fontFamily = PlusJakartaSansFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
-      ),
-    labelMedium =
-      TextStyle(
-        fontFamily = JetBrainsMonoFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
-        fontFeatureSettings = "tnum",
-      ),
-  )
+class AuraPalette(private val dark: Boolean) {
+  val background = if (dark) Color.Black else Color.White
+  val grouped = if (dark) background else Color(0xFFF2F2F7)
+  val surface = if (dark) Color(0xFF1C1C1E) else Color.White
+  val raised = if (dark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
+  val separator = if (dark) Color(0xFF38383A) else Color(0xFFC6C6C8)
+  val ink = if (dark) Color.White else Color.Black
+  private val label = if (dark) Color(0xFFEBEBF5) else Color(0xFF3C3C43)
+  val secondaryInk = label.copy(alpha = 0.6f)
+  val tertiaryInk = label.copy(alpha = 0.3f)
+  val blue = if (dark) Color(0xFF0A84FF) else Color(0xFF007AFF)
+  val classicRed = Color(0xFFFA2D48)
+  val danger = if (dark) Color(0xFFFF453A) else Color(0xFFB42318)
+  val success = if (dark) Color(0xFF30D158) else Color(0xFF187538)
+  val warning = if (dark) Color(0xFFFF9F0A) else Color(0xFF854600)
+}
+private val night = AuraPalette(true)
+private val day = AuraPalette(false)
+fun auraPalette(dark: Boolean) = if (dark) night else day
 
 @Composable
 fun resolveIsDarkTheme(mode: AppearanceMode): Boolean =
@@ -101,82 +54,28 @@ fun resolveIsDarkTheme(mode: AppearanceMode): Boolean =
     AppearanceMode.FOLLOW_SYSTEM -> isSystemInDarkTheme()
   }
 
-private fun ensureContrastAccent(raw: Color, isDark: Boolean): Color {
-  val lum = raw.luminance()
-  return if (isDark) {
-    if (lum < 0.14f) lerp(raw, Color.White, 0.38f) else raw
-  } else {
-    if (lum > 0.62f) lerp(raw, Color(0xFF141824), 0.42f) else raw
+@Composable
+fun AuraTheme(appearanceMode: AppearanceMode = AppearanceMode.OBSIDIAN_DARK, accentChoice: AccentChoice = AccentChoice.BLUE, customRgb: Int = 0x007AFF, content: @Composable () -> Unit) {
+  val dark = resolveIsDarkTheme(appearanceMode)
+  val p = auraPalette(dark)
+  val base = if (dark) darkColorScheme() else lightColorScheme()
+  val accent = when (accentChoice) {
+    AccentChoice.RED -> p.classicRed
+    AccentChoice.CUSTOM -> Color((customRgb and 0xffffff) or (0xff shl 24))
+    else -> p.blue // Artwork tint is restricted to artwork surfaces, never global ink.
   }
+  val onAccent = if (accent.luminance() > 0.179f) Color.Black else Color.White
+  MaterialTheme(colorScheme = base.copy(primary = accent, onPrimary = onAccent,
+    secondary = accent, onSecondary = onAccent, tertiary = accent, onTertiary = onAccent,
+    background = p.background, onBackground = p.ink, surface = p.surface, onSurface = p.ink,
+    surfaceContainer = p.surface, surfaceContainerHigh = p.raised, surfaceVariant = p.raised,
+    primaryContainer = p.raised, onPrimaryContainer = p.ink, outlineVariant = p.separator,
+    onSurfaceVariant = p.secondaryInk, error = p.danger), typography = AuraTypography, content = content)
 }
 
-@Composable
-fun AuraMusicTheme(
-  appearanceMode: AppearanceMode = AppearanceMode.OBSIDIAN_DARK,
-  albumPalette: AlbumMeshPalette = AlbumMeshPalette(),
-  dynamicAlbumTheme: Boolean = true,
-  content: @Composable () -> Unit,
-) {
-  val isDark = resolveIsDarkTheme(appearanceMode)
-
-  val targetPrimary =
-    if (dynamicAlbumTheme) ensureContrastAccent(albumPalette.primary, isDark)
-    else if (isDark) Color(0xFFFF2D55) else Color(0xFFFA243C)
-
-  val targetSecondary =
-    if (dynamicAlbumTheme) ensureContrastAccent(albumPalette.secondary, isDark)
-    else if (isDark) Color(0xFF6366F1) else Color(0xFF4F46E5)
-
-  val targetTertiary =
-    if (dynamicAlbumTheme) ensureContrastAccent(albumPalette.tertiary, isDark)
-    else if (isDark) Color(0xFF22D3EE) else Color(0xFF0891B2)
-
-  val primary by animateColorAsState(targetPrimary, tween(700), label = "themePrimary")
-  val secondary by animateColorAsState(targetSecondary, tween(700), label = "themeSecondary")
-  val tertiary by animateColorAsState(targetTertiary, tween(700), label = "themeTertiary")
-
-  val scheme =
-    if (isDark) {
-      val tintedSurface = lerp(Color(0xFF121520), primary, 0.08f)
-      val tintedVariant = lerp(Color(0xFF1B2030), secondary, 0.14f)
-      darkColorScheme(
-        primary = primary,
-        onPrimary = AdaptiveLuminance.adaptiveForeground(primary),
-        primaryContainer = lerp(Color(0xFF201824), primary, 0.28f),
-        onPrimaryContainer = Color(0xFFF5F7FA),
-        secondary = secondary,
-        onSecondary = AdaptiveLuminance.adaptiveForeground(secondary),
-        tertiary = tertiary,
-        background = Color(0xFF090A0F),
-        onBackground = Color(0xFFF5F7FA),
-        surface = tintedSurface,
-        onSurface = Color(0xFFF5F7FA),
-        surfaceVariant = tintedVariant,
-        onSurfaceVariant = Color(0xFFB3BACB),
-      )
-    } else {
-      val tintedSurface = lerp(Color(0xFFFFFFFF), primary, 0.04f)
-      val tintedVariant = lerp(Color(0xFFE7ECF5), secondary, 0.08f)
-      lightColorScheme(
-        primary = primary,
-        onPrimary = AdaptiveLuminance.adaptiveForeground(primary),
-        primaryContainer = lerp(Color(0xFFFFE5EA), primary, 0.18f),
-        onPrimaryContainer = Color(0xFF111318),
-        secondary = secondary,
-        onSecondary = AdaptiveLuminance.adaptiveForeground(secondary),
-        tertiary = tertiary,
-        background = Color(0xFFF3F5FA),
-        onBackground = Color(0xFF111318),
-        surface = tintedSurface,
-        onSurface = Color(0xFF111318),
-        surfaceVariant = tintedVariant,
-        onSurfaceVariant = Color(0xFF565E70),
-      )
-    }
-
-  MaterialTheme(
-    colorScheme = scheme,
-    typography = AuraTypography,
-    content = content,
-  )
+fun artworkTint(color: Color, dark: Boolean): Color {
+  val hsv = FloatArray(3)
+  android.graphics.Color.colorToHSV(color.toArgb(), hsv)
+  val tint = Color.hsv(hsv[0].coerceIn(0f, 360f), hsv[1].coerceIn(0f, 0.6f), hsv[2].coerceIn(0f, if (dark) 0.55f else 1f))
+  return androidx.compose.ui.graphics.lerp(auraPalette(dark).surface, tint, 0.18f)
 }

@@ -23,6 +23,7 @@ android {
 
 dependencies {
   api(libs.kyant.backdrop)
+  api(libs.kyant.shapes)
   implementation(platform(libs.androidx.compose.bom))
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.ui.graphics)

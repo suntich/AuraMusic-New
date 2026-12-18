@@ -1,5 +1,6 @@
 package com.aura.music.ui.settings
 
+import com.aura.music.ui.theme.auraPalette
 import android.annotation.SuppressLint
 import android.graphics.BitmapFactory
 import android.webkit.CookieManager
@@ -81,7 +82,7 @@ import com.aura.music.qq.QqQrChallenge
 import com.aura.music.qq.QqQrPollStatus
 import com.aura.music.qq.QqSessionState
 import com.aura.music.ui.components.HairlineDivider
-import com.aura.music.ui.components.InsetGroupedSection
+import com.aura.music.ui.components.InsetGroupedList
 import com.aura.music.ui.components.TrackArtworkBox
 import com.aura.music.ui.i18n.LocalAuraStrings
 
@@ -103,9 +104,9 @@ fun QqMusicSheet(
   onDismiss: () -> Unit,
 ) {
   val s = LocalAuraStrings.current
-  val sheetBg = if (isDarkTheme) Color(0xFF121520) else Color(0xFFF6F8FC)
-  val cardTint = if (isDarkTheme) Color(0xB81E2332) else Color(0xE8FFFFFF)
-  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+  val sheetBg = auraPalette(isDarkTheme).background
+  val cardTint = auraPalette(isDarkTheme).surface
+  val fg = auraPalette(isDarkTheme).ink
   val subFg = fg.copy(alpha = 0.65f)
   val accent = MaterialTheme.colorScheme.primary
 
@@ -119,9 +120,9 @@ fun QqMusicSheet(
     }
   }
 
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    containerColor = sheetBg,
+  com.aura.music.ui.components.GlassSheet(
+    onDismiss = onDismiss,
+    dark = isDarkTheme,
   ) {
     Column(
       modifier =
@@ -142,7 +143,7 @@ fun QqMusicSheet(
           Icon(
             imageVector = if (session.isLoggedIn) Icons.Rounded.CloudDone else Icons.Rounded.QrCode2,
             contentDescription = null,
-            tint = if (session.isLoggedIn) Color(0xFF10B981) else accent,
+            tint = if (session.isLoggedIn) auraPalette(isDarkTheme).success else accent,
             modifier = Modifier.size(26.dp),
           )
         }
@@ -153,7 +154,7 @@ fun QqMusicSheet(
             text =
               if (session.isLoggedIn) "${session.nickname.ifBlank { "QQ ${session.uin}" }} (UIN ${session.uin})"
               else s.qqDisconnectedSub,
-            color = if (session.isLoggedIn) Color(0xFF10B981) else subFg,
+            color = if (session.isLoggedIn) auraPalette(isDarkTheme).success else subFg,
             fontSize = 11.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -162,7 +163,7 @@ fun QqMusicSheet(
       }
 
       // Quality Selection
-      InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 18.dp) {
+      InsetGroupedList(isDarkTheme = isDarkTheme, cornerRadius = 18.dp) {
         Column(
           modifier = Modifier.fillMaxWidth().padding(14.dp),
           verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -201,7 +202,7 @@ fun QqMusicSheet(
 
       // QR Login + Built-in WebView Fallback + Cookie Card
       if (!session.isLoggedIn) {
-        InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
+        InsetGroupedList(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
           Column(
             modifier = Modifier.fillMaxWidth().padding(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -242,7 +243,7 @@ fun QqMusicSheet(
               }
             Text(
               text = pollLabel,
-              color = if (qrPollStatus == QqQrPollStatus.EXPIRED) Color(0xFFEF4444) else accent,
+              color = if (qrPollStatus == QqQrPollStatus.EXPIRED) auraPalette(isDarkTheme).danger else accent,
               fontSize = 12.sp,
               fontWeight = FontWeight.SemiBold,
             )
@@ -324,7 +325,7 @@ fun QqMusicSheet(
             CircularProgressIndicator(color = accent)
           }
         } else if (playlists.isNotEmpty()) {
-          InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 18.dp) {
+          InsetGroupedList(isDarkTheme = isDarkTheme, cornerRadius = 18.dp) {
             Column(modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
               playlists.forEachIndexed { idx, pl ->
                 Row(
@@ -391,8 +392,8 @@ private fun QqWebLoginDialog(
   onDismiss: () -> Unit,
 ) {
   val s = LocalAuraStrings.current
-  val bg = if (isDarkTheme) Color(0xFF0E111A) else Color(0xFFF6F8FC)
-  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+  val bg = auraPalette(isDarkTheme).background
+  val fg = auraPalette(isDarkTheme).ink
   var capturedAlready by remember { mutableStateOf(false) }
 
   fun extractCombinedCookies(): String? {

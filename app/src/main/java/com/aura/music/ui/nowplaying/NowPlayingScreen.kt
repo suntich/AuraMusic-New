@@ -1,5 +1,6 @@
 package com.aura.music.ui.nowplaying
 
+import com.aura.music.ui.theme.auraPalette
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -263,10 +264,10 @@ fun NowPlayingScreen(
   )
 
   val track = playbackState.currentTrack
-  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+  val fg = auraPalette(isDarkTheme).ink
   val subFg = fg.copy(alpha = 0.68f)
   val accent = MaterialTheme.colorScheme.primary
-  val liquidCircleTint = if (isDarkTheme) Color(0x521C202E) else Color(0xA8FFFFFF)
+  val liquidCircleTint = auraPalette(isDarkTheme).surface
   val liquidCircleRim = Color.White.copy(alpha = if (isDarkTheme) 0.30f else 0.72f)
   val energyForMesh = if (lyricConfig.backgroundBreathingSync && playbackState.isPlaying) playbackState.audioEnergy else 0.08f
 
@@ -555,7 +556,7 @@ fun NowPlayingScreen(
                   Icon(
                     imageVector = if (isCurrentTrackFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                     contentDescription = null,
-                    tint = if (isCurrentTrackFavorite) (if (isDarkTheme) Color(0xFF141824) else Color.White) else fg,
+                    tint = if (isCurrentTrackFavorite) (auraPalette(isDarkTheme).background) else fg,
                     modifier = Modifier.size(19.dp),
                   )
                 }
@@ -1411,7 +1412,7 @@ private fun PlayingNextQueueView(
   val s = LocalAuraStrings.current
   val total = playbackState.queue.size
   val displayIdx = if (total > 0) (playbackState.currentIndex.coerceAtLeast(0) + 1) else 0
-  val invertedIcon = if (isDarkTheme) Color(0xFF141824) else Color.White
+  val invertedIcon = auraPalette(isDarkTheme).background
 
   Column(modifier = Modifier.fillMaxSize()) {
     Row(
@@ -1497,8 +1498,7 @@ private fun PlayingNextQueueView(
         val isCur = idx == playbackState.currentIndex
         val rowBg =
           when {
-            isCur && isDarkTheme -> Color(0x28FFFFFF)
-            isCur -> Color(0xD8FFFFFF)
+            isCur -> auraPalette(isDarkTheme).raised
             else -> Color.Transparent
           }
         val rowMod =
@@ -1573,7 +1573,7 @@ private fun LowerControlDeck(
 ) {
   val s = LocalAuraStrings.current
   val track = playbackState.currentTrack
-  val invertedIcon = if (isDarkTheme) Color(0xFF141824) else Color.White
+  val invertedIcon = auraPalette(isDarkTheme).background
   val infoTextShadow =
     if (isImmersiveOverBlur && isDarkTheme) {
       Shadow(color = Color.Black.copy(alpha = 0.34f), blurRadius = 10f)

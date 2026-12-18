@@ -1,0 +1,69 @@
+name: Debug APK and unit tests
+on:
+  push:
+    paths-ignore: ['docs/**', '**.md']
+  pull_request:
+    paths-ignore: ['docs/**', '**.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-query:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 tests/test_browse_queries.py
+  debug:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Install Android SDK for compileSdk 36.1
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36.1" "build-tools;36.0.0" "platform-tools"'
+      - name: Generate CI-only debug key
+        run: keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -dname 'CN=Aura CI Debug' -keyalg RSA -keysize 2048 -validity 7
+      - name: Build debug APK
+        id: build
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleDebug --stacktrace 2>&1 | tee "$RUNNER_TEMP/assemble.log" || {
+            grep '^e: ' "$RUNNER_TEMP/assemble.log" | head -20 | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+      - name: Enable KVM for launch verification
+        run: sudo chmod 666 /dev/kvm
+      - name: Verify actual debug APK reaches first screen twice
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          script: bash scripts/check-debug-launch.sh
+      - name: Upload startup diagnostics if launch failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: startup-diagnostics
+          path: |
+            startup-crash.txt
+            startup-ui.xml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AuraMusic-debug-${{ github.sha }}
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - name: Run debug unit tests (all modules)
+        if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
+        run: ./gradlew testDebugUnitTest --stacktrace
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: debug-test-reports
+          path: |
+            **/build/reports/tests/testDebugUnitTest/**
+            **/build/test-results/testDebugUnitTest/*.xml

@@ -1,5 +1,6 @@
 package com.aura.music.ui.settings
 
+import com.aura.music.ui.theme.auraPalette
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -91,7 +92,7 @@ fun AiSettingsScreen(
   val fg = MaterialTheme.colorScheme.onBackground
   val subFg = MaterialTheme.colorScheme.onSurfaceVariant
   val accent = MaterialTheme.colorScheme.primary
-  val cardTint = if (isDarkTheme) Color(0xAA171B26) else Color(0xDCFFFFFF)
+  val cardTint = auraPalette(isDarkTheme).surface
 
   LaunchedEffect(Unit) {
     onRefreshOfflinePacks()
@@ -116,32 +117,14 @@ fun AiSettingsScreen(
       selectedModel = modelInput.trim(),
     )
 
-  Column(
-    modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
-  ) {
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      IconButton(onClick = onBack, modifier = Modifier.size(48.dp).testTag("ai_settings_back")) {
-        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = s.back, tint = fg)
-      }
-      Spacer(Modifier.width(8.dp))
-      Text(
-        text = s.aiHubTitle,
-        style = MaterialTheme.typography.headlineSmall,
-        fontWeight = FontWeight.Bold,
-        color = fg,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-    }
+  Box(Modifier.fillMaxSize().navigationBarsPadding()) {
+    com.aura.music.ui.components.LargeTitleScaffold(s.aiHubTitle,androidx.compose.foundation.lazy.rememberLazyListState(),
+      contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(24.dp)) {
+      item { Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+        Box(Modifier.testTag("ai_settings_back")) { com.aura.music.ui.components.GlassCircleButton(Icons.AutoMirrored.Rounded.ArrowBack,s.back,isDarkTheme,onBack) }
+        Text(s.aiHubTitle,Modifier.padding(start=8.dp),style=MaterialTheme.typography.displaySmall)
+      } }
 
-    LazyColumn(
-      modifier = Modifier.fillMaxSize(),
-      contentPadding = PaddingValues(18.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
       // 1. Built-in 4 Presets + Custom OpenAI-Compatible Providers
       item {
         GlassSettingsSection(
@@ -177,7 +160,7 @@ fun AiSettingsScreen(
                     Icon(
                       Icons.Rounded.CheckCircle,
                       contentDescription = null,
-                      tint = Color(0xFF10B981),
+                      tint = auraPalette(isDarkTheme).success,
                       modifier = Modifier.size(13.dp),
                     )
                   }
@@ -405,7 +388,7 @@ fun AiSettingsScreen(
                 Text(pack.displayName, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Text(
                   text = if (pack.isDownloaded) s.offlinePackDownloaded else s.offlinePackNotDownloaded,
-                  color = if (pack.isDownloaded) Color(0xFF10B981) else subFg,
+                  color = if (pack.isDownloaded) auraPalette(isDarkTheme).success else subFg,
                   fontSize = 11.sp,
                 )
               }
@@ -444,7 +427,7 @@ fun AiSettingsScreen(
   }
 
   if (showAddCustomDialog) {
-    AlertDialog(
+    com.aura.music.ui.components.GlassDialog(
       onDismissRequest = { showAddCustomDialog = false },
       title = { Text(s.aiCustomDialogTitle) },
       text = {

@@ -1,4 +1,5 @@
 package com.example
+import androidx.compose.ui.test.performTextInput
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -118,7 +119,7 @@ class ExampleRobolectricTest {
       )
     composeRule.mainClock.autoAdvance = false
     composeRule.setContent {
-      com.aura.music.ui.theme.AuraMusicTheme {
+      com.aura.music.ui.theme.AuraTheme {
         androidx.compose.runtime.CompositionLocalProvider(
           com.aura.music.ui.i18n.LocalAuraStrings provides com.aura.music.ui.i18n.stringsFor(com.aura.music.data.AppLanguage.ZH_CN)
         ) {
@@ -238,7 +239,7 @@ class ExampleRobolectricTest {
 
     composeRule.mainClock.autoAdvance = false
     composeRule.setContent {
-      com.aura.music.ui.theme.AuraMusicTheme {
+      com.aura.music.ui.theme.AuraTheme {
         androidx.compose.runtime.CompositionLocalProvider(
           com.aura.music.ui.i18n.LocalAuraStrings provides com.aura.music.ui.i18n.stringsFor(com.aura.music.data.AppLanguage.ZH_CN)
         ) {
@@ -403,7 +404,7 @@ class ExampleRobolectricTest {
 
     composeRule.mainClock.autoAdvance = false
     composeRule.setContent {
-      com.aura.music.ui.theme.AuraMusicTheme {
+      com.aura.music.ui.theme.AuraTheme {
         com.aura.lyrics.ui.AppleMusicLyricsView(
           lyrics = parsed,
           currentPositionMs = posMs,
@@ -462,7 +463,7 @@ class ExampleRobolectricTest {
       )
     composeRule.mainClock.autoAdvance = false
     composeRule.setContent {
-      com.aura.music.ui.theme.AuraMusicTheme {
+      com.aura.music.ui.theme.AuraTheme {
         androidx.compose.runtime.CompositionLocalProvider(
           com.aura.music.ui.i18n.LocalAuraStrings provides com.aura.music.ui.i18n.stringsFor(com.aura.music.data.AppLanguage.ZH_CN),
           com.aura.liquidglass.LocalLiquidBackdrop provides null,
@@ -768,7 +769,7 @@ class ExampleRobolectricTest {
 
     // Verify ManualLyricSearchSheet renders both the API v5 plugin chip and surfaced error banner
     composeRule.setContent {
-      com.aura.music.ui.theme.AuraMusicTheme {
+      com.aura.music.ui.theme.AuraTheme {
         androidx.compose.runtime.CompositionLocalProvider(
           com.aura.music.ui.i18n.LocalAuraStrings provides com.aura.music.ui.i18n.stringsFor(com.aura.music.data.AppLanguage.ZH_CN)
         ) {
@@ -1103,7 +1104,7 @@ class ExampleRobolectricTest {
       )
 
     composeRule.setContent {
-      com.aura.music.ui.theme.AuraMusicTheme {
+      com.aura.music.ui.theme.AuraTheme {
         androidx.compose.runtime.CompositionLocalProvider(
           com.aura.music.ui.i18n.LocalAuraStrings provides com.aura.music.ui.i18n.stringsFor(com.aura.music.data.AppLanguage.ZH_CN),
         ) {
@@ -1139,15 +1140,9 @@ class ExampleRobolectricTest {
       }
     }
     composeRule.waitForIdle()
-    composeRule.onNode(androidx.compose.ui.test.hasTestTag("library_source_seg_0")).assertExists()
-    composeRule.onNode(androidx.compose.ui.test.hasTestTag("library_source_seg_1")).assertExists()
-    composeRule.onNode(androidx.compose.ui.test.hasTestTag("library_source_seg_2")).assertExists()
-    composeRule.onNode(androidx.compose.ui.test.hasTestTag("category_FOLDERS")).assertExists()
-
-    // Switch to ONLINE tab -> FOLDERS category hides automatically
-    composeRule.onNode(androidx.compose.ui.test.hasTestTag("library_source_seg_1")).performClick()
-    composeRule.waitForIdle()
-    composeRule.onNode(androidx.compose.ui.test.hasTestTag("category_FOLDERS")).assertDoesNotExist()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("library_source_seg_2")).assertDoesNotExist()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("library_search_input")).performTextInput("Neon Drift")
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("track_row_qq_b")).assertDoesNotExist()
   }
 
   @Test
@@ -1179,7 +1174,7 @@ class ExampleRobolectricTest {
       )
 
     composeRule.setContent {
-      com.aura.music.ui.theme.AuraMusicTheme {
+      com.aura.music.ui.theme.AuraTheme {
         androidx.compose.runtime.CompositionLocalProvider(
           com.aura.music.ui.i18n.LocalAuraStrings provides com.aura.music.ui.i18n.stringsFor(com.aura.music.data.AppLanguage.ZH_CN),
         ) {

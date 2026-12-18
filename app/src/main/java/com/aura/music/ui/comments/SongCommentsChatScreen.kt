@@ -1,5 +1,6 @@
 package com.aura.music.ui.comments
 
+import com.aura.music.ui.theme.auraPalette
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -106,7 +107,7 @@ import com.aura.music.comments.SongMatchCandidate
 import com.aura.music.data.AppLanguage
 import com.aura.music.data.ChatMessageEntity
 import com.aura.music.data.TrackEntity
-import com.aura.music.ui.components.InsetGroupedSection
+import com.aura.music.ui.components.InsetGroupedList
 import com.aura.music.ui.components.TrackArtworkBox
 import com.aura.music.ui.i18n.AuraStrings
 import com.aura.music.ui.i18n.LocalAuraStrings
@@ -144,7 +145,7 @@ fun SongCommentsChatScreen(
   onShowStatusMessage: (String) -> Unit,
 ) {
   val s = LocalAuraStrings.current
-  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+  val fg = auraPalette(isDarkTheme).ink
   val subFg = fg.copy(alpha = 0.68f)
   val accent = MaterialTheme.colorScheme.primary
 
@@ -240,7 +241,7 @@ fun SongCommentsChatScreen(
 
   // First-use AI Privacy Confirmation Dialog
   if (pendingChatPromptForPrivacy != null) {
-    AlertDialog(
+    com.aura.music.ui.components.GlassDialog(
       onDismissRequest = { pendingChatPromptForPrivacy = null },
       modifier = Modifier.testTag("ai_chat_privacy_dialog"),
       title = { Text(s.aiChatPrivacyTitle, fontWeight = FontWeight.Bold) },
@@ -310,7 +311,7 @@ private fun PersistentCommentMiniBar(
   val displayArtist = playbackState.currentTrack?.artist ?: track?.artist.orEmpty()
   val displayCover = playbackState.currentTrack?.coverPath ?: track?.coverPath
 
-  InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
+  InsetGroupedList(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
     Row(
       modifier =
         Modifier
@@ -482,7 +483,7 @@ private fun CommentsTabContent(
               modifier =
                 Modifier
                   .clip(RoundedCornerShape(8.dp))
-                  .background(Color(0x33FF9F0A))
+                  .background(auraPalette(isDarkTheme).warning.copy(alpha = 0.2f))
                   .padding(horizontal = 8.dp, vertical = 3.dp)
                   .testTag("comment_uncertain_badge"),
               verticalAlignment = Alignment.CenterVertically,
@@ -490,13 +491,13 @@ private fun CommentsTabContent(
               Icon(
                 Icons.Rounded.WarningAmber,
                 contentDescription = null,
-                tint = Color(0xFFFF9F0A),
+                tint = auraPalette(isDarkTheme).warning,
                 modifier = Modifier.size(13.dp),
               )
               Spacer(Modifier.width(4.dp))
               Text(
                 text = s.matchUncertainBadge,
-                color = Color(0xFFFF9F0A),
+                color = auraPalette(isDarkTheme).warning,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
               )
@@ -529,12 +530,12 @@ private fun CommentsTabContent(
             .fillMaxWidth()
             .padding(bottom = 8.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(Color(0x2EFF9F0A))
+            .background(auraPalette(isDarkTheme).warning.copy(alpha = 0.18f))
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .testTag("comment_offline_banner"),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = Color(0xFFFF9F0A), modifier = Modifier.size(16.dp))
+        Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = auraPalette(isDarkTheme).warning, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(8.dp))
         Text(s.commentOfflineBanner, color = fg, fontSize = 12.sp, modifier = Modifier.weight(1f))
       }
@@ -682,7 +683,7 @@ private fun CommentRowCard(
   onToggleExpandBody: () -> Unit,
   onToggleReplies: () -> Unit,
 ) {
-  InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 18.dp) {
+  InsetGroupedList(isDarkTheme = isDarkTheme, cornerRadius = 18.dp) {
     Column(
       modifier = Modifier.fillMaxWidth().padding(14.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -830,31 +831,8 @@ private fun CommentRowCard(
 
 @Composable
 private fun CommentsSkeletonPlaceholder(isDarkTheme: Boolean) {
-  val inf = rememberInfiniteTransition(label = "commentSkeleton")
-  val alpha by inf.animateFloat(
-    initialValue = 0.25f,
-    targetValue = 0.65f,
-    animationSpec = infiniteRepeatable(tween(800), RepeatMode.Reverse),
-    label = "skelAlpha",
-  )
-  val tint = (if (isDarkTheme) Color.White else Color.Black).copy(alpha = alpha.coerceIn(0.15f, 0.7f) * 0.22f)
-  Column(
-    modifier = Modifier.fillMaxSize().testTag("comments_loading_skeleton"),
-    verticalArrangement = Arrangement.spacedBy(10.dp),
-  ) {
-    repeat(4) {
-      InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 18.dp) {
-        Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(34.dp).clip(CircleShape).background(tint))
-            Spacer(Modifier.width(10.dp))
-            Box(Modifier.width(120.dp).height(14.dp).clip(RoundedCornerShape(7.dp)).background(tint))
-          }
-          Box(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp)).background(tint))
-          Box(Modifier.fillMaxWidth(0.75f).height(14.dp).clip(RoundedCornerShape(7.dp)).background(tint))
-        }
-      }
-    }
+  Column(Modifier.fillMaxWidth().testTag("comments_loading_skeleton"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+    repeat(4) { com.aura.music.ui.components.SkeletonShimmer(Modifier.fillMaxWidth().height(64.dp)) }
   }
 }
 
@@ -898,13 +876,13 @@ private fun CommentErrorStateCard(
         }
     }
 
-  InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 18.dp) {
+  InsetGroupedList(isDarkTheme = isDarkTheme, cornerRadius = 18.dp) {
     Column(
       modifier = Modifier.fillMaxWidth().padding(18.dp).testTag("comment_error_card"),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = Color(0xFFFF6961), modifier = Modifier.size(30.dp))
+      Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = auraPalette(isDarkTheme).danger, modifier = Modifier.size(30.dp))
       Text(msgText, color = fg, fontSize = 13.sp, lineHeight = 19.sp)
       if (error.rawDetail.isNotBlank() && error !is CommentError.ApiChanged) {
         Text(error.rawDetail, color = subFg, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -956,7 +934,7 @@ private fun ManualCommentMatchDialog(
 ) {
   var keyword by remember(initialKeyword) { mutableStateOf(initialKeyword) }
 
-  AlertDialog(
+  com.aura.music.ui.components.GlassDialog(
     onDismissRequest = onDismiss,
     modifier = Modifier.testTag("manual_match_dialog"),
     title = { Text(s.manualMatchDialogTitle, fontWeight = FontWeight.Bold) },
@@ -982,7 +960,7 @@ private fun ManualCommentMatchDialog(
             CircularProgressIndicator(modifier = Modifier.size(22.dp), color = accent)
           }
         } else if (!searchError.isNullOrBlank()) {
-          Text(searchError, color = Color(0xFFFF6961), fontSize = 12.sp)
+          Text(searchError, color = auraPalette(isDarkTheme).danger, fontSize = 12.sp)
         } else {
           LazyColumn(
             modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
@@ -1088,7 +1066,7 @@ private fun AiSongChatTabContent(
 
     // Unconfigured key CTA card
     if (!isAiConfigured) {
-      InsetGroupedSection(
+      InsetGroupedList(
         isDarkTheme = isDarkTheme,
         cornerRadius = 18.dp,
         modifier = Modifier.padding(bottom = 10.dp).testTag("ai_chat_unconfigured_banner"),
@@ -1226,13 +1204,13 @@ private fun AiSongChatTabContent(
               .fillMaxWidth()
               .padding(bottom = 6.dp)
               .clip(RoundedCornerShape(14.dp))
-              .background(Color(0x28FF453A))
+              .background(auraPalette(isDarkTheme).danger.copy(alpha = 0.16f))
               .padding(horizontal = 12.dp, vertical = 8.dp)
               .testTag("ai_chat_error_banner"),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          Text(errText, color = Color(0xFFFF6961), fontSize = 12.sp, modifier = Modifier.weight(1f))
+          Text(errText, color = auraPalette(isDarkTheme).danger, fontSize = 12.sp, modifier = Modifier.weight(1f))
           TextButton(
             onClick = onOpenAiSettings,
             modifier = Modifier.minimumInteractiveComponentSize(),
@@ -1271,10 +1249,10 @@ private fun AiSongChatTabContent(
           modifier =
             Modifier
               .clip(CircleShape)
-              .background(Color(0x33FF453A))
+              .background(auraPalette(isDarkTheme).danger.copy(alpha = 0.2f))
               .testTag("ai_chat_stop_btn"),
         ) {
-          Icon(Icons.Rounded.Stop, contentDescription = s.aiChatStop, tint = Color(0xFFFF6961))
+          Icon(Icons.Rounded.Stop, contentDescription = s.aiChatStop, tint = auraPalette(isDarkTheme).danger)
         }
       } else {
         IconButton(
@@ -1291,7 +1269,7 @@ private fun AiSongChatTabContent(
               .background(accent.copy(alpha = if (inputText.isNotBlank()) 0.92f else 0.28f))
               .testTag("ai_chat_send_btn"),
         ) {
-          Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = s.aiChatSend, tint = Color.White)
+          Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = s.aiChatSend, tint = MaterialTheme.colorScheme.onPrimary)
         }
       }
     }
@@ -1327,10 +1305,9 @@ private fun ChatBubbleItem(
     val bgColor =
       when {
         isUser -> accent.copy(alpha = 0.90f)
-        isDarkTheme -> Color(0xCC1E2332)
-        else -> Color(0xF2FFFFFF)
+        else -> auraPalette(isDarkTheme).surface
       }
-    val textColor = if (isUser) Color.White else fg
+    val textColor = if (isUser) MaterialTheme.colorScheme.onPrimary else fg
 
     Column(
       modifier =
@@ -1409,7 +1386,7 @@ private fun CommentPillChip(
   ) {
     Text(
       text = label,
-      color = if (selected) Color.White else fg,
+      color = if (selected) MaterialTheme.colorScheme.onPrimary else fg,
       fontSize = 12.sp,
       fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
       maxLines = 1,

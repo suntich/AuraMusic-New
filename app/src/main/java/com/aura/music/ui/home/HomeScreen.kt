@@ -1,5 +1,6 @@
 package com.aura.music.ui.home
 
+import com.aura.music.ui.theme.auraPalette
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -67,7 +68,7 @@ import com.aura.music.data.AlbumEntity
 import com.aura.music.data.TrackEntity
 import com.aura.music.ui.components.AnimatedAlbumArtwork
 import com.aura.music.ui.components.HairlineDivider
-import com.aura.music.ui.components.InsetGroupedSection
+import com.aura.music.ui.components.InsetGroupedList
 import com.aura.music.ui.components.TrackArtworkBox
 import com.aura.music.ui.i18n.LocalAuraStrings
 import kotlin.math.abs
@@ -99,7 +100,7 @@ fun HomeScreen(
   val fg = MaterialTheme.colorScheme.onBackground
   val subFg = MaterialTheme.colorScheme.onSurfaceVariant
   val accent = MaterialTheme.colorScheme.primary
-  val cardTint = if (isDarkTheme) Color(0xAA171B26) else Color(0xDCFFFFFF)
+  val cardTint = auraPalette(isDarkTheme).surface
 
   val audioPermission =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -157,10 +158,11 @@ fun HomeScreen(
       }
     }
 
-  LazyColumn(
+  com.aura.music.ui.components.LargeTitleScaffold(
+    title = s.navHome,
     state = listState,
-    modifier = Modifier.fillMaxSize().statusBarsPadding().testTag("home_lazy_column"),
-    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 195.dp),
+    modifier = Modifier.fillMaxSize().testTag("home_lazy_column"),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 195.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
     // 顶部品牌标题 + 专辑提取配色色板指示器
@@ -178,23 +180,7 @@ fun HomeScreen(
             fontSize = 12.sp,
           )
         }
-        // 展示从当前专辑封面提取的四色主题色块
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(5.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          modifier =
-            Modifier
-              .clip(CircleShape)
-              .background(if (isDarkTheme) Color(0xCC141722) else Color(0xECFFFFFF))
-              .border(0.6.dp, fg.copy(alpha = 0.08f), CircleShape)
-              .padding(horizontal = 10.dp, vertical = 6.dp),
-        ) {
-          listOf(meshPalette.primary, meshPalette.secondary, meshPalette.tertiary, meshPalette.quaternary).forEach { c ->
-            Box(
-              modifier = Modifier.size(9.dp).clip(CircleShape).background(c)
-            )
-          }
-        }
+
       }
     }
 
@@ -213,7 +199,7 @@ fun HomeScreen(
       val featuredTrack = distinctTracks.firstOrNull()
       val cardFg = fg
 
-      InsetGroupedSection(
+      InsetGroupedList(
         isDarkTheme = isDarkTheme,
         cornerRadius = 26.dp,
         modifier =
@@ -233,15 +219,6 @@ fun HomeScreen(
           modifier =
             Modifier
               .fillMaxWidth()
-              .background(
-                Brush.linearGradient(
-                  listOf(
-                    meshPalette.primary.copy(alpha = if (isDarkTheme) 0.18f else 0.10f),
-                    meshPalette.secondary.copy(alpha = if (isDarkTheme) 0.10f else 0.06f),
-                    Color.Transparent,
-                  )
-                )
-              )
               .padding(16.dp),
         ) {
         if (cur != null) {
@@ -517,7 +494,7 @@ fun HomeScreen(
       }
     }
 
-    // AI Auto Mix 推荐队列 + 最近添加曲目（InsetGroupedSection 单组列表 + 0.5dp 发丝分隔线）
+    // AI Auto Mix 推荐队列 + 最近添加曲目（InsetGroupedList 单组列表 + 0.5dp 发丝分隔线）
     if (distinctTracks.isNotEmpty()) {
       item {
         Row(
@@ -544,7 +521,7 @@ fun HomeScreen(
 
       item {
         val visibleTracks = remember(distinctTracks) { distinctTracks.take(25) }
-        InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 22.dp) {
+        InsetGroupedList(isDarkTheme = isDarkTheme, cornerRadius = 22.dp) {
           visibleTracks.forEachIndexed { idx, track ->
             val isActive = track.id == playbackState.currentTrack?.id
             val feat = features[track.id]

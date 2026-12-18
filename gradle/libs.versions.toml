@@ -118,6 +118,7 @@ kuickjs-android = { group = "io.github.peacefulprogram", name = "kuickjs-android
 kyant-taglib = { group = "io.github.kyant0", name = "taglib", version.ref = "taglib" }
 androidx-savedstate-ktx = { group = "androidx.savedstate", name = "savedstate-ktx", version.ref = "savedstate" }
 mlkit-translate = { group = "com.google.mlkit", name = "translate", version.ref = "mlkitTranslate" }
+kyant-shapes = { group = "io.github.kyant0", name = "shapes", version = "1.2.0" }
 kyant-backdrop = { group = "io.github.kyant0", name = "backdrop", version.ref = "kyantBackdrop" }
 androidx-metrics-performance = { group = "androidx.metrics", name = "metrics-performance", version.ref = "metricsPerformance" }
 

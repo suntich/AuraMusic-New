@@ -554,6 +554,12 @@ class DualDeckPlayerManager(private val context: Context) {
     refreshSignalPath()
   }
 
+  fun enqueue(track: PlayableTrack, next: Boolean) {
+    val st = _state.value
+    val index = if (next) (st.currentIndex + 1).coerceIn(0, st.queue.size) else st.queue.size
+    _state.value = st.copy(queue = st.queue.toMutableList().apply { add(index, track) })
+  }
+
   fun playQueue(tracks: List<PlayableTrack>, startIndex: Int = 0) {
     if (tracks.isEmpty()) return
     val idx = startIndex.coerceIn(tracks.indices)

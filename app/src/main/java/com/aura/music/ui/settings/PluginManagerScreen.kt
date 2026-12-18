@@ -1,5 +1,6 @@
 package com.aura.music.ui.settings
 
+import com.aura.music.ui.theme.auraPalette
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -129,12 +130,7 @@ fun PluginManagerScreen(
   val isMiuix = uiStyle == LyricoUiStyle.MIUIX
 
   val cardTint =
-    when {
-      isMiuix && isDarkTheme -> Color(0xCC171B26)
-      isMiuix && !isDarkTheme -> Color(0xECFFFFFF)
-      !isMiuix && isDarkTheme -> Color(0xFF13151B)
-      else -> Color(0xFFF6F7FA)
-    }
+    auraPalette(isDarkTheme).surface
 
   val expandedStates = remember { mutableStateMapOf<String, Boolean>() }
   val scope = rememberCoroutineScope()
@@ -153,40 +149,14 @@ fun PluginManagerScreen(
       if (uri != null) onImportPlugin(uri)
     }
 
-  Column(
-    modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
-  ) {
-    // Lyrico Settings Top Bar
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      IconButton(onClick = onBack, modifier = Modifier.size(48.dp).testTag("plugin_mgr_back")) {
-        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = s.back, tint = fg)
-      }
-      Spacer(Modifier.width(6.dp))
-      Column(modifier = Modifier.weight(1f)) {
-        Text(
-          text = s.pluginMgrTitle,
-          style = MaterialTheme.typography.headlineMedium,
-          fontWeight = FontWeight.Bold,
-          color = fg,
-        )
-        Text(
-          text = s.pluginMgrHeaderSub,
-          color = subFg,
-          fontSize = 11.sp,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-      }
-    }
+  Box(Modifier.fillMaxSize().navigationBarsPadding()) {
+    com.aura.music.ui.components.LargeTitleScaffold(s.pluginMgrTitle,androidx.compose.foundation.lazy.rememberLazyListState(),
+      contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(24.dp)) {
+      item { Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+        Box(Modifier.testTag("plugin_mgr_back")) { com.aura.music.ui.components.GlassCircleButton(Icons.AutoMirrored.Rounded.ArrowBack,s.back,isDarkTheme,onBack) }
+        Text(s.pluginMgrTitle,Modifier.padding(start=8.dp),style=MaterialTheme.typography.displaySmall)
+      } }
 
-    LazyColumn(
-      modifier = Modifier.fillMaxSize(),
-      contentPadding = PaddingValues(horizontal = if (isMiuix) 16.dp else 14.dp, vertical = 12.dp),
-      verticalArrangement = Arrangement.spacedBy(if (isMiuix) 14.dp else 10.dp),
-    ) {
       // 1. Replica0110/Lyrico Miuix vs SaltUI Interface Switcher Card
       item {
         LyricoGroupContainer(
@@ -265,7 +235,7 @@ fun PluginManagerScreen(
             text =
               if (qqSession.isLoggedIn) "${qqSession.nickname} · ${qqSession.preferredQuality.localizedLabel(s)} · ${s.qqConnectedSub}"
               else s.qqDisconnectedSub,
-            color = if (qqSession.isLoggedIn) Color(0xFF10B981) else subFg,
+            color = if (qqSession.isLoggedIn) auraPalette(isDarkTheme).success else subFg,
             fontSize = 12.sp,
             lineHeight = 16.sp,
           )
@@ -414,13 +384,13 @@ fun PluginManagerScreen(
 
       // 5. Installed Plugins List (Miuix / SaltUI styled cards)
       itemsIndexed(plugins, key = { _, p -> p.manifest.id }) { idx, plugin ->
-        val cardFg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+        val cardFg = auraPalette(isDarkTheme).ink
         val isExpanded = expandedStates[plugin.manifest.id] ?: (idx == 0)
         val isBuiltin = plugin.manifest.id.endsWith(".builtin")
         val cardShape = RoundedCornerShape(if (isMiuix) 20.dp else 12.dp)
         val surfaceBg =
           if (isMiuix) {
-            if (isDarkTheme) Color(0xCC141722) else Color(0xECFFFFFF)
+            auraPalette(isDarkTheme).surface
           } else cardTint
 
         val cardModifier =
@@ -572,7 +542,7 @@ fun PluginManagerScreen(
 
   // URL Import Dialog
   if (showUrlImportDialog) {
-    AlertDialog(
+    com.aura.music.ui.components.GlassDialog(
       onDismissRequest = { showUrlImportDialog = false },
       title = {
         Text(
@@ -615,7 +585,7 @@ fun PluginManagerScreen(
   // Live QuickJS Test Dialog
   val activeTest = testingPlugin
   if (activeTest != null) {
-    AlertDialog(
+    com.aura.music.ui.components.GlassDialog(
       onDismissRequest = { if (!isTesting) testingPlugin = null },
       title = { Text("${s.testSearchBtn}: ${activeTest.manifest.name}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
       text = {
@@ -700,13 +670,13 @@ private fun LyricoGroupContainer(
   isDarkTheme: Boolean,
   content: @Composable ColumnScope.() -> Unit,
 ) {
-  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+  val fg = auraPalette(isDarkTheme).ink
   val accent = MaterialTheme.colorScheme.primary
   val isMiuix = uiStyle == LyricoUiStyle.MIUIX
   val shape = RoundedCornerShape(if (isMiuix) 22.dp else 12.dp)
   val surfaceBg =
     if (isMiuix) {
-      if (isDarkTheme) Color(0xCC141722) else Color(0xECFFFFFF)
+      auraPalette(isDarkTheme).surface
     } else cardTint
 
   val mod =
