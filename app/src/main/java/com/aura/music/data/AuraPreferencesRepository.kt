@@ -187,6 +187,7 @@ data class AuraSettingsState(
   val protectSameAlbumGapless: Boolean = true,
   val backgroundAnalysisStrategy: BackgroundAnalysisStrategy = BackgroundAnalysisStrategy.QUEUE_PRIORITY,
   val coverStyle: HalcyonCoverStyle = HalcyonCoverStyle.IMMERSIVE_LARGE,
+  val artworkChoices: Map<String,String> = emptyMap(),
   val autoAnimatedArtwork: Boolean = true,
   val accentChoice: AccentChoice = AccentChoice.BLUE,
   val customRgb: Int = 0x007AFF,
@@ -246,6 +247,7 @@ class AuraPreferencesRepository(private val context: Context) {
     val PROTECT_SAME_ALBUM = booleanPreferencesKey("protect_same_album")
     val ANALYSIS_STRATEGY = stringPreferencesKey("background_analysis_strategy")
     val COVER_STYLE = stringPreferencesKey("halcyon_cover_style")
+    val ARTWORK_CHOICES = stringPreferencesKey("album_artwork_choices")
     val AUTO_ANIMATED_ARTWORK = booleanPreferencesKey("auto_animated_artwork")
     val ACCENT = stringPreferencesKey("accent_choice")
     val CUSTOM_RGB = intPreferencesKey("custom_rgb")
@@ -395,6 +397,7 @@ class AuraPreferencesRepository(private val context: Context) {
         protectSameAlbumGapless = prefs[Keys.PROTECT_SAME_ALBUM] ?: true,
         backgroundAnalysisStrategy = analysisStrategy,
         coverStyle = coverStyle,
+        artworkChoices = decodeChoices(prefs[Keys.ARTWORK_CHOICES]),
         autoAnimatedArtwork = prefs[Keys.AUTO_ANIMATED_ARTWORK] ?: true,
         accentChoice = AccentChoice.entries.firstOrNull { it.name == prefs[Keys.ACCENT] }
           ?: if (prefs[Keys.DYNAMIC_ALBUM_THEME] == true) AccentChoice.ARTWORK else AccentChoice.BLUE,
@@ -520,6 +523,19 @@ class AuraPreferencesRepository(private val context: Context) {
   suspend fun updateLyricConfig(config: LyricCustomizationConfig) {
     context.auraDataStore.edit { prefs ->
       prefs[Keys.LYRIC_CONFIG_JSON] = json.encodeToString(config)
+    }
+  }
+
+  private fun decodeChoices(raw: String?): Map<String,String> = runCatching {
+    kotlinx.serialization.json.Json.decodeFromString<Map<String,String>>(raw ?: "{}")
+  }.getOrDefault(emptyMap())
+
+  suspend fun chooseArtwork(albumKey: String, choice: String?) {
+    require(choice == null || choice == "static" || (choice.startsWith("https://") && choice.length <= 8192))
+    context.auraDataStore.edit { prefs ->
+      val choices = decodeChoices(prefs[Keys.ARTWORK_CHOICES]).toMutableMap()
+      if (choice == null) choices.remove(albumKey) else choices[albumKey] = choice
+      prefs[Keys.ARTWORK_CHOICES] = kotlinx.serialization.json.Json.encodeToString(choices.toMap())
     }
   }
 

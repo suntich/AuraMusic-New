@@ -858,6 +858,9 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     viewModelScope.launch(safeHandler) { prefsRepo.setCoverStyle(style) }
   }
 
+  suspend fun artworkCandidates(album: AlbumEntity) = isolated { animatedResolver.candidates(album) }.orEmpty()
+  fun chooseArtwork(key: String, choice: String?) { viewModelScope.launch(safeHandler) { prefsRepo.chooseArtwork(key, choice) } }
+
   fun setAutoAnimatedArtwork(enabled: Boolean) {
     viewModelScope.launch(safeHandler) { prefsRepo.setAutoAnimatedArtwork(enabled) }
   }

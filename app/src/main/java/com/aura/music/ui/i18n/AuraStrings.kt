@@ -312,6 +312,11 @@ class AuraStrings(
   val autoLyrics get() = when(lang) { AppLanguage.EN -> "Automatically find and apply lyrics"; AppLanguage.JA -> "歌詞を自動検索して適用"; else -> "自动搜索并应用歌词" }
   val lyricLoading get() = when(lang) { AppLanguage.EN -> "Loading lyrics…"; AppLanguage.JA -> "歌詞を読み込み中…"; else -> "正在加载歌词…" }
   val lyricSaveError get() = when(lang) { AppLanguage.EN -> "Could not save lyric selection"; AppLanguage.JA -> "歌詞の選択を保存できませんでした"; else -> "歌词选择保存失败" }
+  val idleLyrics get() = when(lang) { AppLanguage.EN -> "Hide lyric controls after inactivity"; AppLanguage.JA -> "操作がないとき歌詞の操作部を隠す"; else -> "歌词页闲置后隐藏控件" }
+  val idleBars get() = when(lang) { AppLanguage.EN -> "Also hide system bars"; AppLanguage.JA -> "システムバーも隠す"; else -> "同时隐藏系统栏" }
+  val staticArt get() = when(lang) { AppLanguage.EN -> "Static artwork"; AppLanguage.JA -> "静止画"; else -> "仅静态封面" }
+  val autoArt get() = when(lang) { AppLanguage.EN -> "Automatic artwork"; AppLanguage.JA -> "自動選択"; else -> "自动选择封面" }
+  val noArt get() = when(lang) { AppLanguage.EN -> "No animated matches"; AppLanguage.JA -> "候補がありません"; else -> "没有匹配的动态封面" }
   val previewLyrics get() = when(lang) { AppLanguage.EN -> "Preview lyrics"; AppLanguage.JA -> "歌詞をプレビュー"; else -> "预览歌词" }
   val restoreLyrics get() = when(lang) { AppLanguage.EN -> "Restore automatic lyrics"; AppLanguage.JA -> "自動選択に戻す"; else -> "恢复自动选词" }
   val nextAction: String get() = navigation.nextAction

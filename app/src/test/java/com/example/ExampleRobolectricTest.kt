@@ -345,6 +345,12 @@ class ExampleRobolectricTest {
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("lyric_offset_toggle")).assertDoesNotExist()
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("lyric_offset_inline_bar")).assertDoesNotExist()
 
+    // Auto-scroll must not wake the control deck. A physical pointer event does.
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("sticky_more_btn")).assertDoesNotExist()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("tab_queue")).assertDoesNotExist()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("lyrics_lazy_column")).performTouchInput { click() }
+    composeRule.mainClock.advanceTimeBy(480)
+
     // Clicking sticky ••• opens the anchored Liquid Glass floating popover with EQ, Quality, Lyric Offset & Source
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("sticky_more_btn"))
       .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)

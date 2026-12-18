@@ -69,6 +69,8 @@ data class ParsedLyrics(
 
 @Serializable
 data class LyricCustomizationConfig(
+  val immersiveIdleSeconds: Int = 10,
+  val immersiveSystemBars: Boolean = false,
   val autoSearchAndApply: Boolean = true,
   val sourcePriority: List<LyricSourceType> =
     listOf(

@@ -622,6 +622,10 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
           NowPlayingScreen(
             playbackState = playbackState,
             activeAlbum = activeAlbum,
+            reducedEffects = reduceNavigationMotion,
+            artworkChoice = settings.artworkChoices[activeAlbum?.albumKey],
+            findArtwork = viewModel::artworkCandidates,
+            chooseArtwork = viewModel::chooseArtwork,
             activeLyrics = activeLyrics,
             lyricsLoading = !sameSong || lyricSession.loading,
             lyricLocked = sameSong && lyricSession.locked,

@@ -110,6 +110,17 @@ fun LyricCustomizationScreen(
       contentPadding = PaddingValues(18.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+      item {
+        Column {
+          Text(s.idleLyrics, style = MaterialTheme.typography.titleMedium)
+          Row { listOf(0, 5, 10, 20).forEach { seconds ->
+            androidx.compose.material3.TextButton(onClick = { onUpdateConfig(config.copy(immersiveIdleSeconds = seconds)) }) {
+              Text((if (seconds == config.immersiveIdleSeconds) "✓ " else "") + if(seconds == 0) "—" else "${seconds}s")
+            }
+          } }
+          SwitchRow(s.idleBars, config.immersiveSystemBars) { onUpdateConfig(config.copy(immersiveSystemBars = it)) }
+        }
+      }
       // 1. Source Priority Ordering
       item { SwitchRow(s.autoLyrics, config.autoSearchAndApply) { onUpdateConfig(config.copy(autoSearchAndApply = it)) } }
       item {
