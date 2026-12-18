@@ -38,3 +38,42 @@
 4. `GlassStyleTest` 针对端点、NaN、无穷和无障碍参数；`GlassSwitchTest` 在 50 次主题/材质变更间等待 UI 空闲。它不是设置页端到端测试。手动 workflow `Android design-system validation` 可在四档 API 上运行。均**未执行，未确认不闪退**。
 5. 全应用文字对比度 ≥4.5:1、真实采样亮度自适应、详情头部封面渐隐、共享元素、预测性返回动画以及所有业务 I/O 异常路径：**未确认**；未对全部网络、数据库、插件或 AI 后端实施异常审计。
 6. 本地构建入口在启动 Gradle 前因找不到 Java 而停止；无 adb/emulator。语法解析及 `git diff --check` 不是 Kotlin 类型检查、APK 构建或设备测试。
+
+## 基线数字（修改前 8d90cb3，不是迁移进度）
+
+- **109**：仅 `app/src/main/java` 的 Kotlin 文件，以 `Color(0x` 为大小写敏感的固定字符串，按匹配行计数。可复算：`git grep -nF 'Color(0x' 8d90cb3 -- 'app/src/main/java/**/*.kt' | wc -l`。
+- **282**：在同一基线上，`app/src` 和 `core` 下 `.kt` 按 `Color\s*\(|Color\.[A-Z]|Brush\.|[Gg]radient\s*\(` 检索得 274 行；`app/src/main/res` 下 `.xml` 按 `#[a-fA-F0-9]{6,8}|<gradient` 得 8 行。合计 282，含测试、模板、动态颜色构造、艺术图生成及遮罩，不是 282 个独立色值。同一行多次命中只记一次。109 是窄口径子集，不能用两数相减推算待迁移数。
+
+## 未迁移业务弹层（业务 UI 中直接使用旧容器的调用点）
+
+|文件与行号|弹层|
+|---|---|
+|AiPlaylistCreatorSheet.kt:83|AI / 手动歌单创建|
+|QqMusicSheet.kt:123、425|QQ 音乐面板、网页登录对话框|
+|AudioSignalPathSheet.kt:95|音频信号路径|
+|NowPlayingSheets.kt:220、791、879、1088|更多上下文菜单（旧 popover）、添加到歌单、手动歌词搜索、睡眠定时器|
+|NowPlayingScreen.kt:870|歌词分享卡片|
+|SongCommentsChatScreen.kt:244、960|AI 聊天隐私确认、评论手动匹配|
+|SettingsScreen.kt:596|评论调试日志|
+|AiSettingsScreen.kt:448|添加自定义 AI 配置|
+|PluginManagerScreen.kt:571、614|从 URL 导入插件、插件搜索测试|
+
+共 6 个 ModalBottomSheet、7 个 AlertDialog、1 个 Dialog、1 个旧 popover。更换内部颜色不算容器迁移；不含系统文件选择器、权限窗口、组件画廊和新基础组件自身。
+
+## 本轮四个上传位置（3 个不同文件）
+
+1. `05-03-07-21…`：《大鱼》中文歌词与拼音、进度及传输控件；仅作歌词态控件参考。
+2. `04-06-21-68…`：Karma 英文歌词聚焦，只有页头与歌词，未显示传输区；仅作歌词层级参考。
+3. `05-03-07-21…`：重复第 1 张，不作为第二份独立证据。
+4. `05-03-15-48…`：《太聪明》大封面、收藏选中与暂停按钮；仅作封面播放态参考。
+
+全部属于正在播放，没有普通页面（首页、资料库、设置、浮动标签栏与迷你播放器同屏）。没有用这些图片修改产品功能，也没有用它们签收普通页面。
+
+## Actions 回填（不同源码版本不得混用）
+
+- 设计系统 `51103f4`：[run 50377904099](https://github.com/suntich/AuraMusic-New/actions/runs/50377904099)。JDK 17、SDK 36.1、debug APK 构建及上传成功；全模块 debug 单元测试步骤失败。
+- 上述业务弹窗清单是**页面重做前**的基线。后续 AI 歌单和 QQ 面板改为 GlassSheet，设置/插件/AI 配置与评论对话框改用 GlassDialog。正在播放内弹层及 QQ 网页登录保留。
+- 页面重做 `86a384a`：[run 50379127309](https://github.com/suntich/AuraMusic-New/actions/runs/50379127309)。来源隔离测试、APK 构建及上传成功；单元测试步骤失败。可取 [APK](https://github.com/suntich/AuraMusic-New/actions/runs/50379127309/artifacts/17262932498) 与 [单测报告](https://github.com/suntich/AuraMusic-New/actions/runs/50379127309/artifacts/17263112427)。当前环境读取详细日志的跳转返回 EOF；具体失败用例未确认。
+- SQLite 测试使用生产 SELECT 及 10,003 首测试曲目，覆盖同专辑跨来源、混合歌单成员和分来源计数、空歌单；**不是滑动帧率测试**。
+- 源码有底栏 30 次收展、50 次选择的设备测试，但这不是 NavHost 端到端测试。运行、旋转、130% 字体、断网、主题/滑杆实测、播放/歌词/插件/Auto Mix/评论/AI 回归：**未确认**。
+- 主页、本地、云端、搜索、我的、专辑、艺人、歌单、引导和工具页的普通页面参照图均不可见，逐页视觉一致性：**未确认**。已知差异：艺人页未区分单曲/EP，搜索分类使用主题按钮而非分类色块；来源管理复用插件页，无在线 provider 实现；歌单排序仅影响当前显示顺序。
