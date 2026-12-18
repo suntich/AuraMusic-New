@@ -29,16 +29,16 @@ class BrowseQueries(unittest.TestCase):
         ''')
         db.executemany('INSERT INTO tracks VALUES (?,?,?,?)', ((str(i),'LOCAL' if i % 2 else 'ONLINE','shared',i) for i in range(10000)))
         for source in ('LOCAL','ONLINE'):
-            rows = db.execute(query('TrackDao','observeTracksBySource'),(source,)).fetchall()
+            rows = db.execute(query('TrackDao','observeTracksBySource'),{'sourceType':source}).fetchall()
             self.assertEqual({r[1] for r in rows},{source})
             self.assertEqual(len(rows),5001 if source=='LOCAL' else 5002)
-            albums = db.execute(query('AlbumDao','observeBySource'),(source,)).fetchall()
+            albums = db.execute(query('AlbumDao','observeBySource'),{'source':source}).fetchall()
             self.assertEqual({r[0] for r in albums},{'shared'} if source=='LOCAL' else {'shared','only_cloud'})
-            lists = db.execute(query('PlaylistDao','observeBySource'),(source,)).fetchall()
+            lists = db.execute(query('PlaylistDao','observeBySource'),{'source':source}).fetchall()
             self.assertEqual({r[0] for r in lists},{'mixed','empty'} if source=='LOCAL' else {'mixed','remote'})
             members = db.execute(query('PlaylistDao','observeMembers'),{'id':'mixed','source':source}).fetchall()
             self.assertEqual([r[0] for r in members],['l'] if source=='LOCAL' else ['c'])
-            self.assertEqual(dict(db.execute(query('PlaylistDao','observeCounts'),(source,)))['mixed'],1)
+            self.assertEqual(dict(db.execute(query('PlaylistDao','observeCounts'),{'source':source}))['mixed'],1)
 
 
 if __name__ == '__main__':
