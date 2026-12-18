@@ -10,6 +10,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -274,10 +277,15 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
       val appBackdrop = rememberLayerBackdrop()
       Box(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxSize().layerBackdrop(appBackdrop)) {
+          val pageMaterial = rememberLayerBackdrop()
+          Box(Modifier.fillMaxSize().layerBackdrop(pageMaterial).background(androidx.compose.material3.MaterialTheme.colorScheme.background))
+          CompositionLocalProvider(LocalLiquidBackdrop provides pageMaterial) {
           Scaffold(
-            containerColor = androidx.compose.material3.MaterialTheme.colorScheme.background,
+            // Each destination already owns its status/navigation insets.
+            contentWindowInsets = WindowInsets(0,0,0,0),
+            containerColor = androidx.compose.ui.graphics.Color.Transparent,
             snackbarHost = { SnackbarHost(snackbarHostState) },
-          ) { _ ->
+          ) { contentPadding ->
             NavHost(
               navController = navController,
               startDestination = HomeRoute,
@@ -285,7 +293,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
               exitTransition = { if (reduceNavigationMotion) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.slideOutHorizontally { -(it * 0.3f).toInt() } },
               popEnterTransition = { if (reduceNavigationMotion) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.slideInHorizontally { -(it * 0.3f).toInt() } },
               popExitTransition = { if (reduceNavigationMotion) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.slideOutHorizontally { it } },
-              modifier = Modifier.fillMaxSize().nestedScroll(direction),
+              modifier = Modifier.fillMaxSize().padding(contentPadding).nestedScroll(direction),
             ) {
               composable<HomeRoute> {
                 BrowseHome(local, playLog, localLists, playbackState.currentTrack?.title,playbackState.currentTrack?.coverPath,isDark,homeListState,
@@ -561,7 +569,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   onClearChatHistory = { viewModel.clearSongChatHistory(args.trackId) },
                   onOpenAiSettings = { navController.navigate(AiSettingsRoute) },
                   onOpenCommentCookieSettings = {
-                    navController.navigate(MeRoute) {
+                    navController.navigate(SettingsRoute) {
                       popUpTo(HomeRoute) { saveState = true }
                       launchSingleTop = true
                       restoreState = true
@@ -571,6 +579,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                 )
               }
             }
+          }
           }
         }
 
