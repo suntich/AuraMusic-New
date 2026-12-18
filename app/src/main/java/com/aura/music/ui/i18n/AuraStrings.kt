@@ -19,8 +19,7 @@ import com.aura.music.data.PreferredLyricFormat
 import com.aura.music.data.TranslationStrategy
 import com.aura.plugin.LyricoSaveStrategy
 
-data class AuraStrings(
-  val lang: AppLanguage,
+class NavigationStrings(
   // Navigation & Common
   val nextAction: String,
   val appendAction: String,
@@ -63,7 +62,12 @@ data class AuraStrings(
   val clearLabel: String,
   val titleFieldLabel: String,
   val artistFieldLabel: String,
+)
 
+// Keep constructor calls below the JVM and DEX argument-slot limit (255).
+class AuraStrings(
+  val lang: AppLanguage,
+  private val navigation: NavigationStrings,
   // Home
   val homeSubtitle: String,
   val nowPlayingBadge: String,
@@ -305,6 +309,48 @@ data class AuraStrings(
   val onboardingNext: String,
   val onboardingFinish: String,
 ) {
+  val nextAction: String get() = navigation.nextAction
+  val appendAction: String get() = navigation.appendAction
+  val accentLabels: List<String> get() = navigation.accentLabels
+  val gallery: String get() = navigation.gallery
+  val glassLabel: String get() = navigation.glassLabel
+  val reduceTransparency: String get() = navigation.reduceTransparency
+  val reduceMotion: String get() = navigation.reduceMotion
+  val displayOptions: String get() = navigation.displayOptions
+  val playbackGroup: String get() = navigation.playbackGroup
+  val storageGroup: String get() = navigation.storageGroup
+  val aboutGroup: String get() = navigation.aboutGroup
+  val editLabel: String get() = navigation.editLabel
+  val removeLabel: String get() = navigation.removeLabel
+  val singlesLabel: String get() = navigation.singlesLabel
+  val localTab: String get() = navigation.localTab
+  val cloudTab: String get() = navigation.cloudTab
+  val manageSources: String get() = navigation.manageSources
+  val noSource: String get() = navigation.noSource
+  val recentAdded: String get() = navigation.recentAdded
+  val recentPlayed: String get() = navigation.recentPlayed
+  val resumeMusic: String get() = navigation.resumeMusic
+  val myFavorites: String get() = navigation.myFavorites
+  val historyTitle: String get() = navigation.historyTitle
+  val frequentArtists: String get() = navigation.frequentArtists
+  val navHome: String get() = navigation.navHome
+  val navLibrary: String get() = navigation.navLibrary
+  val navSearch: String get() = navigation.navSearch
+  val navMe: String get() = navigation.navMe
+  val back: String get() = navigation.back
+  val close: String get() = navigation.close
+  val done: String get() = navigation.done
+  val save: String get() = navigation.save
+  val cancel: String get() = navigation.cancel
+  val confirm: String get() = navigation.confirm
+  val clearFilter: String get() = navigation.clearFilter
+  val inUse: String get() = navigation.inUse
+  val defaultLabel: String get() = navigation.defaultLabel
+  val selectedLabel: String get() = navigation.selectedLabel
+  val clearLabel: String get() = navigation.clearLabel
+  val titleFieldLabel: String get() = navigation.titleFieldLabel
+  val artistFieldLabel: String get() = navigation.artistFieldLabel
+
   val aiSettingsTitle: String get() = aiHubTitle
 
   val currentLyricSourceMenu: String
@@ -1036,43 +1082,45 @@ data class AuraStrings(
 private val ZhStrings =
   AuraStrings(
     lang = AppLanguage.ZH_CN,
-    nextAction = "下一首播放", appendAction = "加入队列",
-    accentLabels = listOf("系统蓝", "经典红", "跟随封面", "自定义"), gallery = "组件画廊",
-    glassLabel = "液态玻璃", reduceTransparency = "降低透明度", reduceMotion = "减少动态效果",
-    displayOptions = "显示音频规格",
-    playbackGroup = "播放",
-    storageGroup = "存储与缓存",
-    aboutGroup = "关于",
-    editLabel = "编辑",
-    removeLabel = "删除",
-    singlesLabel = "单曲与 EP",
-    localTab = "本地",
-    cloudTab = "云端",
-    manageSources = "来源管理",
-    noSource = "尚未配置在线来源",
-    recentAdded = "最近添加",
-    recentPlayed = "最近播放",
-    resumeMusic = "继续播放",
-    myFavorites = "我的收藏",
-    historyTitle = "搜索历史",
-    frequentArtists = "常听艺人",
-    navHome = "主页",
-    navLibrary = "音乐库",
-    navSearch = "搜索",
-    navMe = "我的",
-    back = "返回",
-    close = "关闭",
-    done = "完成",
-    save = "保存",
-    cancel = "取消",
-    confirm = "确定",
-    clearFilter = "清除筛选",
-    inUse = "使用中",
-    defaultLabel = "默认",
-    selectedLabel = "已选",
-    clearLabel = "清空",
-    titleFieldLabel = "歌曲标题",
-    artistFieldLabel = "歌手 / 艺人",
+    navigation = NavigationStrings(
+      nextAction = "下一首播放", appendAction = "加入队列",
+      accentLabels = listOf("系统蓝", "经典红", "跟随封面", "自定义"), gallery = "组件画廊",
+      glassLabel = "液态玻璃", reduceTransparency = "降低透明度", reduceMotion = "减少动态效果",
+      displayOptions = "显示音频规格",
+      playbackGroup = "播放",
+      storageGroup = "存储与缓存",
+      aboutGroup = "关于",
+      editLabel = "编辑",
+      removeLabel = "删除",
+      singlesLabel = "单曲与 EP",
+      localTab = "本地",
+      cloudTab = "云端",
+      manageSources = "来源管理",
+      noSource = "尚未配置在线来源",
+      recentAdded = "最近添加",
+      recentPlayed = "最近播放",
+      resumeMusic = "继续播放",
+      myFavorites = "我的收藏",
+      historyTitle = "搜索历史",
+      frequentArtists = "常听艺人",
+      navHome = "主页",
+      navLibrary = "音乐库",
+      navSearch = "搜索",
+      navMe = "我的",
+      back = "返回",
+      close = "关闭",
+      done = "完成",
+      save = "保存",
+      cancel = "取消",
+      confirm = "确定",
+      clearFilter = "清除筛选",
+      inUse = "使用中",
+      defaultLabel = "默认",
+      selectedLabel = "已选",
+      clearLabel = "清空",
+      titleFieldLabel = "歌曲标题",
+      artistFieldLabel = "歌手 / 艺人",
+    ),
     homeSubtitle = "Liquid Glass Hi-Res · iOS 27 Apple Music 播放体验",
     nowPlayingBadge = "正在播放",
     pausedBadge = "已暂停",
@@ -1298,43 +1346,45 @@ private val ZhStrings =
 private val EnStrings =
   AuraStrings(
     lang = AppLanguage.EN,
-    nextAction = "Play next", appendAction = "Add to queue",
-    accentLabels = listOf("System blue", "Classic red", "Follow artwork", "Custom"), gallery = "Component gallery",
-    glassLabel = "Liquid Glass", reduceTransparency = "Reduce transparency", reduceMotion = "Reduce motion",
-    displayOptions = "Show audio details",
-    playbackGroup = "Playback",
-    storageGroup = "Storage and cache",
-    aboutGroup = "About",
-    editLabel = "Edit",
-    removeLabel = "Delete",
-    singlesLabel = "Singles and EPs",
-    localTab = "Local",
-    cloudTab = "Cloud",
-    manageSources = "Manage sources",
-    noSource = "No online source configured",
-    recentAdded = "Recently added",
-    recentPlayed = "Recently played",
-    resumeMusic = "Continue listening",
-    myFavorites = "Favorites",
-    historyTitle = "Search history",
-    frequentArtists = "Frequently played artists",
-    navHome = "Home",
-    navLibrary = "Library",
-    navSearch = "Search",
-    navMe = "Settings",
-    back = "Back",
-    close = "Close",
-    done = "Done",
-    save = "Save",
-    cancel = "Cancel",
-    confirm = "Confirm",
-    clearFilter = "Clear Filter",
-    inUse = "Active",
-    defaultLabel = "Default",
-    selectedLabel = "Selected",
-    clearLabel = "Clear",
-    titleFieldLabel = "Title",
-    artistFieldLabel = "Artist",
+    navigation = NavigationStrings(
+      nextAction = "Play next", appendAction = "Add to queue",
+      accentLabels = listOf("System blue", "Classic red", "Follow artwork", "Custom"), gallery = "Component gallery",
+      glassLabel = "Liquid Glass", reduceTransparency = "Reduce transparency", reduceMotion = "Reduce motion",
+      displayOptions = "Show audio details",
+      playbackGroup = "Playback",
+      storageGroup = "Storage and cache",
+      aboutGroup = "About",
+      editLabel = "Edit",
+      removeLabel = "Delete",
+      singlesLabel = "Singles and EPs",
+      localTab = "Local",
+      cloudTab = "Cloud",
+      manageSources = "Manage sources",
+      noSource = "No online source configured",
+      recentAdded = "Recently added",
+      recentPlayed = "Recently played",
+      resumeMusic = "Continue listening",
+      myFavorites = "Favorites",
+      historyTitle = "Search history",
+      frequentArtists = "Frequently played artists",
+      navHome = "Home",
+      navLibrary = "Library",
+      navSearch = "Search",
+      navMe = "Settings",
+      back = "Back",
+      close = "Close",
+      done = "Done",
+      save = "Save",
+      cancel = "Cancel",
+      confirm = "Confirm",
+      clearFilter = "Clear Filter",
+      inUse = "Active",
+      defaultLabel = "Default",
+      selectedLabel = "Selected",
+      clearLabel = "Clear",
+      titleFieldLabel = "Title",
+      artistFieldLabel = "Artist",
+    ),
     homeSubtitle = "Liquid Glass Hi-Res · iOS 27 Apple Music Experience",
     nowPlayingBadge = "NOW PLAYING",
     pausedBadge = "PAUSED",
@@ -1560,43 +1610,45 @@ private val EnStrings =
 private val JaStrings =
   AuraStrings(
     lang = AppLanguage.JA,
-    nextAction = "次に再生", appendAction = "キューに追加",
-    accentLabels = listOf("システムブルー", "クラシックレッド", "アートワークに合わせる", "カスタム"), gallery = "コンポーネントギャラリー",
-    glassLabel = "リキッドガラス", reduceTransparency = "透明度を下げる", reduceMotion = "視差効果を減らす",
-    displayOptions = "オーディオ情報を表示",
-    playbackGroup = "再生",
-    storageGroup = "ストレージとキャッシュ",
-    aboutGroup = "情報",
-    editLabel = "編集",
-    removeLabel = "削除",
-    singlesLabel = "シングルとEP",
-    localTab = "ローカル",
-    cloudTab = "クラウド",
-    manageSources = "ソース管理",
-    noSource = "オンラインソースが設定されていません",
-    recentAdded = "最近追加した項目",
-    recentPlayed = "最近再生した項目",
-    resumeMusic = "再生を続ける",
-    myFavorites = "お気に入り",
-    historyTitle = "検索履歴",
-    frequentArtists = "よく聴くアーティスト",
-    navHome = "ホーム",
-    navLibrary = "ライブラリ",
-    navSearch = "検索",
-    navMe = "設定",
-    back = "戻る",
-    close = "閉じる",
-    done = "完了",
-    save = "保存",
-    cancel = "キャンセル",
-    confirm = "確認",
-    clearFilter = "解除",
-    inUse = "使用中",
-    defaultLabel = "標準",
-    selectedLabel = "選択済",
-    clearLabel = "クリア",
-    titleFieldLabel = "曲名",
-    artistFieldLabel = "アーティスト",
+    navigation = NavigationStrings(
+      nextAction = "次に再生", appendAction = "キューに追加",
+      accentLabels = listOf("システムブルー", "クラシックレッド", "アートワークに合わせる", "カスタム"), gallery = "コンポーネントギャラリー",
+      glassLabel = "リキッドガラス", reduceTransparency = "透明度を下げる", reduceMotion = "視差効果を減らす",
+      displayOptions = "オーディオ情報を表示",
+      playbackGroup = "再生",
+      storageGroup = "ストレージとキャッシュ",
+      aboutGroup = "情報",
+      editLabel = "編集",
+      removeLabel = "削除",
+      singlesLabel = "シングルとEP",
+      localTab = "ローカル",
+      cloudTab = "クラウド",
+      manageSources = "ソース管理",
+      noSource = "オンラインソースが設定されていません",
+      recentAdded = "最近追加した項目",
+      recentPlayed = "最近再生した項目",
+      resumeMusic = "再生を続ける",
+      myFavorites = "お気に入り",
+      historyTitle = "検索履歴",
+      frequentArtists = "よく聴くアーティスト",
+      navHome = "ホーム",
+      navLibrary = "ライブラリ",
+      navSearch = "検索",
+      navMe = "設定",
+      back = "戻る",
+      close = "閉じる",
+      done = "完了",
+      save = "保存",
+      cancel = "キャンセル",
+      confirm = "確認",
+      clearFilter = "解除",
+      inUse = "使用中",
+      defaultLabel = "標準",
+      selectedLabel = "選択済",
+      clearLabel = "クリア",
+      titleFieldLabel = "曲名",
+      artistFieldLabel = "アーティスト",
+    ),
     homeSubtitle = "Liquid Glass Hi-Res · iOS 27 Apple Music スタイル",
     nowPlayingBadge = "再生中",
     pausedBadge = "一時停止",

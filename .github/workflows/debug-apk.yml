@@ -36,6 +36,22 @@ jobs:
             grep '^e: ' "$RUNNER_TEMP/assemble.log" | head -20 | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           }
+      - name: Enable KVM for launch verification
+        run: sudo chmod 666 /dev/kvm
+      - name: Verify actual debug APK reaches first screen twice
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          script: bash scripts/check-debug-launch.sh
+      - name: Upload startup diagnostics if launch failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: startup-diagnostics
+          path: |
+            startup-crash.txt
+            startup-ui.xml
       - uses: actions/upload-artifact@v4
         with:
           name: AuraMusic-debug-${{ github.sha }}
