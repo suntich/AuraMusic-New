@@ -35,23 +35,23 @@ class LyricRepository(private val context: Context) {
     config: LyricCustomizationConfig,
   ): ParsedLyrics? =
     withContext(Dispatchers.IO) {
-      // Check app cache first if no local files override, or follow priority
-      for (source in config.sourcePriority) {
-        val found =
+      val sources = listOf(LyricSourceType.EMBEDDED_TAG) +
+        (config.sourcePriority + listOf(LyricSourceType.SIDECAR_TTML, LyricSourceType.SIDECAR_LRC)).filter {
+          it == LyricSourceType.SIDECAR_TTML || it == LyricSourceType.SIDECAR_LRC
+        }.distinct() + LyricSourceType.APP_CACHE
+      for (source in sources) {
+        val parsed = try {
           when (source) {
-            LyricSourceType.SIDECAR_TTML -> findSidecar(query, config, ext = "ttml", LyricSourceType.SIDECAR_TTML)
-            LyricSourceType.SIDECAR_LRC -> findSidecar(query, config, ext = "lrc", LyricSourceType.SIDECAR_LRC)
             LyricSourceType.EMBEDDED_TAG -> parseEmbedded(query)
-            LyricSourceType.LYRICO_PLUGIN -> readFromCache(query.trackId)
-            LyricSourceType.APP_CACHE -> readFromCache(query.trackId)
-            LyricSourceType.BUILTIN_DEMO -> null
+            LyricSourceType.SIDECAR_TTML -> findSidecar(query, config, "ttml", source)
+            LyricSourceType.SIDECAR_LRC -> findSidecar(query, config, "lrc", source)
+            else -> readFromCache(query.trackId)
           }
-        if (found != null && found.lines.isNotEmpty()) {
-          return@withContext found
-        }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+          catch (_: Exception) { null }
+        if (parsed != null && parsed.lines.isNotEmpty()) return@withContext parsed
       }
-      // Fallback to cache even if plugin priority skipped
-      readFromCache(query.trackId)?.takeIf { it.lines.isNotEmpty() }
+      null
     }
 
   fun parseRawLyrics(rawContent: String, sourceType: LyricSourceType): ParsedLyrics {
@@ -121,11 +121,11 @@ class LyricRepository(private val context: Context) {
   private fun readFromCache(trackId: String): ParsedLyrics? {
     val safeId = trackId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
     val ttmlFile = File(cacheDir, "$safeId.ttml")
-    if (ttmlFile.exists()) {
+    if (ttmlFile.length() in 1..2_000_000L) {
       return parseRawLyrics(ttmlFile.readText(Charsets.UTF_8), LyricSourceType.APP_CACHE)
     }
     val lrcFile = File(cacheDir, "$safeId.lrc")
-    if (lrcFile.exists()) {
+    if (lrcFile.length() in 1..2_000_000L) {
       return parseRawLyrics(lrcFile.readText(Charsets.UTF_8), LyricSourceType.APP_CACHE)
     }
     return null
@@ -145,10 +145,20 @@ class LyricRepository(private val context: Context) {
         addAll(config.extraLyricFolderUris)
       }.distinct()
 
+    val uri = Uri.parse(query.uriString)
+    val base = if (uri.scheme == "file") {
+      val audio = uri.path?.let(::File)
+      val sibling = audio?.parentFile?.let { File(it, "${audio.nameWithoutExtension}.$ext") }
+      if (sibling != null && sibling.length() in 1..2_000_000L) {
+        val parsed = parseRawLyrics(decodeBytes(sibling.readBytes(), config.charsetMode), sourceType)
+        if (parsed.lines.isNotEmpty()) return parsed
+      }
+      audio?.nameWithoutExtension
+    } else if (uri.scheme == "content") runCatching { DocumentFile.fromSingleUri(context, uri)?.name?.substringBeforeLast('.') }.getOrNull() else null
     if (searchTrees.isEmpty()) return null
 
     val candidateNames =
-      config.filenameTemplates.map { tpl -> "${sanitizeFilename(renderTemplate(tpl, query))}.$ext" }
+      listOfNotNull(base?.let { "$it.$ext" }) + config.filenameTemplates.map { tpl -> "${sanitizeFilename(renderTemplate(tpl, query))}.$ext" }
 
     for (treeStr in searchTrees) {
       val treeUri = runCatching { Uri.parse(treeStr) }.getOrNull() ?: continue
@@ -157,7 +167,13 @@ class LyricRepository(private val context: Context) {
         val doc = rootDoc.findFile(name) ?: continue
         val bytes =
           runCatching {
-            context.contentResolver.openInputStream(doc.uri)?.use { it.readBytes() }
+            context.contentResolver.openInputStream(doc.uri)?.use { input ->
+              val output = java.io.ByteArrayOutputStream(); val buffer = ByteArray(8192)
+              while (true) { val n = input.read(buffer); if(n < 0) break
+                if (output.size() + n > 2_000_000) return@use null
+                output.write(buffer, 0, n)
+              }; output.toByteArray()
+            }
           }.getOrNull() ?: continue
         val decoded = decodeBytes(bytes, config.charsetMode)
         if (decoded.isNotBlank()) {

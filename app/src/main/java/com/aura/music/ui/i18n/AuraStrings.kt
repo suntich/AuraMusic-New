@@ -309,6 +309,11 @@ class AuraStrings(
   val onboardingNext: String,
   val onboardingFinish: String,
 ) {
+  val autoLyrics get() = when(lang) { AppLanguage.EN -> "Automatically find and apply lyrics"; AppLanguage.JA -> "歌詞を自動検索して適用"; else -> "自动搜索并应用歌词" }
+  val lyricLoading get() = when(lang) { AppLanguage.EN -> "Loading lyrics…"; AppLanguage.JA -> "歌詞を読み込み中…"; else -> "正在加载歌词…" }
+  val lyricSaveError get() = when(lang) { AppLanguage.EN -> "Could not save lyric selection"; AppLanguage.JA -> "歌詞の選択を保存できませんでした"; else -> "歌词选择保存失败" }
+  val previewLyrics get() = when(lang) { AppLanguage.EN -> "Preview lyrics"; AppLanguage.JA -> "歌詞をプレビュー"; else -> "预览歌词" }
+  val restoreLyrics get() = when(lang) { AppLanguage.EN -> "Restore automatic lyrics"; AppLanguage.JA -> "自動選択に戻す"; else -> "恢复自动选词" }
   val nextAction: String get() = navigation.nextAction
   val appendAction: String get() = navigation.appendAction
   val accentLabels: List<String> get() = navigation.accentLabels
@@ -1241,7 +1246,7 @@ private val ZhStrings =
     audioPathTabLabel = "无损信号通路",
     queueTabLabel = "待播清单",
     losslessBadge = "Lossless",
-    manualLyricSearchMenu = "手动搜词与词源选择",
+    manualLyricSearchMenu = "选择歌词",
     lyricOffsetMenu = "歌词时间轴微调",
     lyricCustomizationMenu = "AMLL 歌词排版与动效",
     aiTranslateMenu = "AI 翻译引擎与离线包",
@@ -1256,7 +1261,7 @@ private val ZhStrings =
     sleepOffLabel = "未开启定时",
     lyricCardTitle = "AMLL 歌词分享卡片",
     noLyricsTitle = "暂无匹配歌词",
-    manualTempSearchBtn = "手动临时搜词",
+    manualTempSearchBtn = "选择歌词",
     autoMatchLyricsBtn = "自动重新匹配",
     backToCurrentLyricBtn = "回到当前歌词",
     shareLyricCardBtn = "生成歌词卡片",

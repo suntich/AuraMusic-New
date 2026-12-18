@@ -100,7 +100,10 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
   val playlistTrackCounts = remember(localCounts) { localCounts.associate { it.playlistId to it.count } }
   val activePlaylistTracks by viewModel.activePlaylistTracks.collectAsStateWithLifecycle()
   val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
-  val activeLyrics by viewModel.activeLyrics.collectAsStateWithLifecycle()
+  val lyricSession by viewModel.lyricState.collectAsStateWithLifecycle()
+  val lyricPreview by viewModel.lyricPreview.collectAsStateWithLifecycle()
+  val sameSong = lyricSession.request.trackId == playbackState.currentTrack?.id
+  val activeLyrics = lyricSession.lyrics.takeIf { sameSong }
   val meshPalette by viewModel.meshPalette.collectAsStateWithLifecycle()
   val plugins by viewModel.plugins.collectAsStateWithLifecycle()
   val modelStatuses by viewModel.modelStatuses.collectAsStateWithLifecycle()
@@ -620,6 +623,10 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
             playbackState = playbackState,
             activeAlbum = activeAlbum,
             activeLyrics = activeLyrics,
+            lyricsLoading = !sameSong || lyricSession.loading,
+            lyricLocked = sameSong && lyricSession.locked,
+            preview = lyricPreview.takeIf {sameSong},
+            onRestoreLyrics = viewModel::restoreAutomaticLyrics,
             trackOffsetMs = activeEntity?.lyricOffsetMs ?: 0L,
             isCurrentTrackFavorite = activeEntity?.isFavorite ?: false,
             isTranslatingLyrics = isTranslatingLyrics,

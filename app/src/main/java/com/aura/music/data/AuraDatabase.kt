@@ -406,8 +406,18 @@ data class PlaylistTrackCount(
   val count: Int,
 )
 
+@Entity(tableName = "lyric_locks")
+data class LyricLock(@PrimaryKey val trackId: String, val payload: String)
+
+@Dao interface LyricLockDao {
+  @Query("SELECT payload FROM lyric_locks WHERE trackId=:id") suspend fun read(id: String): String?
+  @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(lock: LyricLock)
+  @Query("DELETE FROM lyric_locks WHERE trackId=:id") suspend fun remove(id: String)
+}
+
 @Database(
   entities = [
+    LyricLock::class,
     TrackEntity::class,
     AlbumEntity::class,
     PlaylistEntity::class,
@@ -417,10 +427,11 @@ data class PlaylistTrackCount(
     ChatSessionEntity::class,
     ChatMessageEntity::class,
   ],
-  version = 5,
+  version = 6,
   exportSchema = false,
 )
 abstract class AuraDatabase : RoomDatabase() {
+  abstract fun lyricLocks(): LyricLockDao
   abstract fun trackDao(): TrackDao
   abstract fun albumDao(): AlbumDao
   abstract fun playlistDao(): PlaylistDao
@@ -444,6 +455,11 @@ abstract class AuraDatabase : RoomDatabase() {
       return current
     }
 
+    val MIGRATION_5_6 = object : Migration(5, 6) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `lyric_locks` (`trackId` TEXT NOT NULL, `payload` TEXT NOT NULL, PRIMARY KEY(`trackId`))")
+      }
+    }
     val MIGRATION_3_4 =
       object : Migration(3, 4) {
         override fun migrate(db: SupportSQLiteDatabase) {
@@ -554,27 +570,12 @@ abstract class AuraDatabase : RoomDatabase() {
         AuraDatabase::class.java,
         DB_NAME,
       )
-        .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
+        .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
         .build()
 
     fun getInstance(context: Context): AuraDatabase {
       return INSTANCE ?: synchronized(this) {
-        INSTANCE ?: run {
-          val candidate = buildDatabase(context)
-          val openedOk =
-            runCatching {
-              candidate.openHelper.writableDatabase
-            }.isSuccess
-          if (openedOk) {
-            candidate.also { INSTANCE = it }
-          } else {
-            Log.e(TAG, "Database migration/open failed; rebuilding clean database and scheduling rescan")
-            runCatching { candidate.close() }
-            runCatching { context.applicationContext.deleteDatabase(DB_NAME) }
-            needsRescanAfterRecovery = true
-            buildDatabase(context).also { INSTANCE = it }
-          }
-        }
+        INSTANCE ?: buildDatabase(context).also { INSTANCE = it }
       }
     }
   }

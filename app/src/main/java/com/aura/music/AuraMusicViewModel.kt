@@ -100,6 +100,17 @@ import com.aura.taglib.TagLibHelper
 import com.example.R
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
+import com.aura.music.data.LyricSession
+import com.aura.music.data.LyricLock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -284,8 +295,16 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
   val isAnalyzingLibrary: StateFlow<Boolean> = LibraryAnalysisScheduler.isAnalyzing
   val analysisProgress: StateFlow<Pair<Int, Int>> = LibraryAnalysisScheduler.progress
 
-  private val _activeLyrics = MutableStateFlow<ParsedLyrics?>(null)
-  val activeLyrics: StateFlow<ParsedLyrics?> = _activeLyrics.asStateFlow()
+  private val lyricSession = LyricSession()
+  val lyricState = lyricSession.state
+  private val activeLyrics = lyricState.map { it.lyrics }
+  private val pluginsReady = CompletableDeferred<Unit>()
+  private var lyricLoad: Job? = null
+  private var manualSearch: Job? = null
+  private var manualPreview: Job? = null
+  private var translationJob: Job? = null
+  private val _preview = MutableStateFlow<Pair<PluginCandidateMatch, ParsedLyrics>?>(null)
+  val lyricPreview = _preview.asStateFlow()
 
   private val _meshPalette = MutableStateFlow(AlbumMeshPalette())
   val meshPalette: StateFlow<AlbumMeshPalette> = _meshPalette.asStateFlow()
@@ -432,7 +451,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
       }
     }
     viewModelScope.launch(safeHandler) {
-      runCatching { pluginManager.initialize() }
+      try { runCatching { pluginManager.initialize() } } finally { pluginsReady.complete(Unit) }
       if (AuraDatabase.consumeRecoveryRescanFlag()) {
         val perm =
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -533,6 +552,20 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
       }
     }
 
+    viewModelScope.launch(safeHandler) {
+      combine(playbackState.map { it.currentTrack }.distinctUntilChangedById(),
+        prefsRepo.settingsFlow.map { it.lyricConfig.autoSearchAndApply }.distinctUntilChanged()) { track, _ -> track }
+        .collect { beginLyrics(it) }
+    }
+    viewModelScope.launch(safeHandler) {
+      combine(playbackState, settingsState.map { it.lyricConfig.autoSearchAndApply }.distinctUntilChanged()) { st, enabled ->
+        if (enabled && st.isPlaying && st.durationMs > 0 && st.positionMs >= st.durationMs / 2)
+          st.queue.getOrNull(st.currentIndex + 1)?.takeUnless { it.id == st.currentTrack?.id } else null
+      }.distinctUntilChangedById().collectLatest { next ->
+        if (next != null) isolated { resolveForTrack(next, prefetch = true) }
+      }
+    }
+
     // Trigger lyrics + animated cover + lazy TagLib + queue-priority analysis when active track changes
     viewModelScope.launch(safeHandler) {
       playbackState
@@ -562,11 +595,11 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     viewModelScope.launch(safeHandler) {
       combine(
         playbackState.map { Triple(it.currentTrack, it.isPlaying, it.positionMs / 200L) }.distinctUntilChanged(),
-        activeLyrics,
+        lyricState,
         settingsState.map { it.lyricConfig }.distinctUntilChanged(),
       ) { (track, isPlaying, bucket), lyr, lyricCfg ->
         val posMs = bucket * 200L
-        Quad(track, isPlaying, posMs, lyr to lyricCfg)
+        Quad(track, isPlaying, posMs, lyr.lyrics.takeIf { lyr.request.trackId == track?.id } to lyricCfg)
       }.collect { (track, isPlaying, posMs, lyrAndCfg) ->
         if (track == null || !isPlaying) return@collect
         val (lyr, lyricCfg) = lyrAndCfg
@@ -627,60 +660,6 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
         }
       }
 
-      // 2. 匹配内嵌 / 外挂 / 缓存 / Lyrico 插件歌词
-      val query =
-        LyricTrackQuery(
-          trackId = playable.id,
-          uriString = playable.uriString,
-          folderTreeUriString = playable.folderTreeUri,
-          title = playable.title,
-          artist = playable.artist,
-          album = playable.album,
-          embeddedLyrics = resolvedEmbeddedLyrics,
-        )
-      val outcome =
-        autoEnricher.resolveOrEnrichOnPlay(
-          query = query,
-          hasLocalCover = !playable.coverPath.isNullOrBlank(),
-          lyricConfig = cfg.lyricConfig,
-          saveStrategy = cfg.lyricoSaveStrategy,
-          forcePluginFetch = false,
-          autoFetchCover = cfg.lyricoAutoFetchCover,
-          minMatchScore = cfg.lyricoMinMatchScore,
-          preferredFormat = cfg.lyricoPreferredFormat.formatKey,
-        )
-      var finalLyrics = outcome.lyrics
-      if ((finalLyrics == null || finalLyrics.lines.isEmpty()) && playable.uriString.startsWith("qqmusic://track/")) {
-        val songMid = playable.uriString.removePrefix("qqmusic://track/").substringBefore("/")
-        val qqPair = qqMusicManager.fetchLyricsForSongMid(songMid)
-        if (qqPair != null) {
-          var parsedQq = LrcParser.parse(qqPair.first, LyricSourceType.LYRICO_PLUGIN)
-          if (qqPair.second.isNotBlank()) {
-            parsedQq = LrcParser.mergeWithAuxLyrics(parsedQq, qqPair.second, null)
-          }
-          if (parsedQq.lines.isNotEmpty()) {
-            finalLyrics = parsedQq
-          }
-        }
-      }
-      _activeLyrics.value = finalLyrics
-      if (!outcome.coverFilePath.isNullOrBlank()) {
-        trackDao.updateCoverPath(playable.id, outcome.coverFilePath!!)
-        albumDao.updateStaticCover(albumKey, outcome.coverFilePath!!)
-        updateMeshPaletteForTrack(outcome.coverFilePath, trackId = playable.id)
-      }
-      if (outcome.matchedPluginName != null) {
-        val tagInfo =
-          if (outcome.wroteBackToTag) msg(" 并已写回音频标签", " & embedded into tag", "（タグ保存済）")
-          else ""
-        showMessage(
-          msg(
-            "已通过 ${outcome.matchedPluginName} 匹配歌词$tagInfo",
-            "Matched lyrics via ${outcome.matchedPluginName}$tagInfo",
-            "${outcome.matchedPluginName} から歌詞を取得$tagInfo",
-          )
-        )
-      }
     }
 
     // 3. 异步自动探测 & 本地缓存当前专辑动态封面
@@ -1256,120 +1235,115 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     viewModelScope.launch(safeHandler) { trackDao.updateLyricOffset(trackId, 0L) }
   }
 
-  fun forceFetchLyricsWithLyrico() {
-    val playable = playbackState.value.currentTrack ?: return
-    viewModelScope.launch(safeHandler) {
-      showMessage("正在通过已启用 Lyrico 插件搜索歌词...")
-      val cfg = settingsState.value
-      val query =
-        LyricTrackQuery(
-          trackId = playable.id,
-          uriString = playable.uriString,
-          folderTreeUriString = playable.folderTreeUri,
-          title = playable.title,
-          artist = playable.artist,
-          album = playable.album,
-          embeddedLyrics = playable.embeddedLyrics,
-        )
-      val outcome =
-        autoEnricher.resolveOrEnrichOnPlay(
-          query = query,
-          hasLocalCover = !playable.coverPath.isNullOrBlank(),
-          lyricConfig = cfg.lyricConfig,
-          saveStrategy = cfg.lyricoSaveStrategy,
-          forcePluginFetch = true,
-          autoFetchCover = cfg.lyricoAutoFetchCover,
-          minMatchScore = cfg.lyricoMinMatchScore,
-          preferredFormat = cfg.lyricoPreferredFormat.formatKey,
-        )
-      if (outcome.lyrics != null && outcome.lyrics!!.lines.isNotEmpty()) {
-        _activeLyrics.value = outcome.lyrics
-        showMessage("已更新歌词（来源：${outcome.matchedPluginName ?: "Lyrico"}）")
-      } else {
-        showMessage("所有已启用插件均未找到匹配歌词，可尝试点击「手动搜词」调整关键词")
-      }
+  private fun Flow<PlayableTrack?>.distinctUntilChangedById() = distinctUntilChanged { a, b -> a?.id == b?.id }
+
+  private suspend fun <T> isolated(block: suspend () -> T): T? = try { block() }
+    catch (cancel: CancellationException) { throw cancel }
+    catch (err: Exception) { Log.w("AuraLyrics", "Lyric operation failed", err); null }
+
+  private fun PlayableTrack.query(embedded: String?) = LyricTrackQuery(id, uriString, folderTreeUri, title, artist, album, embedded)
+
+  private suspend fun fetchCandidate(candidate: PluginCandidateMatch, fmt: String): Pair<ParsedLyrics,String>? {
+    val plugin = plugins.value.firstOrNull { it.enabled && it.manifest.id == candidate.pluginId && it.manifest.supportsLyricsSearch() } ?: return null
+    val m = candidate.match
+    val result = pluginManager.fetchLyrics(plugin, m, m.title, m.artist, m.album, fmt) ?: return null
+    if (listOf(result.lyric,result.ttml,result.translation,result.romanization).any { (it?.length ?: 0) > 500_000 }) return null
+    return withContext(Dispatchers.Default) { autoEnricher.parsePluginLyricResult(result, fmt) }
+  }
+
+  private suspend fun resolveForTrack(track: PlayableTrack, prefetch: Boolean = false): Pair<ParsedLyrics,Boolean>? {
+    val cfg = prefsRepo.settingsFlow.first()
+    // A lock read failure must not accidentally authorize a plugin write.
+    db.lyricLocks().read(track.id)?.let { return Json.decodeFromString<ParsedLyrics>(it) to true }
+    val query = track.query(track.embeddedLyrics ?: isolated { trackDao.getById(track.id)?.embeddedLyrics })
+    lyricRepository.resolveLocalLyrics(query,cfg.lyricConfig)?.let { return it to false }
+    if (!cfg.lyricConfig.autoSearchAndApply) return null
+    delay(400L)
+    pluginsReady.await()
+    val fmt = cfg.lyricoPreferredFormat.formatKey
+    for (plugin in plugins.value.filter { it.enabled && it.manifest.supportsLyricsSearch() }.sortedBy { it.priority }) {
+      currentCoroutineContext().ensureActive()
+      val found = isolated { withTimeoutOrNull(8_000L) {
+        val first = pluginManager.searchSongs(plugin,query.title,query.artist,query.album,fmt).firstOrNull() ?: return@withTimeoutOrNull null
+        fetchCandidate(PluginCandidateMatch(plugin.manifest.id,plugin.manifest.name,first,0),fmt)
+      } } ?: continue
+      currentCoroutineContext().ensureActive()
+      if (prefetch) lyricRepository.saveToCache(track.id,found.second)
+      else isolated { autoEnricher.persistMatchedLyrics(query,found.second,null,cfg.lyricoSaveStrategy,cfg.lyricConfig) }
+      return found.first to false
+    }
+    return null
+  }
+
+  private fun beginLyrics(track: PlayableTrack?) {
+    lyricLoad?.cancel(); manualSearch?.cancel(); manualPreview?.cancel(); translationJob?.cancel()
+    _isTranslatingLyrics.value=false; _isSearchingManualLyrics.value=false
+    clearManualSearchResults(); lastBroadcastLineId=null
+    val request=lyricSession.begin(track?.id)
+    if(track==null) return
+    lyricLoad=viewModelScope.launch(safeHandler) {
+      val result=isolated { withContext(Dispatchers.IO) { resolveForTrack(track) } }
+      lyricSession.publish(request, playbackState.value.currentTrack?.id,result?.first,result?.second==true)
     }
   }
 
-  fun searchLyricsManually(
-    title: String,
-    artist: String,
-    album: String = "",
-    onlyPluginId: String? = null,
-  ) {
-    viewModelScope.launch(safeHandler) {
-      _isSearchingManualLyrics.value = true
-      _manualSearchError.value = null
+  fun forceFetchLyricsWithLyrico() = beginLyrics(playbackState.value.currentTrack)
+
+  fun searchLyricsManually(title:String, artist:String, album:String="", onlyPluginId:String?=null) {
+    manualSearch?.cancel(); manualPreview?.cancel(); clearManualSearchResults()
+    val req=lyricState.value.request
+    manualSearch=viewModelScope.launch(safeHandler) {
+      _isSearchingManualLyrics.value=true
       try {
-        val fmt = settingsState.value.lyricoPreferredFormat.formatKey
-        val report =
-          autoEnricher.searchManualCandidatesDetailed(
-            title = title.trim(),
-            artist = artist.trim(),
-            album = album.trim(),
-            onlyPluginId = onlyPluginId,
-            preferredFormat = fmt,
-          )
-        _manualSearchResults.value = report.candidates
-        _manualSearchError.value =
-          if (report.errors.isNotEmpty()) {
-            report.errors.entries.joinToString("\n") { (name, err) -> "$name: $err" }
-          } else null
-      } finally {
-        _isSearchingManualLyrics.value = false
-      }
+        pluginsReady.await()
+        val fmt=settingsState.value.lyricoPreferredFormat.formatKey
+        val results=mutableListOf<PluginCandidateMatch>()
+        for(plugin in plugins.value.sortedBy {it.priority}.filter {it.enabled && it.manifest.supportsLyricsSearch() && (onlyPluginId==null || onlyPluginId==it.manifest.id)}) {
+          val report=isolated { withTimeoutOrNull(8_000L) { autoEnricher.searchManualCandidatesDetailed(title.trim(),artist.trim(),album.trim(),plugin.manifest.id,fmt) } }
+          results += report?.candidates.orEmpty().take(100)
+        }
+        currentCoroutineContext().ensureActive()
+        if(req==lyricState.value.request && req.trackId==playbackState.value.currentTrack?.id) _manualSearchResults.value=results
+      } finally { if(isActive) _isSearchingManualLyrics.value=false }
     }
   }
 
-  fun clearManualSearchResults() {
-    _manualSearchResults.value = emptyList()
-    _manualSearchError.value = null
+  fun clearManualSearchResults() { _manualSearchResults.value=emptyList(); _manualSearchError.value=null; _preview.value=null }
+
+  fun applyManualLyricCandidate(candidate:PluginCandidateMatch, persistToLibrary:Boolean) {
+    val req=lyricState.value.request
+    val track=playbackState.value.currentTrack ?: return
+    if(req.trackId!=track.id || candidate !in _manualSearchResults.value) return
+    manualPreview?.cancel()
+    if(!persistToLibrary) {
+      _preview.value=null; _manualSearchError.value=null
+      manualPreview=viewModelScope.launch(safeHandler) {
+        val parsed=isolated { withTimeoutOrNull(8_000L) { fetchCandidate(candidate,settingsState.value.lyricoPreferredFormat.formatKey)?.first } }
+        currentCoroutineContext().ensureActive()
+        if(req==lyricState.value.request && req.trackId==playbackState.value.currentTrack?.id) {
+          if(parsed!=null) _preview.value=candidate to parsed else _manualSearchError.value=stringsFor(settingsState.value.appLanguage).noLyricsTitle
+        }
+      }; return
+    }
+    val parsed=_preview.value?.takeIf {it.first==candidate}?.second ?: return
+    lyricLoad?.cancel(); translationJob?.cancel(); _isTranslatingLyrics.value=false
+    val lockedRequest=lyricSession.begin(track.id)
+    lyricLoad=viewModelScope.launch(safeHandler) {
+      val saved=isolated { withContext(Dispatchers.IO) {
+        val payload=Json.encodeToString(parsed); require(payload.toByteArray().size <= 1_000_000)
+        db.lyricLocks().put(LyricLock(track.id,payload)); true
+      } } == true
+      if(saved) lyricSession.publish(lockedRequest,playbackState.value.currentTrack?.id,parsed,true)
+      else if(lockedRequest==lyricState.value.request) { showMessage(stringsFor(settingsState.value.appLanguage).lyricSaveError); beginLyrics(playbackState.value.currentTrack) }
+    }
   }
 
-  fun applyManualLyricCandidate(candidate: PluginCandidateMatch, persistToLibrary: Boolean) {
-    val playable = playbackState.value.currentTrack ?: return
+  fun restoreAutomaticLyrics() {
+    val req=lyricState.value.request; val track=playbackState.value.currentTrack ?: return
+    if(req.trackId!=track.id) return
     viewModelScope.launch(safeHandler) {
-      val cfg = settingsState.value
-      val albumKey =
-        playable.albumKey.ifBlank {
-          AlbumKeyHelper.compute(playable.album, playable.albumArtist.ifBlank { playable.artist })
-        }
-      val query =
-        LyricTrackQuery(
-          trackId = playable.id,
-          uriString = playable.uriString,
-          folderTreeUriString = playable.folderTreeUri,
-          title = playable.title,
-          artist = playable.artist,
-          album = playable.album,
-          embeddedLyrics = playable.embeddedLyrics,
-        )
-      val outcome =
-        autoEnricher.applyManualCandidate(
-          query = query,
-          candidate = candidate,
-          lyricConfig = cfg.lyricConfig,
-          saveStrategy = cfg.lyricoSaveStrategy,
-          persistToLibrary = persistToLibrary,
-          autoFetchCover = cfg.lyricoAutoFetchCover,
-          hasLocalCover = !playable.coverPath.isNullOrBlank(),
-          preferredFormat = cfg.lyricoPreferredFormat.formatKey,
-        )
-      if (outcome.lyrics != null && outcome.lyrics!!.lines.isNotEmpty()) {
-        _activeLyrics.value = outcome.lyrics
-        if (persistToLibrary && !outcome.coverFilePath.isNullOrBlank()) {
-          trackDao.updateCoverPath(playable.id, outcome.coverFilePath!!)
-          albumDao.updateStaticCover(albumKey, outcome.coverFilePath!!)
-          updateMeshPaletteForTrack(outcome.coverFilePath)
-        }
-        val modeDesc =
-          if (!persistToLibrary) "已临时应用来自 ${candidate.pluginName} 的歌词（不写入本地库）"
-          else if (outcome.wroteBackToTag) "已应用来自 ${candidate.pluginName} 的歌词并写回音频标签"
-          else "已应用并保存来自 ${candidate.pluginName} 的歌词"
-        showMessage(modeDesc)
-      } else {
-        showMessage("该候选条目暂无可用歌词内容，请换一条试试")
-      }
+      db.lyricLocks().remove(track.id)
+      if(req==lyricState.value.request && playbackState.value.currentTrack?.id==track.id) beginLyrics(track)
     }
   }
 
@@ -1579,7 +1553,8 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
    * 2. 如果没有翻译，则按「AI 优先 · 本地离线机翻(ML Kit)兜底」即时翻译并刷新歌词显示。
    */
   fun translateOrToggleActiveLyrics() {
-    val curLyrics = _activeLyrics.value
+    val session = lyricState.value
+    val curLyrics = session.lyrics.takeIf { session.request.trackId == playbackState.value.currentTrack?.id }
     val curTrack = playbackState.value.currentTrack
     if (curLyrics == null || curLyrics.lines.isEmpty() || curTrack == null) {
       showMessage("当前暂无可翻译的歌词")
@@ -1594,7 +1569,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
       return
     }
     if (_isTranslatingLyrics.value) return
-    viewModelScope.launch(safeHandler) {
+    translationJob = viewModelScope.launch(safeHandler) {
       _isTranslatingLyrics.value = true
       try {
         val result =
@@ -1606,7 +1581,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
             activeProfile = cfg.activeAiProfile,
           )
         result.onSuccess { outcome ->
-          _activeLyrics.value = outcome.parsedLyrics
+          if (!lyricSession.publish(session.request, playbackState.value.currentTrack?.id, outcome.parsedLyrics,session.locked)) return@onSuccess
           if (!cfg.lyricConfig.showTranslation) {
             updateLyricConfig(cfg.lyricConfig.copy(showTranslation = true))
           }
@@ -2309,7 +2284,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     val modelLabel = profile?.let { "${it.name} · ${it.selectedModel.ifBlank { it.presetType.defaultModel }}" }
     val appLang = settingsState.value.appLanguage
     val lyricsForTrack =
-      if (playbackState.value.currentTrack?.id == track.id) _activeLyrics.value else null
+      lyricState.value.takeIf { it.request.trackId == track.id }?.lyrics
     val hotComments =
       if (_commentsUiState.value.trackId == track.id) _commentsUiState.value.items else emptyList()
 

@@ -111,6 +111,7 @@ fun LyricCustomizationScreen(
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
       // 1. Source Priority Ordering
+      item { SwitchRow(s.autoLyrics, config.autoSearchAndApply) { onUpdateConfig(config.copy(autoSearchAndApply = it)) } }
       item {
         GlassSettingsSection(title = s.lyricSourcePriority, icon = Icons.Rounded.Lyrics, cardTint = cardTint, isDarkTheme = isDarkTheme) {
           Text(s.lyricSourcePriorityHint, color = subFg, fontSize = 12.sp)

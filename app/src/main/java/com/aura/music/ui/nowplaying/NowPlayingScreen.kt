@@ -163,6 +163,10 @@ fun NowPlayingScreen(
   playbackState: PlayerPlaybackState,
   activeAlbum: AlbumEntity?,
   activeLyrics: ParsedLyrics?,
+  lyricsLoading: Boolean = false,
+  lyricLocked: Boolean = false,
+  preview: Pair<PluginCandidateMatch, ParsedLyrics>? = null,
+  onRestoreLyrics: () -> Unit = {},
   trackOffsetMs: Long,
   isCurrentTrackFavorite: Boolean,
   isTranslatingLyrics: Boolean,
@@ -243,7 +247,7 @@ fun NowPlayingScreen(
 
   var showMoreMenuSheet by remember { mutableStateOf(false) }
   var showSignalPathSheet by remember { mutableStateOf(false) }
-  var showManualSearchSheet by remember { mutableStateOf(false) }
+  var showManualSearchSheet by remember(playbackState.currentTrack?.id) { mutableStateOf(false) }
   var showSleepTimerSheet by remember { mutableStateOf(false) }
   var showAddToPlaylistSheet by remember { mutableStateOf(false) }
   var shareLines by remember { mutableStateOf<List<LyricLine>?>(null) }
@@ -279,9 +283,9 @@ fun NowPlayingScreen(
     }
 
   val lyricsLabels =
-    remember(s, activeLyrics?.sourceType) {
+    remember(s, activeLyrics?.sourceType,lyricsLoading) {
       LyricsUiLabels(
-        noLyricsTitle = s.noLyricsTitle,
+        noLyricsTitle = if(lyricsLoading) s.lyricLoading else s.noLyricsTitle,
         manualTempSearch = s.manualTempSearchBtn,
         autoMatch = s.autoMatchLyricsBtn,
         backToCurrent = s.backToCurrentLyricBtn,
@@ -446,7 +450,9 @@ fun NowPlayingScreen(
             Column(
               modifier = Modifier.weight(0.54f).fillMaxHeight().padding(top = 12.dp, bottom = 12.dp),
             ) {
-              AppleMusicLyricsView(
+              androidx.compose.runtime.key(track?.id) {
+                AppleMusicLyricsView(
+                  onManualSearchLyrics = { showManualSearchSheet = true },
                 lyrics = activeLyrics,
                 currentPositionMs = playbackState.positionMs,
                 trackOffsetMs = trackOffsetMs,
@@ -463,7 +469,8 @@ fun NowPlayingScreen(
                 enableDepthBlur = animQuality.enableDepthBlur,
                 qualityTierScale = animQuality.qualityTierScale,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-              )
+                )
+              }
               LyricsFloatingOverlayActions(
                 activeLyrics = activeLyrics,
                 showTranslation = lyricConfig.showTranslation,
@@ -635,7 +642,9 @@ fun NowPlayingScreen(
 
                   NowPlayingTab.LYRICS -> {
                     Column(modifier = Modifier.fillMaxSize()) {
-                      AppleMusicLyricsView(
+                      androidx.compose.runtime.key(track?.id) {
+                        AppleMusicLyricsView(
+                          onManualSearchLyrics = { showManualSearchSheet = true },
                         lyrics = activeLyrics,
                         currentPositionMs = playbackState.positionMs,
                         trackOffsetMs = trackOffsetMs,
@@ -652,7 +661,8 @@ fun NowPlayingScreen(
                         enableDepthBlur = animQuality.enableDepthBlur,
                         qualityTierScale = animQuality.qualityTierScale,
                         modifier = Modifier.weight(1f).fillMaxWidth(),
-                      )
+                        )
+                      }
                       LyricsFloatingOverlayActions(
                         activeLyrics = activeLyrics,
                         showTranslation = lyricConfig.showTranslation,
@@ -850,6 +860,7 @@ fun NowPlayingScreen(
       isDarkTheme = isDarkTheme,
       onSearch = onSearchLyricsManually,
       onApplyCandidate = onApplyManualLyricCandidate,
+      preview = preview, locked = lyricLocked, onRestore = onRestoreLyrics,
       onDismiss = { showManualSearchSheet = false },
     )
   }

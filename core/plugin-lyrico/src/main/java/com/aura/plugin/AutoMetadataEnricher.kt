@@ -263,7 +263,7 @@ class AutoMetadataEnricher(
       )
     }
 
-  private fun parsePluginLyricResult(
+  fun parsePluginLyricResult(
     lyricRes: PluginLyricResult?,
     preferredFormat: String,
   ): Pair<ParsedLyrics, String>? {
@@ -334,7 +334,7 @@ class AutoMetadataEnricher(
     return "[%02d:%02d.%02d]".format(min, sec, cs)
   }
 
-  private suspend fun persistMatchedLyrics(
+  suspend fun persistMatchedLyrics(
     query: LyricTrackQuery,
     rawLyrics: String,
     fetchedCoverBytes: ByteArray?,

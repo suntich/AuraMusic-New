@@ -863,6 +863,9 @@ fun ManualLyricSearchSheet(
   isDarkTheme: Boolean,
   onSearch: (title: String, artist: String, album: String, onlyPluginId: String?) -> Unit,
   onApplyCandidate: (PluginCandidateMatch, persistToLibrary: Boolean) -> Unit,
+  preview: Pair<PluginCandidateMatch, com.aura.lyrics.model.ParsedLyrics>? = null,
+  locked: Boolean = false,
+  onRestore: () -> Unit = {},
   onDismiss: () -> Unit,
 ) {
   val s = LocalAuraStrings.current
@@ -876,6 +879,9 @@ fun ManualLyricSearchSheet(
   var artistQuery by remember(initialArtist) { mutableStateOf(initialArtist) }
   var selectedPluginId by remember { mutableStateOf<String?>(null) }
 
+  androidx.compose.runtime.LaunchedEffect(initialTitle,initialArtist,selectedPluginId) {
+    onSearch(titleQuery,artistQuery,initialAlbum,selectedPluginId)
+  }
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     containerColor = sheetBg,
@@ -893,7 +899,7 @@ fun ManualLyricSearchSheet(
         Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
           Text(s.manualLyricSearchMenu, color = fg, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-          Text("AMLL TTML · YRC · QRC · LRCLIB", color = subFg, fontSize = 11.sp)
+          if(locked) androidx.compose.material3.TextButton(onClick=onRestore) { Text(s.restoreLyrics) }
         }
       }
 
@@ -1038,16 +1044,15 @@ fun ManualLyricSearchSheet(
 
               Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LiquidGlassPillButton(
-                  text = s.tempApplyBtn,
+                  text = s.previewLyrics,
                   icon = Icons.Rounded.AutoAwesome,
                   isDarkTheme = isDarkTheme,
                   modifier = Modifier.weight(1f),
                   onClick = {
                     onApplyCandidate(cand, false)
-                    onDismiss()
                   },
                 )
-                LiquidGlassPillButton(
+                if(preview?.first == cand) LiquidGlassPillButton(
                   text = s.save,
                   icon = Icons.Rounded.Save,
                   isDarkTheme = isDarkTheme,
@@ -1059,6 +1064,7 @@ fun ManualLyricSearchSheet(
                   },
                 )
               }
+              if(preview?.first == cand) Text(preview.second.lines.take(5).joinToString("\n") { it.text }, maxLines=5, color=fg)
             }
           }
         }

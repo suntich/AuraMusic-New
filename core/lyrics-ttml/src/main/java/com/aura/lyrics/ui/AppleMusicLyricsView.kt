@@ -236,11 +236,11 @@ fun AppleMusicLyricsView(
   val currentPositionProvider by rememberUpdatedState(positionProvider)
   val livePositionMs = remember(lyrics?.rawContent) { mutableLongStateOf(currentPositionMs.coerceAtLeast(0L)) }
 
-  LaunchedEffect(currentPositionMs) {
+  LaunchedEffect(currentPositionMs, livePositionMs) {
     livePositionMs.longValue = currentPositionMs.coerceAtLeast(0L)
   }
 
-  LaunchedEffect(isPlaying, currentPositionProvider != null, seekSerial) {
+  LaunchedEffect(livePositionMs, isPlaying, currentPositionProvider != null, seekSerial) {
     val provider = currentPositionProvider
     if (provider != null) {
       livePositionMs.longValue = provider().coerceAtLeast(0L)
@@ -269,7 +269,7 @@ fun AppleMusicLyricsView(
     }
   }
 
-  val effectivePosProvider: () -> Long = remember(trackOffsetMs) {
+  val effectivePosProvider: () -> Long = remember(trackOffsetMs, livePositionMs) {
     { (livePositionMs.longValue + trackOffsetMs).coerceAtLeast(0L) }
   }
 
@@ -487,6 +487,7 @@ fun AppleMusicLyricsView(
           fontWeight = FontWeight.Bold,
           textAlign = TextAlign.Center,
         )
+        androidx.compose.material3.TextButton(onClick=onManualSearchLyrics) { Text(labels.manualTempSearch) }
         Spacer(Modifier.height(8.dp))
         Text(
           text = "$trackTitle · $trackArtist",
