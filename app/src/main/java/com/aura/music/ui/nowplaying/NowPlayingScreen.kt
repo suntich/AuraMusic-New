@@ -882,21 +882,23 @@ fun NowPlayingScreen(
   }
 
   if (showManualSearchSheet && track != null) {
-    ManualLyricSearchSheet(
-      initialTitle = track.title,
-      initialArtist = track.artist,
-      initialAlbum = track.album,
-      plugins = plugins,
-      candidates = manualSearchResults,
-      searchError = manualSearchError,
-      isSearching = isSearchingManualLyrics,
-      isDarkTheme = isDarkTheme,
-      onSearch = onSearchLyricsManually,
-      onApplyCandidate = onApplyManualLyricCandidate,
-      previewDocument=previewDocument, saveDocument=saveDocument?.let { save -> { parsed -> save(track.id,parsed) } },
-      preview = preview, locked = lyricLocked, onRestore = onRestoreLyrics,
-      onDismiss = { showManualSearchSheet = false },
-    )
+    androidx.compose.runtime.key(track.id) {
+      ManualLyricSearchSheet(
+        initialTitle = track.title,
+        initialArtist = track.artist,
+        initialAlbum = track.album,
+        plugins = plugins,
+        candidates = manualSearchResults,
+        searchError = manualSearchError,
+        isSearching = isSearchingManualLyrics,
+        isDarkTheme = isDarkTheme,
+        onSearch = onSearchLyricsManually,
+        onApplyCandidate = onApplyManualLyricCandidate,
+        previewDocument=previewDocument, saveDocument=saveDocument?.let { save -> { parsed -> save(track.id,parsed) } },
+        preview = preview, locked = lyricLocked, onRestore = onRestoreLyrics,
+        onDismiss = { showManualSearchSheet = false },
+      )
+    }
   }
 
   if (showSleepTimerSheet) {
