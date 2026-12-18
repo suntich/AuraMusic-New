@@ -16,6 +16,9 @@ jobs:
         task: [':app:assembleRelease', ':app:lintDebug']
     steps:
       - uses: actions/checkout@v5
+      - name: Verify pinned upstream glass sources
+        working-directory: core/liquidglass/src/main/java/com/kyant/backdrop/catalog
+        run: sha256sum -c UPSTREAM.sha256
       - uses: actions/setup-java@v5
         with: {distribution: temurin, java-version: '21', cache: gradle}
       - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0"'

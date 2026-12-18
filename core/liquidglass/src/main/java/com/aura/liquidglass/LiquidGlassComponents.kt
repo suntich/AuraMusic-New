@@ -52,6 +52,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import com.kyant.backdrop.catalog.components.LiquidBottomTab
+import com.kyant.backdrop.catalog.components.LiquidBottomTabs
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -349,9 +354,24 @@ fun LiquidMergingBottomDock(
   val navHorizontalPadding = navHorizontalPaddingRaw.coerceAtLeast(0.dp)
 
   if (navItems.isEmpty()) return
-  val labels = rememberLayerBackdrop()
   val selected = navItems.indexOfFirst { it.id == selectedNavId }.coerceAtLeast(0)
   val reduced = LocalGlassStyle.current.reduced
+  val backdrop = LocalLiquidBackdrop.current
+  if (!reduced && backdrop != null && android.os.Build.VERSION.SDK_INT >= 33) {
+    val index by rememberUpdatedState(selected)
+    val select by rememberUpdatedState(onSelectNav)
+    LiquidBottomTabs({index},{ i -> navItems.getOrNull(i)?.let { select(it.id) } }, backdrop, navItems.size,
+      Modifier.fillMaxWidth().padding(horizontal=navHorizontalPadding).testTag("liquid_nav_capsule").onPreviewKeyEvent { event ->
+        val step=when(event.key){Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> 0}
+        if(step!=0 && event.type==KeyEventType.KeyDown){select(navItems[(index+step).coerceIn(navItems.indices)].id);true}else false
+      }) {
+      navItems.forEachIndexed { i,item -> LiquidBottomTab({select(item.id)},Modifier.testTag(item.testTag).semantics { this.selected = i==index }) {
+        Icon(item.icon,item.label,Modifier.size(22.dp),tint=fgColor)
+        if(!isScrolledDown) Text(item.label,style=MaterialTheme.typography.labelSmall,color=fgColor,maxLines=1)
+      } }
+    }; return
+  }
+  val labels = rememberLayerBackdrop()
   BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal=navHorizontalPadding).height(navHeight),
     contentAlignment=Alignment.CenterStart) {
     val glass=LocalGlassStyle.current
@@ -378,8 +398,7 @@ fun LiquidMergingBottomDock(
       val x=animated.coerceIn(0f,last)+(animated-animated.coerceIn(0f,last))*.18f
       val lens=Modifier.offset { IntOffset((x*px).roundToInt(),0) }.width(cell).height(48.dp).padding(horizontal=3.dp)
         .graphicsLayer { scaleX=growth.coerceIn(.96f,1.12f); scaleY=scaleX }
-      Box(if(!reduced && android.os.Build.VERSION.SDK_INT>=33 && glass.lensStrength>0) lens.focusLens(labels,glass.lensStrength)
-        else lens.background(accentColor.copy(alpha=.13f),CircleShape))
+      Box(lens.background(accentColor.copy(alpha=.13f),CircleShape))
     }
   }
 }
@@ -475,6 +494,13 @@ fun GelProgressSlider(
   modifier: Modifier = Modifier,
   onDraggingChanged: ((Boolean, Float) -> Unit)? = null,
 ) {
+  val backdrop=LocalLiquidBackdrop.current
+  if(onDraggingChanged==null && backdrop!=null && !LocalGlassStyle.current.reduced && android.os.Build.VERSION.SDK_INT>=33){
+    val current by rememberUpdatedState(progress.coerceIn(0f,1f)); val seek by rememberUpdatedState(onSeek)
+    com.kyant.backdrop.catalog.components.LiquidSlider({current},{seek(it)},0f..1f,0.001f,backdrop,modifier.semantics {
+      progressBarRangeInfo=androidx.compose.ui.semantics.ProgressBarRangeInfo(current,0f..1f);setProgress {seek(it.coerceIn(0f,1f));true}
+    }); return
+  }
   var isDragging by remember { mutableStateOf(false) }
   var dragProgress by remember { mutableStateOf(progress) }
   val displayed = (if (isDragging) dragProgress else progress).coerceIn(0f, 1f)
