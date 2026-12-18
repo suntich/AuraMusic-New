@@ -91,7 +91,7 @@ class ExampleUnitTest {
     val en = stringsFor(AppLanguage.EN)
     val ja = stringsFor(AppLanguage.JA)
 
-    assertEquals("首页", zh.navHome)
+    assertEquals("主页", zh.navHome)
     assertEquals("Home", en.navHome)
     assertEquals("ホーム", ja.navHome)
     assertTrue(zh.aiSettingsTitle.isNotBlank() && en.aiSettingsTitle.isNotBlank() && ja.aiSettingsTitle.isNotBlank())

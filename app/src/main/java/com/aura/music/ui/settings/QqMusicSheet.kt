@@ -120,9 +120,9 @@ fun QqMusicSheet(
     }
   }
 
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    containerColor = sheetBg,
+  com.aura.music.ui.components.GlassSheet(
+    onDismiss = onDismiss,
+    dark = isDarkTheme,
   ) {
     Column(
       modifier =

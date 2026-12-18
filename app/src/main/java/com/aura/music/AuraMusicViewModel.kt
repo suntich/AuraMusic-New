@@ -103,6 +103,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -207,6 +208,23 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
       started = SharingStarted.Eagerly,
       initialValue = QqSessionState(),
     )
+
+  private fun <T> Flow<List<T>>.browseState() = catch { e ->
+    android.util.Log.e("AuraBrowse", "Library query failed", e)
+    emit(emptyList())
+  }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  val browsePlayLog = prefsRepo.playLog.browseState()
+  val localSongs = trackDao.observeTracksBySource(com.aura.music.data.TrackSourceType.LOCAL).browseState()
+  val onlineSongs = trackDao.observeTracksBySource(com.aura.music.data.TrackSourceType.ONLINE).browseState()
+  val localAlbums = albumDao.observeBySource(com.aura.music.data.TrackSourceType.LOCAL).browseState()
+  val onlinePlaylists = playlistDao.observeBySource(com.aura.music.data.TrackSourceType.ONLINE).browseState()
+  val localCounts = playlistDao.observeCounts("LOCAL").browseState()
+  fun renamePlaylist(id:String,name:String) { if(name.isNotBlank()) viewModelScope.launch(safeHandler) { playlistDao.rename(id,name.trim().take(200)) } }
+  val localPlaylists = playlistDao.observeBySource(com.aura.music.data.TrackSourceType.LOCAL).browseState()
+  fun browseMembers(id: String, source: String) = playlistDao.observeMembers(id, source).catch { e ->
+    android.util.Log.e("AuraBrowse", "Playlist query failed", e); emit(emptyList())
+  }
 
   val tracks: StateFlow<List<TrackEntity>> =
     trackDao.observeAllTracks().stateIn(
@@ -405,6 +423,12 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
   init {
+    viewModelScope.launch(safeHandler) {
+      var previous: String? = null
+      playbackState.map { if(it.isPlaying) it.currentTrack?.id else null }.distinctUntilChanged().collect { id ->
+        if(id != null && id != previous) { prefsRepo.recordPlay(id); previous = id }
+      }
+    }
     viewModelScope.launch(safeHandler) {
       runCatching { pluginManager.initialize() }
       if (AuraDatabase.consumeRecoveryRescanFlag()) {
@@ -1673,7 +1697,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
 
   fun generateAndSaveAiPlaylist(prompt: String, desiredCount: Int, onSuccess: () -> Unit) {
     if (_isGeneratingPlaylist.value) return
-    val lib = tracks.value
+    val lib = localSongs.value
     if (lib.isEmpty()) {
       showMessage(msg("曲库暂无歌曲，请先导入音乐后再使用 AI 生成歌单", "Library is empty", "先に楽曲を追加してください"))
       return

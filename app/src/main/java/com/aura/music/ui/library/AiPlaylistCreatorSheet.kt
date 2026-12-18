@@ -80,9 +80,9 @@ fun AiPlaylistCreatorSheet(
   var manualName by remember { mutableStateOf("") }
   val selectedTrackIds = remember { mutableStateListOf<String>() }
 
-  ModalBottomSheet(
-    onDismissRequest = { if (!isGenerating) onDismiss() },
-    containerColor = sheetBg,
+  com.aura.music.ui.components.GlassSheet(
+    onDismiss = { if (!isGenerating) onDismiss() },
+    dark = isDarkTheme,
   ) {
     Column(
       modifier =

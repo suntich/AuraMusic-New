@@ -99,6 +99,10 @@ fun SettingsScreen(
   animatedCacheSizeMb: Float,
   isDarkTheme: Boolean,
   listState: LazyListState,
+  quality: com.aura.audio.PlaybackAudioQuality,
+  onQuality: (com.aura.audio.PlaybackAudioQuality)->Unit,
+  onTransition: (com.aura.audio.TransitionMode)->Unit,
+  onTimer: (Int)->Unit,
   onSetLanguage: (AppLanguage) -> Unit,
   onSetAppearance: (AppearanceMode) -> Unit,
   onSetCoverStyle: (HalcyonCoverStyle) -> Unit,
@@ -166,15 +170,21 @@ fun SettingsScreen(
   var qqCookieInput by remember(initialQqCommentCookie) { mutableStateOf(initialQqCommentCookie) }
   var showDebugLogDialog by remember { mutableStateOf(false) }
 
+  var panel by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+  val panels=listOf("appearance" to s.appearanceSection,"language" to s.languageSectionTitle,"play" to s.playbackGroup,
+    "lyrics" to s.lyricCustomTitle,"plugins" to s.pluginMgrTitle,"ai" to s.aiHubTitle,"comments" to s.commentSourcesSectionTitle,
+    "storage" to s.storageGroup,"about" to s.aboutGroup)
+  val pageTitle = panels.firstOrNull { it.first==panel }?.second ?: s.navMe
+  androidx.activity.compose.BackHandler(panel.isNotEmpty()) {panel=""}
   com.aura.music.ui.components.LargeTitleScaffold(
-    title = s.settingsTitle,
-    state = listState,
+    title = pageTitle,
+    state = if(panel.isEmpty()) listState else androidx.compose.foundation.lazy.rememberLazyListState(),
     modifier = Modifier.fillMaxSize().testTag("settings_lazy_column"),
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 195.dp),
     verticalArrangement = Arrangement.spacedBy(24.dp),
   ) {
     item {
-      Text(text = s.settingsTitle, style = MaterialTheme.typography.displaySmall, color = fg)
+      Text(text = pageTitle, style = MaterialTheme.typography.displaySmall, color = fg)
       Text(
         text = s.settingsSubtitle,
         color = subFg,
@@ -182,10 +192,30 @@ fun SettingsScreen(
       )
     }
 
-    if (com.example.BuildConfig.DEBUG) item { GalleryEntry() }
-
+    if(panel.isEmpty()) item {
+      InsetGroupedList(isDarkTheme) {
+        val icons=listOf(Icons.Rounded.Palette, Icons.Rounded.Language, Icons.Rounded.GraphicEq, Icons.Rounded.Lyrics,
+          Icons.Rounded.Extension, Icons.Rounded.Psychology, Icons.Rounded.Forum, Icons.Rounded.CleaningServices, Icons.Rounded.Tune)
+        panels.forEachIndexed { i,(key,label) ->
+          val value=when(key) { "language"->settings.appLanguage.nativeName; "appearance"->settings.appearanceMode.localizedTitle(s); "play"->quality.localizedTitle(s); "plugins"->pluginCount.toString(); "ai"->settings.activeAiProfile?.name.orEmpty(); "about"->com.example.BuildConfig.VERSION_NAME; else->"" }
+          SettingsRow(icons[i],accent,label,"",fg, onClick={ when(key) { "plugins"->onOpenPluginManager(); "ai"->onOpenAiSettings(); else->panel=key } },badgeText=value)
+          if(i<panels.lastIndex) HairlineDivider(fg)
+        }
+      }
+    }
+    if(panel=="about") item { Text("AuraMusic · ${com.example.BuildConfig.VERSION_NAME}") }
+    if(panel=="play") item {
+      InsetGroupedList(isDarkTheme) {
+        SettingsRow(Icons.Rounded.GraphicEq,accent,s.autoMixTitle,"",fg,onOpenAutoMixModels)
+        com.aura.audio.TransitionMode.entries.forEach { mode -> TextButton({onTransition(mode)}) {Text(mode.localizedTitle(s) + if(mode==settings.transitionMode) " ✓" else "")} }
+        Text(s.audioQualitySectionTitle,Modifier.padding(16.dp)); com.aura.audio.PlaybackAudioQuality.entries.forEach { q ->TextButton({onQuality(q)}) {Text(q.localizedTitle(s) + if(q==quality) " ✓" else "")} }
+        Text(s.sleepTimerMenu,Modifier.padding(16.dp)); Row { listOf(0,15,30,60).forEach { m->TextButton({onTimer(m)}) {Text(if(m==0)s.sleepOffLabel else s.sleepRemainingLabel(m*60L))} } }
+      }
+    }
+    if(panel=="lyrics") item { SettingsRow(Icons.Rounded.Lyrics,accent,s.lyricCustomTitle,"",fg,onOpenLyricCustomization) }
+    if (com.example.BuildConfig.DEBUG && panel=="about") item { GalleryEntry() }
     // 个人曲库与专辑库包统计总览
-    item {
+    if(panel=="about") item {
       InsetGroupedList(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
         Row(
           modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
@@ -200,7 +230,7 @@ fun SettingsScreen(
     }
 
     // 语言切换（简体中文 / English / 日本語）
-    item {
+    if(panel=="language") item {
       GlassSettingsSection(
         title = s.languageSectionTitle,
         icon = Icons.Rounded.Language,
@@ -222,58 +252,8 @@ fun SettingsScreen(
       }
     }
 
-    // 高级控制台导航（SwiftUI Inset Grouped List）
-    item {
-      val activeAi = settings.activeAiProfile
-      InsetGroupedList(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
-        SettingsRow(
-          title = s.aiHubTitle,
-          subtitle = s.aiHubSubtitle(activeAi?.name ?: "OpenAI", activeAi?.selectedModel.orEmpty()),
-          icon = Icons.Rounded.Psychology,
-          iconBgTint = accent,
-          fg = fg,
-          testTag = "nav_ai_settings",
-          onClick = onOpenAiSettings,
-        )
-        HairlineDivider(fg = fg, startPadding = 60.dp)
-        SettingsRow(
-          title = s.lyricCustomTitle,
-          subtitle = s.lyricCustomSubtitle,
-          icon = Icons.Rounded.Lyrics,
-          iconBgTint = MaterialTheme.colorScheme.secondary,
-          fg = fg,
-          testTag = "nav_lyric_customization",
-          onClick = onOpenLyricCustomization,
-        )
-        HairlineDivider(fg = fg, startPadding = 60.dp)
-        SettingsRow(
-          title = s.pluginMgrTitle,
-          subtitle = s.pluginMgrSubtitle(
-            pluginCount,
-            settings.lyricoMinMatchScore,
-            settings.lyricoPreferredFormat.formatKey.uppercase(),
-          ),
-          icon = Icons.Rounded.Extension,
-          iconBgTint = MaterialTheme.colorScheme.tertiary,
-          fg = fg,
-          testTag = "nav_plugin_manager",
-          onClick = onOpenPluginManager,
-        )
-        HairlineDivider(fg = fg, startPadding = 60.dp)
-        SettingsRow(
-          title = s.autoMixTitle,
-          subtitle = s.autoMixSubtitle(settings.backgroundAnalysisStrategy.localizedTitle(s), analyzedCount),
-          icon = Icons.Rounded.GraphicEq,
-          iconBgTint = accent,
-          fg = fg,
-          testTag = "nav_automix_models",
-          onClick = onOpenAutoMixModels,
-        )
-      }
-    }
-
     // 专辑库包 & 动态封面缓存管理
-    item {
+    if(panel=="storage") item {
       GlassSettingsSection(
         title = s.animatedArtworkSection,
         icon = Icons.Rounded.MotionPhotosAuto,
@@ -314,7 +294,7 @@ fun SettingsScreen(
     }
 
     // 液态玻璃外观与封面展示
-    item {
+    if(panel=="appearance") item {
       GlassSettingsSection(title = s.appearanceSection, icon = Icons.Rounded.Palette, cardTint = cardTint, isDarkTheme = isDarkTheme) {
         com.aura.music.data.AccentChoice.entries.zip(s.accentLabels).forEach { (choice, label) ->
           Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onSetAccent(choice) }, verticalAlignment = Alignment.CenterVertically) {
@@ -382,7 +362,7 @@ fun SettingsScreen(
     }
 
     // 动画与渲染质量分级 (Task 2)
-    item {
+    if(panel=="appearance") item {
       GlassSettingsSection(
         title = s.animQualitySectionTitle,
         icon = Icons.Rounded.Tune,
@@ -417,7 +397,7 @@ fun SettingsScreen(
     }
 
     // 评论源与隐私 Cookie + 脱敏日志 (Task 3)
-    item {
+    if(panel=="comments") item {
       GlassSettingsSection(
         title = s.commentSourcesSectionTitle,
         icon = Icons.Rounded.Forum,
@@ -478,7 +458,7 @@ fun SettingsScreen(
     }
 
     // Lyrico 歌词保存策略
-    item {
+    if(panel=="lyrics") item {
       GlassSettingsSection(title = s.lyricoSaveSection, icon = Icons.Rounded.AutoAwesome, cardTint = cardTint, isDarkTheme = isDarkTheme) {
         LyricoSaveStrategy.entries.forEach { strat ->
           val selected = settings.lyricoSaveStrategy == strat
@@ -504,7 +484,7 @@ fun SettingsScreen(
     }
 
     // 本机扫描与 SAF 音乐文件夹
-    item {
+    if(panel=="storage") item {
       GlassSettingsSection(title = s.musicSourceSection, icon = Icons.Rounded.CreateNewFolder, cardTint = cardTint, isDarkTheme = isDarkTheme) {
         LiquidGlassPillButton(
           text = s.oneTapScanMediaStore,
@@ -560,7 +540,7 @@ fun SettingsScreen(
     }
 
     // 智能艺人分割规则
-    item {
+    if(panel=="storage") item {
       GlassSettingsSection(title = s.artistRuleSection, icon = Icons.Rounded.Lyrics, cardTint = cardTint, isDarkTheme = isDarkTheme) {
         OutlinedTextField(
           value = delimitersInput,
@@ -593,7 +573,7 @@ fun SettingsScreen(
   }
 
   if (showDebugLogDialog) {
-    AlertDialog(
+    com.aura.music.ui.components.GlassDialog(
       onDismissRequest = { showDebugLogDialog = false },
       modifier = Modifier.testTag("comment_debug_logs_dialog"),
       title = { Text(s.commentDebugViewerBtn, fontWeight = FontWeight.Bold) },

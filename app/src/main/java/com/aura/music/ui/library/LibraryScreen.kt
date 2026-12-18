@@ -13,6 +13,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.material.icons.rounded.MoreHoriz
+import com.aura.music.ui.components.GlassMenu
+import com.aura.music.ui.components.GlassCircleButton
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -150,32 +153,26 @@ fun LibraryScreen(
   onImportAlbumAnimatedMp4: (String, Uri) -> Unit,
   onFavorite: (String) -> Unit = {},
   onEnqueue: (TrackEntity, Boolean) -> Unit = { _, _ -> },
-  onOpenQqMusic: () -> Unit = {},
+  onBrowseDetail: ((String,String)->Unit)? = null,
 ) {
   val renderStartMs = remember { System.currentTimeMillis() }
   val context = LocalContext.current
   val s = LocalAuraStrings.current
   val scope = rememberCoroutineScope()
 
-  var sourceTab by rememberSaveable { mutableStateOf(LibrarySourceTab.ALL) }
+  val sourceTab = LibrarySourceTab.LOCAL
   var sortOption by rememberSaveable { mutableStateOf(LibrarySortOption.ADDED_AT_DESC) }
   var searchQuery by rememberSaveable { mutableStateOf("") }
   var selectedCategory by rememberSaveable { mutableStateOf(LibraryCategory.ALL) }
   var selectedFilterValue by rememberSaveable { mutableStateOf<String?>(null) }
   var selectedAlbumKey by rememberSaveable { mutableStateOf<String?>(null) }
   var selectedPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
+  var showSort by rememberSaveable { mutableStateOf(false) }
+  var showMetadata by rememberSaveable { mutableStateOf(true) }
+  var recentOnly by rememberSaveable { mutableStateOf(false) }
   var showCreatePlaylistSheet by remember { mutableStateOf(false) }
 
-  // 三个标签页保持各自独立的滚动位置
-  val localListState = rememberLazyListState()
-  val onlineListState = rememberLazyListState()
-  val allListState = listState
-  val activeListState =
-    when (sourceTab) {
-      LibrarySourceTab.LOCAL -> localListState
-      LibrarySourceTab.ONLINE -> onlineListState
-      LibrarySourceTab.ALL -> allListState
-    }
+  val activeListState = listState
 
   val isScrollInProgress by remember(activeListState) {
     derivedStateOf { activeListState.isScrollInProgress }
@@ -195,7 +192,6 @@ fun LibraryScreen(
 
   LaunchedEffect(initialSelectedAlbumKey) {
     if (!initialSelectedAlbumKey.isNullOrBlank()) {
-      sourceTab = LibrarySourceTab.ALL
       selectedCategory = LibraryCategory.ALBUMS
       selectedFilterValue = null
       selectedPlaylistId = null
@@ -235,15 +231,7 @@ fun LibraryScreen(
       }
     }
 
-  val distinctTracks = remember(tracks) { tracks.distinctBy { it.id } }
-
-  val sourceCounts by remember(distinctTracks) {
-    derivedStateOf {
-      val local = distinctTracks.count { !it.isOnlineSource }
-      val online = distinctTracks.count { it.isOnlineSource }
-      Triple(local, online, distinctTracks.size)
-    }
-  }
+  val distinctTracks = remember(tracks) { tracks.filter { it.sourceType == "LOCAL" }.distinctBy { it.id } }
 
   val sourceDisplayTracks by remember(distinctTracks, sourceTab, sortOption) {
     derivedStateOf {
@@ -412,7 +400,7 @@ fun LibraryScreen(
 
   Box(modifier = Modifier.fillMaxSize()) {
     com.aura.music.ui.components.LargeTitleScaffold(
-    title = s.libraryTitle,
+    title = s.localTab,
       state = activeListState,
       modifier = Modifier.fillMaxSize().testTag("library_lazy_column"),
       contentPadding = PaddingValues(start = 16.dp, end = if (fastIndexMap.isNotEmpty()) 34.dp else 16.dp, top = 12.dp, bottom = 195.dp),
@@ -428,7 +416,7 @@ fun LibraryScreen(
         ) {
           Column(modifier = Modifier.weight(1f)) {
             Text(
-              text = s.libraryTitle,
+              text = s.localTab,
               style = MaterialTheme.typography.displaySmall,
               color = fg,
             )
@@ -438,57 +426,17 @@ fun LibraryScreen(
               fontSize = 12.sp,
             )
           }
-          Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            IconButton(
-              onClick = {
-                val granted =
-                  ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED
-                if (granted) onScanMediaStore() else permissionLauncher.launch(audioPermission)
-              },
-              modifier = Modifier.size(48.dp).testTag("library_scan_mediastore_btn"),
-            ) {
-              Icon(Icons.Rounded.Refresh, contentDescription = s.scanLocalBtn, tint = accent)
-            }
-            IconButton(
-              onClick = { folderPicker.launch(null) },
-              modifier = Modifier.size(48.dp).testTag("library_add_folder_btn"),
-            ) {
-              Icon(Icons.Rounded.CreateNewFolder, contentDescription = s.chooseFolderBtn, tint = accent)
-            }
+          var menu by remember { mutableStateOf(false) }
+          Box {
+            GlassCircleButton(Icons.Rounded.MoreHoriz,s.moreOptionsTitle,isDarkTheme) {menu=true}
+            GlassMenu(menu,{menu=false},isDarkTheme,listOf(
+              s.chooseFolderBtn to {folderPicker.launch(null)},
+              s.scanLocalBtn to {if(ContextCompat.checkSelfPermission(context,audioPermission)==PackageManager.PERMISSION_GRANTED) onScanMediaStore() else permissionLauncher.launch(audioPermission)},
+              s.sortLabel to {showSort=!showSort}, s.displayOptions to {showMetadata=!showMetadata},
+              s.catPlaylists to {selectedCategory=LibraryCategory.PLAYLISTS; selectedPlaylistId=null; selectedFilterValue=null}
+            ))
           }
         }
-      }
-
-      // 2. 顶部液态玻璃分段切换：「本地」「在线」「全部」+ 数量
-      headerItemCount++
-      item(key = "source_segmented_switch", contentType = "segmented") {
-        val (localCnt, onlineCnt, allCnt) = sourceCounts
-        LiquidGlassSegmentedSwitch(
-          options =
-            listOf(
-              s.segmentLocalCount(localCnt),
-              s.segmentOnlineCount(onlineCnt),
-              s.segmentAllCount(allCnt),
-            ),
-          selectedIndex =
-            when (sourceTab) {
-              LibrarySourceTab.LOCAL -> 0
-              LibrarySourceTab.ONLINE -> 1
-              LibrarySourceTab.ALL -> 2
-            },
-          isDarkTheme = isDarkTheme,
-          testTagPrefix = "library_source_seg",
-          onSelect = { idx ->
-            sourceTab =
-              when (idx) {
-                0 -> LibrarySourceTab.LOCAL
-                1 -> LibrarySourceTab.ONLINE
-                else -> LibrarySourceTab.ALL
-              }
-            selectedFilterValue = null
-            selectedAlbumKey = null
-          },
-        )
       }
 
       // 3. 搜索栏
@@ -544,69 +492,19 @@ fun LibraryScreen(
       // 4. 分类入口网格（在线模式自动隐藏文件夹）
       headerItemCount++
       item(key = "category_grid", contentType = "categories") {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          val rows = visibleCategories.chunked(2)
-          rows.forEach { pair ->
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              pair.forEach { cat ->
-                val selected = selectedCategory == cat
-                val tileBg = if (selected) accent.copy(alpha = if (isDarkTheme) 0.22f else 0.14f) else surfaceBg
-                val tileBorder = if (selected) accent.copy(alpha = 0.45f) else hairlineColor
-                val catLabel =
-                  when (cat) {
-                    LibraryCategory.ALL -> s.catAll
-                    LibraryCategory.ALBUMS -> s.catAlbums
-                    LibraryCategory.ARTISTS -> s.catArtists
-                    LibraryCategory.GENRES -> s.catGenres
-                    LibraryCategory.PLAYLISTS -> s.catPlaylists
-                    LibraryCategory.FOLDERS -> s.catFolders
-                  }
-                Row(
-                  modifier =
-                    Modifier
-                      .weight(1f)
-                      .height(50.dp)
-                      .clip(RoundedCornerShape(16.dp))
-                      .background(tileBg)
-                      .border(0.75.dp, tileBorder, RoundedCornerShape(16.dp))
-                      .gelPress {
-                        selectedCategory = cat
-                        selectedFilterValue = null
-                        selectedAlbumKey = null
-                        selectedPlaylistId = null
-                        onSelectPlaylist(null)
-                      }
-                      .padding(horizontal = 14.dp)
-                      .testTag("category_${cat.name}"),
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Icon(
-                    imageVector = cat.icon,
-                    contentDescription = catLabel,
-                    tint = if (selected) accent else fg.copy(alpha = 0.80f),
-                    modifier = Modifier.size(19.dp),
-                  )
-                  Spacer(Modifier.width(10.dp))
-                  Text(
-                    text = catLabel,
-                    color = if (selected) accent else fg,
-                    fontSize = 14.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1,
-                  )
-                }
-              }
-              if (pair.size == 1) Spacer(Modifier.weight(1f))
-            }
+        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+          visibleCategories.filterNot { it==LibraryCategory.PLAYLISTS }.forEach { cat ->
+            val label=when(cat) { LibraryCategory.ALL->s.statTracks; LibraryCategory.ALBUMS->s.catAlbums; LibraryCategory.ARTISTS->s.catArtists; LibraryCategory.GENRES->s.catGenres; else->s.catFolders }
+            androidx.compose.material3.FilterChip(!recentOnly && selectedCategory==cat,{
+              recentOnly=false; selectedCategory=cat; selectedFilterValue=null; selectedAlbumKey=null; selectedPlaylistId=null;onSelectPlaylist(null)
+            },label={Text(label)},modifier=Modifier.testTag("category_${cat.name}"))
           }
+          androidx.compose.material3.FilterChip(recentOnly,{ recentOnly=true; selectedCategory=LibraryCategory.ALL; selectedFilterValue=null;selectedAlbumKey=null; selectedPlaylistId=null; sortOption=LibrarySortOption.ADDED_AT_DESC },label={Text(s.recentAdded)})
         }
       }
 
       // 5. 排序栏
-      if (showTrackList && sourceDisplayTracks.isNotEmpty()) {
+      if (showSort && showTrackList && sourceDisplayTracks.isNotEmpty()) {
         headerItemCount++
         item(key = "sort_bar", contentType = "sort_bar") {
           Row(
@@ -675,7 +573,7 @@ fun LibraryScreen(
                   modifier =
                     Modifier
                       .weight(1f)
-                      .gelPress { selectedAlbumKey = album.albumKey }
+                      .gelPress { if(onBrowseDetail!=null) onBrowseDetail("album",album.albumKey) else selectedAlbumKey=album.albumKey }
                       .testTag("album_package_${album.albumKey}"),
                 ) {
                   Box(
@@ -829,16 +727,6 @@ fun LibraryScreen(
               )
             }
           }
-          headerItemCount++
-          item(key = "qq_music_entry_btn", contentType = "button") {
-            LiquidGlassPillButton(
-              text = "${s.qqPluginTitle} · ${s.qqManageBtn}",
-              icon = Icons.Rounded.QrCode2,
-              isDarkTheme = isDarkTheme,
-              modifier = Modifier.fillMaxWidth().testTag("library_open_qq_music_btn"),
-              onClick = onOpenQqMusic,
-            )
-          }
           if (playlists.isNotEmpty()) {
             headerItemCount++
             item(key = "playlist_group", contentType = "playlists") {
@@ -850,8 +738,7 @@ fun LibraryScreen(
                       Modifier
                         .fillMaxWidth()
                         .gelPress(pressedScale = 0.985f) {
-                          selectedPlaylistId = pl.id
-                          onSelectPlaylist(pl.id)
+                          if(onBrowseDetail != null) onBrowseDetail("playlist",pl.id) else { selectedPlaylistId = pl.id; onSelectPlaylist(pl.id) }
                         }
                         .padding(horizontal = 16.dp, vertical = 14.dp)
                         .testTag("playlist_row_${pl.id}"),
@@ -898,12 +785,7 @@ fun LibraryScreen(
                         style = TextStyle(fontFeatureSettings = "tnum"),
                       )
                     }
-                    IconButton(
-                      onClick = { onDeletePlaylist(pl.id) },
-                      modifier = Modifier.size(48.dp),
-                    ) {
-                      Icon(Icons.Rounded.Delete, contentDescription = s.deletePackBtn, tint = subFg)
-                    }
+
                   }
                   if (idx < playlists.lastIndex) {
                     HairlineDivider(fg = fg, startPadding = 50.dp)
@@ -969,7 +851,7 @@ fun LibraryScreen(
                 modifier =
                   Modifier
                     .fillMaxWidth()
-                    .gelPress(pressedScale = 0.985f) { selectedFilterValue = rawKey }
+                    .gelPress(pressedScale = 0.985f) { if(selectedCategory==LibraryCategory.ARTISTS && onBrowseDetail!=null) onBrowseDetail("artist",rawKey) else selectedFilterValue=rawKey }
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1065,13 +947,7 @@ fun LibraryScreen(
                 modifier = Modifier.fillMaxWidth(),
                 onClick = onSeedDemos,
               )
-              LiquidGlassPillButton(
-                text = "${s.qqPluginTitle} · ${s.qqManageBtn}",
-                icon = Icons.Rounded.QrCode2,
-                isDarkTheme = isDarkTheme,
-                modifier = Modifier.fillMaxWidth(),
-                onClick = onOpenQqMusic,
-              )
+
             }
           }
         }
@@ -1095,16 +971,7 @@ fun LibraryScreen(
                 color = subFg,
                 fontSize = 13.sp,
               )
-              if (sourceTab == LibrarySourceTab.ONLINE) {
-                LiquidGlassPillButton(
-                  text = "${s.qqPluginTitle} · ${s.qqManageBtn}",
-                  icon = Icons.Rounded.QrCode2,
-                  isDarkTheme = isDarkTheme,
-                  highlighted = true,
-                  modifier = Modifier.fillMaxWidth(),
-                  onClick = onOpenQqMusic,
-                )
-              } else {
+              run {
                 LiquidGlassPillButton(
                   text = s.scanLocalBtn,
                   icon = Icons.Rounded.Refresh,
@@ -1285,7 +1152,7 @@ fun LibraryScreen(
                   "${track.bitDepth}b/${track.sampleRateHz / 1000}k",
                   bpmText,
                 ).joinToString(" · ")
-              Text(
+              if(showMetadata) Text(
                 text = specText,
                 style = MaterialTheme.typography.labelMedium,
                 color = accent.copy(alpha = 0.88f),
@@ -1321,9 +1188,9 @@ fun LibraryScreen(
           playlists.size,
           distinctBuckets.size,
         ) {
-          var count = 4 // header, seg, search, category
+          var count = 3 // header, seg, search, category
           if (isScanning) count++
-          if (sourceDisplayTracks.isNotEmpty()) count++ // sort bar
+          if (showSort && showTrackList && sourceDisplayTracks.isNotEmpty()) count++ // sort bar
           if (selectedCategory == LibraryCategory.ALBUMS && selectedAlbumKey == null) {
             count += if (filteredAlbums.isEmpty()) 1 else filteredAlbums.chunked(2).size
           }

@@ -111,3 +111,17 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
     TextButton(onConfirm) { Text(s.confirm) }
   }, dismissButton = { TextButton(onDismiss) { Text(s.cancel) } })
 }
+
+/** A single centered control surface; callers retain their business logic and localized actions. */
+@Composable fun GlassDialog(onDismissRequest: () -> Unit, confirmButton: @Composable () -> Unit,
+  modifier: Modifier = Modifier, title: @Composable () -> Unit, text: @Composable () -> Unit,
+  dismissButton: (@Composable () -> Unit)? = null) {
+  androidx.compose.ui.window.Dialog(onDismissRequest) {
+    val tint = MaterialTheme.colorScheme.surface
+    Column(modifier.fillMaxWidth().liquidGlass(LiquidGlassStyle(tintColor=tint,
+      isDarkBehind=AdaptiveLuminance.isDarkColor(tint))).padding(20.dp), verticalArrangement=Arrangement.spacedBy(12.dp)) {
+      title(); Box(Modifier.weight(1f,fill=false)) { text() }
+      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End) { dismissButton?.invoke(); confirmButton() }
+    }
+  }
+}

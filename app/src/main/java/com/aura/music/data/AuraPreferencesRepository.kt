@@ -214,6 +214,15 @@ data class AuraSettingsState(
 class AuraPreferencesRepository(private val context: Context) {
   private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
+  private val playLogKey = stringPreferencesKey("browser_recent_plays")
+  private fun decodeIds(raw: String?): List<String> = runCatching {
+    json.decodeFromString<List<String>>(raw ?: "[]").take(200)
+  }.getOrDefault(emptyList())
+  val playLog: Flow<List<String>> = context.auraDataStore.data.map { decodeIds(it[playLogKey]) }
+  suspend fun recordPlay(id: String) {
+    context.auraDataStore.edit { it[playLogKey] = json.encodeToString((listOf(id) + decodeIds(it[playLogKey])).take(200)) }
+  }
+
   private object Keys {
     val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
     val APP_LANGUAGE = stringPreferencesKey("app_language")

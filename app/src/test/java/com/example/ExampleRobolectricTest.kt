@@ -1,4 +1,5 @@
 package com.example
+import androidx.compose.ui.test.performTextInput
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -1139,15 +1140,9 @@ class ExampleRobolectricTest {
       }
     }
     composeRule.waitForIdle()
-    composeRule.onNode(androidx.compose.ui.test.hasTestTag("library_source_seg_0")).assertExists()
-    composeRule.onNode(androidx.compose.ui.test.hasTestTag("library_source_seg_1")).assertExists()
-    composeRule.onNode(androidx.compose.ui.test.hasTestTag("library_source_seg_2")).assertExists()
-    composeRule.onNode(androidx.compose.ui.test.hasTestTag("category_FOLDERS")).assertExists()
-
-    // Switch to ONLINE tab -> FOLDERS category hides automatically
-    composeRule.onNode(androidx.compose.ui.test.hasTestTag("library_source_seg_1")).performClick()
-    composeRule.waitForIdle()
-    composeRule.onNode(androidx.compose.ui.test.hasTestTag("category_FOLDERS")).assertDoesNotExist()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("library_source_seg_2")).assertDoesNotExist()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("library_search_input")).performTextInput("Neon Drift")
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("track_row_qq_b")).assertDoesNotExist()
   }
 
   @Test

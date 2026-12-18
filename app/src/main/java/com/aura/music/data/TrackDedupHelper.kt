@@ -121,10 +121,10 @@ object TrackDedupHelper {
     val displayList =
       when (sourceTab) {
         LibrarySourceTab.LOCAL ->
-          tracks.filterNot { it.isOnlineSource }
+          tracks.filter { it.sourceType == TrackSourceType.LOCAL }
             .map { LibraryDisplayTrack(track = it, hasLocal = true, hasOnline = false) }
         LibrarySourceTab.ONLINE ->
-          tracks.filter { it.isOnlineSource }
+          tracks.filter { it.sourceType == TrackSourceType.ONLINE }
             .map { LibraryDisplayTrack(track = it, hasLocal = false, hasOnline = true) }
         LibrarySourceTab.ALL -> deduplicateAllTracks(tracks)
       }

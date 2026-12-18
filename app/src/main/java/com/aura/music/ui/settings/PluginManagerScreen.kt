@@ -568,7 +568,7 @@ fun PluginManagerScreen(
 
   // URL Import Dialog
   if (showUrlImportDialog) {
-    AlertDialog(
+    com.aura.music.ui.components.GlassDialog(
       onDismissRequest = { showUrlImportDialog = false },
       title = {
         Text(
@@ -611,7 +611,7 @@ fun PluginManagerScreen(
   // Live QuickJS Test Dialog
   val activeTest = testingPlugin
   if (activeTest != null) {
-    AlertDialog(
+    com.aura.music.ui.components.GlassDialog(
       onDismissRequest = { if (!isTesting) testingPlugin = null },
       title = { Text("${s.testSearchBtn}: ${activeTest.manifest.name}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
       text = {

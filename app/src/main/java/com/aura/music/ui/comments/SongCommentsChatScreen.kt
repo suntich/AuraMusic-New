@@ -241,7 +241,7 @@ fun SongCommentsChatScreen(
 
   // First-use AI Privacy Confirmation Dialog
   if (pendingChatPromptForPrivacy != null) {
-    AlertDialog(
+    com.aura.music.ui.components.GlassDialog(
       onDismissRequest = { pendingChatPromptForPrivacy = null },
       modifier = Modifier.testTag("ai_chat_privacy_dialog"),
       title = { Text(s.aiChatPrivacyTitle, fontWeight = FontWeight.Bold) },
@@ -957,7 +957,7 @@ private fun ManualCommentMatchDialog(
 ) {
   var keyword by remember(initialKeyword) { mutableStateOf(initialKeyword) }
 
-  AlertDialog(
+  com.aura.music.ui.components.GlassDialog(
     onDismissRequest = onDismiss,
     modifier = Modifier.testTag("manual_match_dialog"),
     title = { Text(s.manualMatchDialogTitle, fontWeight = FontWeight.Bold) },

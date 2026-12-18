@@ -445,7 +445,7 @@ fun AiSettingsScreen(
   }
 
   if (showAddCustomDialog) {
-    AlertDialog(
+    com.aura.music.ui.components.GlassDialog(
       onDismissRequest = { showAddCustomDialog = false },
       title = { Text(s.aiCustomDialogTitle) },
       text = {

@@ -15,6 +15,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -182,9 +183,27 @@ fun LiquidMergingBottomDock(
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(capsuleGap),
     ) {
-      if (miniPlayer != null) GlassMiniPlayer(miniPlayer, glassStyle.copy(tintColor = miniTint ?: tintColor), tilt, scrollOffsetPx,
+      val tabs = navItems.filterNot { it.id == "search" }
+      val search = navItems.firstOrNull { it.id == "search" }
+      var manualExpand by remember(selectedNavId,isScrolledDown) { mutableStateOf(false) }
+      val compact = isScrolledDown && !manualExpand
+      if (!compact && miniPlayer != null) GlassMiniPlayer(miniPlayer, glassStyle.copy(tintColor = miniTint ?: tintColor), tilt, scrollOffsetPx,
         onOpenNowPlaying, onTogglePlayPause, onSkipNext, artworkContent)
-      GlassTabBar(navItems, selectedNavId, onSelectNav, isScrolledDown, glassStyle, tilt, scrollOffsetPx)
+      Row(Modifier.fillMaxWidth().animateContentSize(spring(dampingRatio=0.8f, stiffness=400f)), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (compact) {
+          val current = tabs.firstOrNull { it.id == selectedNavId } ?: tabs.firstOrNull()
+          if(current != null) IconButton({ manualExpand = true }, Modifier.size(48.dp).liquidGlass(glassStyle, CircleShape).testTag(current.testTag)) { Icon(current.icon,current.label) }
+          if(miniPlayer != null) Row(Modifier.weight(1f).height(48.dp).liquidGlass(glassStyle.copy(tintColor=miniTint ?: tintColor)).gelPress(onClick=onOpenNowPlaying),verticalAlignment=Alignment.CenterVertically) {
+            Box(Modifier.padding(start=4.dp).size(40.dp).clip(RoundedCornerShape(8.dp))) { artworkContent() }
+            Text(miniPlayer.title,Modifier.weight(1f).padding(start=4.dp),maxLines=1,overflow=TextOverflow.Ellipsis)
+            IconButton(onTogglePlayPause) { Icon(if(miniPlayer.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, miniPlayer.title) }
+          } else Spacer(Modifier.weight(1f))
+        } else Box(Modifier.weight(1f)) { GlassTabBar(tabs, selectedNavId, onSelectNav, false, glassStyle, tilt, scrollOffsetPx) }
+        if(search != null) IconButton({ onSelectNav(search.id) },Modifier.size(48.dp).liquidGlass(glassStyle,CircleShape).testTag(search.testTag)) {
+          Icon(search.icon,search.label,tint=if(selectedNavId==search.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+        }
+      }
     }
   }
 }
