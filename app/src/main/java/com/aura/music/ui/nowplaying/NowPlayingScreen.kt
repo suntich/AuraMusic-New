@@ -352,9 +352,10 @@ fun NowPlayingScreen(
         isDarkTheme = isDarkTheme,
         isPlaying = playbackState.isPlaying,
         isVisible = true,
-        targetFps = animQuality.targetFps,
-        shaderResolutionScale = animQuality.shaderResolutionScale,
-        staticGradientFallbackOnly = reducedEffects || animQuality.staticGradientFallbackOnly,
+        targetFps = minOf(animQuality.targetFps,lyricConfig.fluidFps),
+        flowSpeed = lyricConfig.flowSpeed,
+        shaderResolutionScale = animQuality.shaderResolutionScale * lyricConfig.renderScale.coerceIn(.5f,1f),
+        staticGradientFallbackOnly = reducedEffects || lyricConfig.staticMode || animQuality.staticGradientFallbackOnly,
         modifier = Modifier.fillMaxSize(),
       ) {
         if (isImmersiveCover) {

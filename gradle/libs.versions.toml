@@ -50,7 +50,7 @@ kuickjs = "0.1.0"
 taglib = "1.0.5"
 savedstate = "1.2.1"
 mlkitTranslate = "17.0.3"
-kyantBackdrop = "1.0.6"
+kyantBackdrop = "2.0.2"
 metricsPerformance = "1.0.0"
 
 [libraries]

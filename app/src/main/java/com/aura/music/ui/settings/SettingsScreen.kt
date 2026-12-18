@@ -46,6 +46,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import com.aura.liquidglass.liquidGlass
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -171,9 +172,17 @@ fun SettingsScreen(
   var showDebugLogDialog by remember { mutableStateOf(false) }
 
   var panel by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
-  val panels=listOf("appearance" to s.appearanceSection,"language" to s.languageSectionTitle,"play" to s.playbackGroup,
-    "lyrics" to s.lyricCustomTitle,"plugins" to s.pluginMgrTitle,"ai" to s.aiHubTitle,"comments" to s.commentSourcesSectionTitle,
-    "storage" to s.storageGroup,"about" to s.aboutGroup)
+  var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+  val panels=listOf("appearance" to s.appearanceSection,"play" to s.playbackGroup,"lyrics" to s.lyricCustomTitle,
+    "storage" to s.storageGroup,"plugins" to s.pluginMgrTitle,"ai" to s.aiHubTitle,"comments" to s.commentSourcesSectionTitle,
+    "language" to s.languageSectionTitle,"about" to s.aboutGroup)
+  val index = mapOf(
+    "appearance" to listOf(s.glassLabel,s.reduceMotion,s.reduceTransparency,s.animQualitySectionTitle,s.animatedArtworkSection)+s.accentLabels,
+    "play" to listOf(s.autoMixTitle,s.sleepTimerMenu,s.audioQualitySectionTitle,s.mixRails,s.mixStretchLabel),
+    "lyrics" to listOf(s.idleLyrics,s.lyricSourcePriority,s.lyricoSaveSection,s.showTranslationLabel,s.showTranslitLabel,"TTML","LRC"),
+    "storage" to listOf(s.musicSourceSection,s.artistRuleSection,s.clearCacheBtn(animatedCacheSizeMb)),
+    "plugins" to listOf(s.preferredFormatTitle,"Lyrico","QQ"),"ai" to listOf("API","AI",settings.activeAiProfile?.name.orEmpty()),
+    "comments" to listOf("Cookie","QQ"),"language" to AppLanguage.entries.map { it.nativeName },"about" to listOf("AMLL","Kyant","AGPL"))
   val pageTitle = panels.firstOrNull { it.first==panel }?.second ?: s.navMe
   androidx.activity.compose.BackHandler(panel.isNotEmpty()) {panel=""}
   com.aura.music.ui.components.LargeTitleScaffold(
@@ -194,16 +203,19 @@ fun SettingsScreen(
 
     if(panel.isEmpty()) item {
       InsetGroupedList(isDarkTheme) {
-        val icons=listOf(Icons.Rounded.Palette, Icons.Rounded.Language, Icons.Rounded.GraphicEq, Icons.Rounded.Lyrics,
-          Icons.Rounded.Extension, Icons.Rounded.Psychology, Icons.Rounded.Forum, Icons.Rounded.CleaningServices, Icons.Rounded.Tune)
+        OutlinedTextField(value=query,onValueChange={query=it.take(120)},singleLine=true,label={Text(s.searchTitle)},
+          modifier=Modifier.fillMaxWidth().padding(12.dp).liquidGlass())
+        val icons=listOf(Icons.Rounded.Palette, Icons.Rounded.GraphicEq, Icons.Rounded.Lyrics, Icons.Rounded.CleaningServices,
+          Icons.Rounded.Extension, Icons.Rounded.Psychology, Icons.Rounded.Forum, Icons.Rounded.Language, Icons.Rounded.Tune)
         panels.forEachIndexed { i,(key,label) ->
+          val hit=(listOf(label)+index[key].orEmpty()).firstOrNull { it.contains(query.trim(),ignoreCase=true) } ?: return@forEachIndexed
           val value=when(key) { "language"->settings.appLanguage.nativeName; "appearance"->settings.appearanceMode.localizedTitle(s); "play"->quality.localizedTitle(s); "plugins"->pluginCount.toString(); "ai"->settings.activeAiProfile?.name.orEmpty(); "about"->com.example.BuildConfig.VERSION_NAME; else->"" }
-          SettingsRow(icons[i],accent,label,"",fg, onClick={ when(key) { "plugins"->onOpenPluginManager(); "ai"->onOpenAiSettings(); else->panel=key } },badgeText=value)
+          SettingsRow(icons[i],accent,label,if(query.isBlank() || hit==label) "" else hit,fg, onClick={ when(key) { "plugins"->onOpenPluginManager(); "ai"->onOpenAiSettings(); else->panel=key } },badgeText=value)
           if(i<panels.lastIndex) HairlineDivider(fg)
         }
       }
     }
-    if(panel=="about") item { Text("AuraMusic · ${com.example.BuildConfig.VERSION_NAME}") }
+    if(panel=="about") item { Text("AuraMusic · ${com.example.BuildConfig.VERSION_NAME}\nKyant Backdrop · Apache-2.0\nAMLL · AGPL-3.0-only") }
     if(panel=="play") item {
       InsetGroupedList(isDarkTheme) {
         SettingsRow(Icons.Rounded.GraphicEq,accent,s.autoMixTitle,"",fg,onOpenAutoMixModels)
@@ -253,7 +265,7 @@ fun SettingsScreen(
     }
 
     // 专辑库包 & 动态封面缓存管理
-    if(panel=="storage") item {
+    if(panel=="appearance") item {
       GlassSettingsSection(
         title = s.animatedArtworkSection,
         icon = Icons.Rounded.MotionPhotosAuto,
@@ -313,9 +325,13 @@ fun SettingsScreen(
           }, singleLine = true, label = { Text(s.accentLabels.last() + " (#RRGGBB)") })
         }
         var level by remember(settings.glassLevel) { mutableStateOf(settings.glassLevel) }
-        Text(s.glassLabel)
+        Text("${s.glassLabel} · ${(level * 100).toInt()}%")
         androidx.compose.material3.Slider(value = level, onValueChange = { level = com.aura.liquidglass.glassLevel(it) },
           onValueChangeFinished = { onSetGlassLevel(level) }, modifier = Modifier.semantics { contentDescription = s.glassLabel })
+        androidx.compose.runtime.CompositionLocalProvider(com.aura.liquidglass.LocalGlassStyle provides
+          com.aura.liquidglass.GlassStyle.resolve(level,settings.reduceTransparency,settings.reduceMotion)) {
+          TextButton({ level=.5f; onSetGlassLevel(level) },modifier=Modifier.liquidGlass()) { Text("${s.glassLabel} ↺ 50%") }
+        }
         listOf(Triple(s.reduceTransparency, settings.reduceTransparency, onSetReduceTransparency),
           Triple(s.reduceMotion, settings.reduceMotion, onSetReduceMotion)).forEach { (label, checked, change) ->
           Row(verticalAlignment = Alignment.CenterVertically) {

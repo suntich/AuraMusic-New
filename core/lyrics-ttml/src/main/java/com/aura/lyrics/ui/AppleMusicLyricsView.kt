@@ -405,7 +405,7 @@ fun AppleMusicLyricsView(
   val defaultEstimatedLineHeightPx = with(density) { (config.fontSizeSp.coerceIn(18f, 44f) * 2.1f).dp.toPx() }.coerceAtLeast(48f)
 
   fun estimateItemTopPx(idx: Int): Float {
-    val introOffset = if (showIntroDots) (introMeasuredHeightPx + lineSpacingPx) else 0f
+    val introOffset = if (config.showInterludes && showIntroDots) (introMeasuredHeightPx + lineSpacingPx) else 0f
     var acc = topPadPx + introOffset
     val safeIdx = idx.coerceIn(0, lines.size)
     for (i in 0 until safeIdx) {
@@ -420,7 +420,7 @@ fun AppleMusicLyricsView(
   BoxWithConstraints(modifier = modifier.fillMaxSize()) {
     val rawViewportHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(0f)
     val stableViewportHeightPx = ((rawViewportHeightPx / 32f).roundToInt() * 32f).coerceAtLeast(0f)
-    val focalTopPx = (stableViewportHeightPx * 0.33f).coerceAtLeast(0f)
+    val focalTopPx = (stableViewportHeightPx * config.alignPosition.coerceIn(.2f,.6f)).coerceAtLeast(0f)
 
     // Auto-return after 3s idle when manually browsing
     LaunchedEffect(idleInteractionTick, isUserTouchingOrDragging, isUserBrowsingLyrics, selectionMode) {
@@ -439,7 +439,7 @@ fun AppleMusicLyricsView(
       val maxScroll = (totalContentHeightPx() - stableViewportHeightPx).coerceAtLeast(0f)
       val targetScroll = (itemTop - focalTopPx).coerceIn(0f, maxScroll.coerceAtLeast(0f))
       try {
-        if (immediateFirstSnap) {
+        if (immediateFirstSnap || !config.springScroll) {
           scrollOffsetAnim.snapTo(targetScroll)
           runCatching { Log.d(TAG_LYRICS, "initialSnap idx=$targetLyricIdx targetScroll=$targetScroll") }
           return
@@ -582,7 +582,7 @@ fun AppleMusicLyricsView(
         val placedPlaceables = mutableListOf<Pair<Int, androidx.compose.ui.layout.Placeable>>()
 
         // Optional intro breathing dots at top
-        if (showIntroDots && topPadPx + introMeasuredHeightPx >= visTop && topPadPx <= visBottom) {
+        if (config.showInterludes && showIntroDots && topPadPx + introMeasuredHeightPx >= visTop && topPadPx <= visBottom) {
           val introMeas =
             subcompose("intro_interlude") {
               InterludeBreathingDots(
@@ -601,7 +601,7 @@ fun AppleMusicLyricsView(
         }
 
         // Accumulate vertical layout positions incrementally & subcompose visible window + active line
-        var runningY = topPadPx + (if (showIntroDots) (introMeasuredHeightPx + lineSpacingPx) else 0f)
+        var runningY = topPadPx + (if (config.showInterludes && showIntroDots) (introMeasuredHeightPx + lineSpacingPx) else 0f)
         for (idx in lines.indices) {
           val line = lines[idx]
           val cachedH = lineHeightsPx[idx]?.toFloat() ?: defaultEstimatedLineHeightPx
@@ -624,6 +624,7 @@ fun AppleMusicLyricsView(
 
                 val targetAlpha =
                   when {
+                    config.hidePassedLines && idx<activeIndex && !isUserBrowsingLyrics && !selectionMode -> 0f
                     selectionMode && isSelected -> 1f
                     selectionMode -> 0.36f
                     isActive || blurSuppressed -> 1f
@@ -764,6 +765,7 @@ fun AppleMusicLyricsView(
                         positionProvider = effectivePosProvider,
                         baseFg = baseFg,
                         textStyle = mainStyle,
+                        fadeWidth = config.wordFadeWidth,
                       )
                     } else {
                       Text(
@@ -782,15 +784,11 @@ fun AppleMusicLyricsView(
                     }
 
                     if (!line.backingText.isNullOrBlank()) {
-                      Text(
-                        text = "(${line.backingText})",
-                        fontFamily = customFontFamily,
-                        fontSize = (clampedFontSize * 0.76f).sp,
-                        fontWeight = FontWeight.Medium,
-                        color = baseFg.copy(alpha = if (isActive) 0.76f else 0.48f),
-                        textAlign = textAlign,
-                        modifier = Modifier.padding(top = 2.dp),
-                      )
+                      val bgStyle=mainStyle.copy(fontSize=(clampedFontSize*.67f).sp,lineHeight=(clampedFontSize*.88f).sp,fontWeight=FontWeight.Medium)
+                      if(line.backingVocals.isNotEmpty() && line.timedWords!=false) SyllableProgressLine(
+                        line.copy(id="${line.id}-bg",text=line.backingText,syllables=line.backingVocals),effectivePosProvider,
+                        baseFg.copy(alpha=.78f),bgStyle,config.wordFadeWidth)
+                      else Text(line.backingText,style=bgStyle,color=baseFg.copy(alpha=.67f))
                     }
 
                     val subFontSize = (clampedFontSize * config.subLineScale.coerceIn(0.45f, 0.9f)).sp
@@ -801,7 +799,7 @@ fun AppleMusicLyricsView(
                           Text(
                             text = line.transliteration,
                             fontFamily = customFontFamily,
-                            fontSize = subFontSize,
+                            fontSize = (clampedFontSize*.47f).sp,
                             color = subColor,
                             textAlign = textAlign,
                             modifier = Modifier.padding(top = 4.dp),
@@ -833,7 +831,7 @@ fun AppleMusicLyricsView(
                           Text(
                             text = line.transliteration,
                             fontFamily = customFontFamily,
-                            fontSize = subFontSize,
+                            fontSize = (clampedFontSize*.47f).sp,
                             color = subColor,
                             textAlign = textAlign,
                             modifier = Modifier.padding(top = 3.dp),
@@ -844,7 +842,7 @@ fun AppleMusicLyricsView(
                     }
                   }
 
-                  if (activeMidInterludeIdx == idx) {
+                  if (config.showInterludes && activeMidInterludeIdx == idx) {
                     val nextStart = lines.getOrNull(idx + 1)?.startMs
                     if (nextStart != null) {
                       InterludeBreathingDots(
@@ -1190,6 +1188,7 @@ private fun SyllableProgressLine(
   positionProvider: () -> Long,
   baseFg: Color,
   textStyle: TextStyle,
+  fadeWidth: Float,
 ) {
   val textMeasurer = rememberTextMeasurer()
   val density = LocalDensity.current
@@ -1218,7 +1217,7 @@ private fun SyllableProgressLine(
       val posMs = positionProvider()
       translate(left = 0f, top = topPadPx) {
         for (row in paragraph.rows) {
-          translate(left = 0f, top = row.yOffsetPx) {
+          translate(left = if(line.agent==LyricAgent.DUET_OPPOSITE) (size.width-row.layoutResult.size.width).coerceAtLeast(0f) else 0f, top = row.yOffsetPx) {
             if (row.slices.isEmpty()) {
               drawText(textLayoutResult = row.layoutResult, color = baseFg)
               return@translate
@@ -1283,7 +1282,7 @@ private fun SyllableProgressLine(
                       drawText(textLayoutResult = row.layoutResult, color = dimFg)
 
                       val sliceWidth = (slice.visualRight - slice.visualLeft).coerceAtLeast(2f)
-                      val feather = (slice.lineHeight * 0.72f).coerceIn(10f, 36f)
+                      val feather = (slice.lineHeight * fadeWidth.coerceIn(.2f,1.4f)).coerceIn(10f, 36f)
                       val sweepX = slice.visualLeft + sliceWidth * easedFrac
                       val gradStart = (sweepX - feather * 0.55f).coerceAtLeast(slice.clipLeft)
                       val gradEnd = (sweepX + feather * 0.45f).coerceAtLeast(gradStart + 2f)

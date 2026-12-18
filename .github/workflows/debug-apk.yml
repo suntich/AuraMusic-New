@@ -33,7 +33,7 @@ jobs:
         run: |
           set -o pipefail
           ./gradlew :app:assembleDebug --stacktrace 2>&1 | tee "$RUNNER_TEMP/assemble.log" || {
-            grep '^e: ' "$RUNNER_TEMP/assemble.log" | head -20 | while IFS= read -r line; do echo "::error::$line"; done
+            grep -E '(^e: |requires |^   >|Could not resolve|Could not find|AAR metadata)'  "$RUNNER_TEMP/assemble.log" | head -20 | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           }
       - name: Enable KVM for launch verification
@@ -59,7 +59,13 @@ jobs:
           if-no-files-found: error
       - name: Run debug unit tests (all modules)
         if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
-        run: ./gradlew testDebugUnitTest --stacktrace
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew testDebugUnitTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/tests.log" || {
+            grep -E '(^e: | FAILED$|requires |^   >)' "$RUNNER_TEMP/tests.log" | head -25 | while read -r line; do echo "::error::$line"; done
+            exit 1
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

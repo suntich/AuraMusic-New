@@ -121,6 +121,20 @@ fun LyricCustomizationScreen(
           SwitchRow(s.idleBars, config.immersiveSystemBars) { onUpdateConfig(config.copy(immersiveSystemBars = it)) }
         }
       }
+      item {
+        Column {
+          val names=s.lyricOptics
+          SliderRow("${names[0]} · %.2f".format(config.wordFadeWidth),config.wordFadeWidth,.2f..1.4f) { onUpdateConfig(config.copy(wordFadeWidth=it)) }
+          SliderRow("${names[1]} · %.2f".format(config.alignPosition),config.alignPosition,.2f.. .6f) { onUpdateConfig(config.copy(alignPosition=it)) }
+          SwitchRow(names[2],config.springScroll) { onUpdateConfig(config.copy(springScroll=it)) }
+          SwitchRow(names[3],config.hidePassedLines) { onUpdateConfig(config.copy(hidePassedLines=it)) }
+          SwitchRow(names[4],config.showInterludes) { onUpdateConfig(config.copy(showInterludes=it)) }
+          SliderRow("${names[5]} · ${config.fluidFps}",config.fluidFps.toFloat(),10f..60f) { onUpdateConfig(config.copy(fluidFps=it.roundToInt())) }
+          SliderRow("${names[6]} · %.2f".format(config.renderScale),config.renderScale,.5f..1f) { onUpdateConfig(config.copy(renderScale=it)) }
+          SliderRow("${names[7]} · %.2f".format(config.flowSpeed),config.flowSpeed,.25f..2f) { onUpdateConfig(config.copy(flowSpeed=it)) }
+          SwitchRow(names[8],config.staticMode) { onUpdateConfig(config.copy(staticMode=it)) }
+        }
+      }
       // 1. Source Priority Ordering
       item { SwitchRow(s.autoLyrics, config.autoSearchAndApply) { onUpdateConfig(config.copy(autoSearchAndApply = it)) } }
       item {

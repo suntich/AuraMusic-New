@@ -324,6 +324,11 @@ class AuraStrings(
     else -> reason
   }
   val nextMix get() = when(lang) { AppLanguage.EN -> "Next transition"; AppLanguage.JA -> "次の曲間ミックス"; else -> "下一次混音计划" }
+  val lyricOptics get() = when(lang) {
+    AppLanguage.EN -> listOf("Word fade width","Focus position","Spring scroll","Hide passed lines","Interlude dots","Background FPS","Render scale","Flow speed","Static background")
+    AppLanguage.JA -> listOf("文字の光幅","注目行の位置","ばねスクロール","過去の行を隠す","間奏ドット","背景FPS","描画倍率","流速","静止背景")
+    else -> listOf("逐字扫光宽度","焦点位置","弹簧滚动","隐藏已唱行","间奏圆点","背景帧率上限","渲染比例","流体速度","静态背景")
+  }
   val idleLyrics get() = when(lang) { AppLanguage.EN -> "Hide lyric controls after inactivity"; AppLanguage.JA -> "操作がないとき歌詞の操作部を隠す"; else -> "歌词页闲置后隐藏控件" }
   val idleBars get() = when(lang) { AppLanguage.EN -> "Also hide system bars"; AppLanguage.JA -> "システムバーも隠す"; else -> "同时隐藏系统栏" }
   val staticArt get() = when(lang) { AppLanguage.EN -> "Static artwork"; AppLanguage.JA -> "静止画"; else -> "仅静态封面" }

@@ -36,7 +36,13 @@ data class LyricSyllable(
   val startMs: Long,
   val endMs: Long,
   val isBackground: Boolean = false,
+  val romanWord: String? = null,
+  val ruby: List<RubyWord> = emptyList(),
+  val obscene: Boolean? = null,
 )
+
+@Serializable
+data class RubyWord(val text:String, val startMs:Long, val endMs:Long)
 
 @Serializable
 data class LyricLine(
@@ -50,9 +56,13 @@ data class LyricLine(
   val agent: LyricAgent = LyricAgent.MAIN,
   val backingVocals: List<LyricSyllable> = emptyList(),
   val backingText: String? = null,
+  val timedWords: Boolean? = null,
+  val agentId: String? = null,
+  val translations: Map<String,String> = emptyMap(),
+  val romanizations: Map<String,String> = emptyMap(),
 ) {
   val hasWordTiming: Boolean
-    get() = syllables.size > 1
+    get() = timedWords ?: (syllables.size > 1)
 }
 
 @Serializable
@@ -62,6 +72,9 @@ data class ParsedLyrics(
   val rawFormat: String,
   val rawContent: String,
   val offsetMs: Long = 0L,
+  val metadata: Map<String,List<String>> = emptyMap(),
+  val timingMode: String? = null,
+  val parseError: String? = null,
 ) {
   val isSynced: Boolean
     get() = lines.any { it.startMs > 0L || it.endMs > 0L }
@@ -69,6 +82,15 @@ data class ParsedLyrics(
 
 @Serializable
 data class LyricCustomizationConfig(
+  val wordFadeWidth: Float = .72f,
+  val alignPosition: Float = .33f,
+  val springScroll: Boolean = true,
+  val hidePassedLines: Boolean = false,
+  val showInterludes: Boolean = true,
+  val fluidFps: Int = 60,
+  val renderScale: Float = 1f,
+  val flowSpeed: Float = 1f,
+  val staticMode: Boolean = false,
   val immersiveIdleSeconds: Int = 10,
   val immersiveSystemBars: Boolean = false,
   val autoSearchAndApply: Boolean = true,

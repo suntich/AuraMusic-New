@@ -61,6 +61,7 @@ class LyricRepository(private val context: Context) {
       } else {
         com.aura.lyrics.parser.LrcParser.parse(rawContent, sourceType)
       }
+    if (parsed.rawFormat == "TTML") return parsed
     return parsed.copy(lines = com.aura.lyrics.parser.AmllLyricOptimizer.optimizeLyricLines(parsed.lines))
   }
 
@@ -122,7 +123,7 @@ class LyricRepository(private val context: Context) {
     val safeId = trackId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
     val ttmlFile = File(cacheDir, "$safeId.ttml")
     if (ttmlFile.length() in 1..2_000_000L) {
-      return parseRawLyrics(ttmlFile.readText(Charsets.UTF_8), LyricSourceType.APP_CACHE)
+      parseRawLyrics(ttmlFile.readText(Charsets.UTF_8), LyricSourceType.APP_CACHE).takeIf { it.lines.isNotEmpty() }?.let { return it }
     }
     val lrcFile = File(cacheDir, "$safeId.lrc")
     if (lrcFile.length() in 1..2_000_000L) {
