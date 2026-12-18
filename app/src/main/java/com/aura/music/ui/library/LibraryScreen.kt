@@ -153,6 +153,8 @@ fun LibraryScreen(
   onImportAlbumAnimatedMp4: (String, Uri) -> Unit,
   onFavorite: (String) -> Unit = {},
   onEnqueue: (TrackEntity, Boolean) -> Unit = { _, _ -> },
+  initialCategory:String? = null,
+  onApplyCategory:()->Unit = {},
   onBrowseDetail: ((String,String)->Unit)? = null,
 ) {
   val renderStartMs = remember { System.currentTimeMillis() }
@@ -190,6 +192,10 @@ fun LibraryScreen(
     }
   }
 
+  LaunchedEffect(initialCategory) {
+    if(initialCategory!=null) { selectedCategory=LibraryCategory.entries.firstOrNull {it.name==initialCategory} ?: LibraryCategory.ALL
+      selectedAlbumKey=null; selectedFilterValue=null; selectedPlaylistId=null; searchQuery="";onApplyCategory() }
+  }
   LaunchedEffect(initialSelectedAlbumKey) {
     if (!initialSelectedAlbumKey.isNullOrBlank()) {
       selectedCategory = LibraryCategory.ALBUMS
@@ -1177,6 +1183,7 @@ fun LibraryScreen(
       val computedStartIndex =
         remember(
           isScanning,
+          showSort,
           showTrackList,
           sourceDisplayTracks.isNotEmpty(),
           selectedCategory,
@@ -1198,7 +1205,6 @@ fun LibraryScreen(
           if (selectedCategory == LibraryCategory.PLAYLISTS) {
             if (selectedPlaylist == null) {
               if (distinctTracks.isNotEmpty()) count++
-              count++
               if (playlists.isNotEmpty()) count++
             } else count++
           }
@@ -1235,7 +1241,8 @@ fun LibraryScreen(
                 val listIdx = railEntries[targetBucketIdx].value
                 scope.launch {
                   runCatching {
-                    activeListState.scrollToItem((computedStartIndex + listIdx).coerceAtLeast(0))
+                    val last = activeListState.layoutInfo.totalItemsCount - 1
+                    if(last >= 0) activeListState.scrollToItem((computedStartIndex + listIdx).coerceIn(0,last))
                   }
                 }
               }

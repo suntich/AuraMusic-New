@@ -22,6 +22,8 @@ jobs:
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36.1" "build-tools;36.0.0" "platform-tools"'
       - name: Generate CI-only debug key
         run: keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -dname 'CN=Aura CI Debug' -keyalg RSA -keysize 2048 -validity 7
+      - name: Check scoped library queries
+        run: python3 tests/test_browse_queries.py
       - name: Build debug APK
         id: build
         run: ./gradlew :app:assembleDebug --stacktrace

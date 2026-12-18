@@ -218,6 +218,12 @@ class AuraPreferencesRepository(private val context: Context) {
   private fun decodeIds(raw: String?): List<String> = runCatching {
     json.decodeFromString<List<String>>(raw ?: "[]").take(200)
   }.getOrDefault(emptyList())
+  private val searchKey = stringPreferencesKey("browser_search_log")
+  val searchLog = context.auraDataStore.data.map { decodeIds(it[searchKey]).take(12) }
+  suspend fun recordSearch(term:String) {
+    if(term.isBlank()) return
+    context.auraDataStore.edit { it[searchKey] = json.encodeToString((listOf(term.trim().take(200))+decodeIds(it[searchKey])).distinct().take(12)) }
+  }
   val playLog: Flow<List<String>> = context.auraDataStore.data.map { decodeIds(it[playLogKey]) }
   suspend fun recordPlay(id: String) {
     context.auraDataStore.edit { it[playLogKey] = json.encodeToString((listOf(id) + decodeIds(it[playLogKey])).take(200)) }

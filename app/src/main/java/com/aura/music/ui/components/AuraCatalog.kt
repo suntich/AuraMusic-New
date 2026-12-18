@@ -107,7 +107,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
 @Composable fun ConfirmationDialog(title: String, message: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
   val s = LocalAuraStrings.current
-  AlertDialog(onDismissRequest = onDismiss, title = { Text(title) }, text = { Text(message) }, confirmButton = {
+  GlassDialog(onDismissRequest = onDismiss, title = { Text(title) }, text = { Text(message) }, confirmButton = {
     TextButton(onConfirm) { Text(s.confirm) }
   }, dismissButton = { TextButton(onDismiss) { Text(s.cancel) } })
 }

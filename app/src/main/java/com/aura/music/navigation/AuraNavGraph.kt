@@ -86,6 +86,7 @@ import kotlinx.serialization.Serializable
 fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
   val settings by viewModel.settingsState.collectAsStateWithLifecycle()
   val tracks by viewModel.tracks.collectAsStateWithLifecycle()
+  val history by viewModel.searchHistory.collectAsStateWithLifecycle()
   val playLog by viewModel.browsePlayLog.collectAsStateWithLifecycle()
   val local by viewModel.localSongs.collectAsStateWithLifecycle()
   val online by viewModel.onlineSongs.collectAsStateWithLifecycle()
@@ -182,6 +183,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
       var showQqMusicSheet by remember { mutableStateOf(false) }
       var pendingAlbumKeyForLibrary by remember { mutableStateOf<String?>(null) }
 
+      var pendingCategory by rememberSaveable { mutableStateOf<String?>(null) }
       val homeListState = rememberLazyListState()
       val libraryListState = rememberLazyListState()
       val searchListState = rememberLazyListState()
@@ -281,6 +283,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
               composable<HomeRoute> {
                 BrowseHome(local, playLog, localLists, playbackState.currentTrack?.title,playbackState.currentTrack?.coverPath,isDark,homeListState,
                   { showNowPlaying = true },viewModel::playTrackList,{navController.navigate(LibraryRoute)}, {navController.navigate(MeRoute)},
+                  {category->pendingCategory=category; navController.navigate(LibraryRoute)},
                   {kind,key->navController.navigate(BrowseDetailRoute(kind,key,false))})
               }
               composable<CloudRoute> {
@@ -293,12 +296,16 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                 val members = if(arg.kind == "playlist") remember(arg) { viewModel.browseMembers(arg.key, if(arg.cloud) "ONLINE" else "LOCAL") }.collectAsStateWithLifecycle(initialValue=emptyList()).value
                   else remember(arg,collection) { collection.filter { if(arg.kind == "album") it.albumKey==arg.key else it.artist==arg.key } }
                 val name = when(arg.kind) { "playlist" -> (if(arg.cloud) cloudLists else localLists).firstOrNull { it.id==arg.key }?.name.orEmpty(); "album" -> members.firstOrNull()?.album.orEmpty(); else -> arg.key }
+                var creator by rememberSaveable { mutableStateOf(false) }
                 BrowseDetail(arg.kind,name,members,isDark,playbackState.currentTrack?.id,playbackState.isPlaying,
                   {kind,key->navController.navigate(BrowseDetailRoute(kind,key,arg.cloud))},viewModel::playTrackList,
-                  {viewModel.renamePlaylist(arg.key,it)}, {viewModel.deletePlaylist(arg.key);navController.popBackStack()})
+                  {viewModel.renamePlaylist(arg.key,it)}, {viewModel.deletePlaylist(arg.key);navController.popBackStack()}, if(arg.cloud) null else ({creator=true}))
+                if(creator) com.aura.music.ui.library.AiPlaylistCreatorSheet(local,activeAiLabel,isGeneratingPlaylist,isDark,
+                  {name,ids->viewModel.createPlaylist(name,ids);creator=false},{prompt,count->viewModel.generateAndSaveAiPlaylist(prompt,count){creator=false}}, {creator=false})
               }
               composable<LibraryRoute> {
                 LibraryScreen(
+                  initialCategory=pendingCategory,onApplyCategory={pendingCategory=null},
                   tracks = local,
                   albums = localAlbums,
                   playlists = localLists,
@@ -332,7 +339,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
               }
 
               composable<SearchRoute> {
-                BrowseSearch(local, online, searchListState,isDark,{searchFocused=it},viewModel::playTrackList,
+                BrowseSearch(history,viewModel::recordSearch,local, online, searchListState,isDark,{searchFocused=it},viewModel::playTrackList,
                   {kind,key,cloud->navController.navigate(BrowseDetailRoute(kind,key,cloud))})
               }
               composable<MeRoute> {

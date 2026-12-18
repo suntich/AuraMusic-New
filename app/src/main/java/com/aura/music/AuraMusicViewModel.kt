@@ -214,6 +214,8 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     emit(emptyList())
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+  val searchHistory = prefsRepo.searchLog.browseState()
+  fun recordSearch(term:String) { viewModelScope.launch(safeHandler) { prefsRepo.recordSearch(term) } }
   val browsePlayLog = prefsRepo.playLog.browseState()
   val localSongs = trackDao.observeTracksBySource(com.aura.music.data.TrackSourceType.LOCAL).browseState()
   val onlineSongs = trackDao.observeTracksBySource(com.aura.music.data.TrackSourceType.ONLINE).browseState()

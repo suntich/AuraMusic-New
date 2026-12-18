@@ -45,7 +45,7 @@ private val pagePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp,
 
 @Composable fun BrowseHome(tracks: List<TrackEntity>, playLog:List<String>, playlists: List<PlaylistEntity>, nowTitle: String?, cover: String?, dark: Boolean,
   state: LazyListState, openPlayer: () -> Unit, playerStart: (List<TrackEntity>, Int) -> Unit, local: () -> Unit,
-  me: () -> Unit, detail: (String, String) -> Unit) {
+  me: () -> Unit, showCategory:(String)->Unit, detail: (String, String) -> Unit) {
   val s = LocalAuraStrings.current
   val artists = remember(tracks,playLog) {
     val byId=tracks.associateBy { it.id }; val heard=playLog.mapNotNull(byId::get)
@@ -56,11 +56,11 @@ private val pagePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp,
     item { SectionHeader(s.resumeMusic, { if (nowTitle != null) openPlayer() else local() }); AlbumCard(nowTitle ?: s.localTab, "", {
       if (nowTitle != null) openPlayer() else local()
     }, Modifier.fillMaxWidth()) { TrackArtworkBox(cover, Modifier.fillMaxSize()) } }
-    item { SectionHeader(s.recentAdded,local); LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    item { SectionHeader(s.recentAdded,{showCategory("ALL")}); LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       itemsIndexed(tracks.take(20), key = { _, t -> t.id }, contentType = { _, _ -> "recent" }) { i,t -> AlbumCard(t.title,t.artist,{ playerStart(tracks,i) },Modifier.width(160.dp)) { TrackArtworkBox(t.coverPath, Modifier.fillMaxSize()) } }
     } }
-    item { SectionHeader(s.frequentArtists,local); LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) { items(artists,key={it.id}) { t -> ArtistCircle(t.artist,{ detail("artist",t.artist) }, Modifier.width(96.dp)) { TrackArtworkBox(t.coverPath,Modifier.fillMaxSize()) } } } }
-    item { SectionHeader(s.catPlaylists,local); LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) { items(playlists,key={it.id}) { p -> AlbumCard(p.name,p.description,{detail("playlist",p.id)},Modifier.width(160.dp)) { TrackArtworkBox(null,Modifier.fillMaxSize()) } } } }
+    item { SectionHeader(s.frequentArtists,{showCategory("ARTISTS")}); LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) { items(artists,key={it.id}) { t -> ArtistCircle(t.artist,{ detail("artist",t.artist) }, Modifier.width(96.dp)) { TrackArtworkBox(t.coverPath,Modifier.fillMaxSize()) } } } }
+    item { SectionHeader(s.catPlaylists,{showCategory("PLAYLISTS")}); LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) { items(playlists,key={it.id}) { p -> AlbumCard(p.name,p.description,{detail("playlist",p.id)},Modifier.width(160.dp)) { TrackArtworkBox(null,Modifier.fillMaxSize()) } } } }
   }
 }
 
@@ -79,14 +79,16 @@ private val pagePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp,
   }
 }
 
-@Composable fun BrowseSearch(local: List<TrackEntity>, online: List<TrackEntity>, state: LazyListState, dark: Boolean, focus: (Boolean)->Unit,
+@Composable fun BrowseSearch(history:List<String>, saveSearch:(String)->Unit, local: List<TrackEntity>, online: List<TrackEntity>, state: LazyListState, dark: Boolean, focus: (Boolean)->Unit,
   play: (List<TrackEntity>,Int)->Unit, detail: (String,String,Boolean)->Unit) {
   val s = LocalAuraStrings.current
   var cloud by rememberSaveable { mutableStateOf(false) }; var query by rememberSaveable { mutableStateOf("") }
-  var category by rememberSaveable { mutableIntStateOf(0) }; var history by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+  var category by rememberSaveable { mutableIntStateOf(0) }
   val all = if (cloud) online else local
   val matches = remember(query,all) { if (query.isBlank()) emptyList() else all.filter { it.title.contains(query,true)||it.artist.contains(query,true)||it.album.contains(query,true) } }
-  fun record() { if (query.isNotBlank()) history = ArrayList((listOf(query)+history).distinct().take(12)) }
+  val albumHits = remember(matches) { matches.distinctBy {it.albumKey} }
+  val artistHits = remember(matches) { matches.distinctBy {it.artist} }
+  fun record() { if (query.isNotBlank()) saveSearch(query) }
   DisposableEffect(Unit) { onDispose { focus(false) } }
   LargeTitleScaffold(s.navSearch,state,Modifier.fillMaxSize(),pagePadding) {
     item { Heading(s.navSearch) }; item { OutlinedTextField(query,{query=it.take(200)},singleLine=true,label={Text(s.searchHint)},modifier=Modifier.fillMaxWidth().liquidGlass(LiquidGlassStyle(tintColor=MaterialTheme.colorScheme.surface,isDarkBehind=dark)).onFocusChanged { focus(it.hasFocus) }) }
@@ -98,8 +100,8 @@ private val pagePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp,
     } else {
       if(matches.isEmpty()) item { EmptyState(s.searchNoResult,query) }
       if(category==0) { item { Text(s.statTracks) }; itemsIndexed(matches,key={_,t->"song:${t.id}"},contentType={_,_->"song"}) { i,t -> TrackLine(t,{record();play(matches,i)},query) } }
-      if(category!=2) { item { Text(s.catAlbums) }; items(matches.distinctBy { it.albumKey },key={"album:${it.albumKey}"}) { t -> TextButton({record();detail("album",t.albumKey,cloud)}) {Text(marked(t.album,query))} } }
-      if(category!=1) { item { Text(s.catArtists) }; items(matches.distinctBy { it.artist },key={"artist:${it.artist}"}) { t -> TextButton({record();detail("artist",t.artist,cloud)}) {Text(marked(t.artist,query))} } }
+      if(category!=2) { item { Text(s.catAlbums) }; items(albumHits,key={"album:${it.albumKey}"}) { t -> TextButton({record();detail("album",t.albumKey,cloud)}) {Text(marked(t.album,query))} } }
+      if(category!=1) { item { Text(s.catArtists) }; items(artistHits,key={"artist:${it.artist}"}) { t -> TextButton({record();detail("artist",t.artist,cloud)}) {Text(marked(t.artist,query))} } }
     }
   }
 }
@@ -123,7 +125,7 @@ private val pagePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp,
 }
 
 @Composable fun BrowseDetail(kind:String, title:String, tracks:List<TrackEntity>, dark:Boolean, activeId:String?, playing:Boolean,
-  navigate:(String,String)->Unit, play:(List<TrackEntity>,Int)->Unit, rename:(String)->Unit, remove:()->Unit) {
+  navigate:(String,String)->Unit, play:(List<TrackEntity>,Int)->Unit, rename:(String)->Unit, remove:()->Unit, create:(()->Unit)?) {
   val s=LocalAuraStrings.current; val first=tracks.firstOrNull(); val state=rememberLazyListState()
   var alphabetical by rememberSaveable { mutableStateOf(false) }; var edit by rememberSaveable { mutableStateOf(false) }
   var deleting by rememberSaveable { mutableStateOf(false) }; var draft by rememberSaveable(title) { mutableStateOf(title) }
@@ -137,7 +139,7 @@ private val pagePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp,
       Heading(title); if(kind!="artist" && first!=null) TextButton({navigate("artist",first.artist)}) {Text(first.artist)}
       Text(listOfNotNull(first?.genre?.takeIf { it.isNotBlank() }, first?.year?.takeIf {it>0}?.toString()).joinToString(" · "))
       Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) { PillButton(s.playAlbumBtn,{if(rows.isNotEmpty())play(rows,0)}); PillButton(s.shuffleLabel,{if(rows.isNotEmpty())play(rows.shuffled(),0)}) }
-      if(kind=="playlist") { var menu by remember { mutableStateOf(false) }; Box { GlassCircleButton(Icons.Rounded.MoreHoriz,s.moreOptionsTitle,dark) {menu=true}; GlassMenu(menu,{menu=false},dark,listOf(s.editLabel to {edit=true},s.sortLabel to {alphabetical=!alphabetical},s.removeLabel to {deleting=true})) } }
+      if(kind=="playlist") { var menu by remember { mutableStateOf(false) }; Box { GlassCircleButton(Icons.Rounded.MoreHoriz,s.moreOptionsTitle,dark) {menu=true}; GlassMenu(menu,{menu=false},dark,listOf(s.editLabel to {edit=true},s.sortLabel to {alphabetical=!alphabetical},s.removeLabel to {deleting=true}) + listOfNotNull(create?.let { s.createPlaylistBtn to it })) } }
     } }
     if(kind=="artist") item { Text(s.statTracks,style=MaterialTheme.typography.headlineMedium) }
     itemsIndexed(rows,key={_,t->t.id},contentType={_,_->"detailSong"}) { i,t ->

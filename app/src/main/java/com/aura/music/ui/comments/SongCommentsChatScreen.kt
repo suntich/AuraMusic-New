@@ -831,31 +831,8 @@ private fun CommentRowCard(
 
 @Composable
 private fun CommentsSkeletonPlaceholder(isDarkTheme: Boolean) {
-  val inf = rememberInfiniteTransition(label = "commentSkeleton")
-  val alpha by inf.animateFloat(
-    initialValue = 0.25f,
-    targetValue = 0.65f,
-    animationSpec = infiniteRepeatable(tween(800), RepeatMode.Reverse),
-    label = "skelAlpha",
-  )
-  val tint = auraPalette(isDarkTheme).ink.copy(alpha = alpha.coerceIn(0.15f, 0.7f) * 0.22f)
-  Column(
-    modifier = Modifier.fillMaxSize().testTag("comments_loading_skeleton"),
-    verticalArrangement = Arrangement.spacedBy(10.dp),
-  ) {
-    repeat(4) {
-      InsetGroupedList(isDarkTheme = isDarkTheme, cornerRadius = 18.dp) {
-        Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(34.dp).clip(CircleShape).background(tint))
-            Spacer(Modifier.width(10.dp))
-            Box(Modifier.width(120.dp).height(14.dp).clip(RoundedCornerShape(7.dp)).background(tint))
-          }
-          Box(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp)).background(tint))
-          Box(Modifier.fillMaxWidth(0.75f).height(14.dp).clip(RoundedCornerShape(7.dp)).background(tint))
-        }
-      }
-    }
+  Column(Modifier.fillMaxWidth().testTag("comments_loading_skeleton"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+    repeat(4) { com.aura.music.ui.components.SkeletonShimmer(Modifier.fillMaxWidth().height(64.dp)) }
   }
 }
 

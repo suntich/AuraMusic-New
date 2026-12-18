@@ -117,32 +117,14 @@ fun AiSettingsScreen(
       selectedModel = modelInput.trim(),
     )
 
-  Column(
-    modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
-  ) {
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      IconButton(onClick = onBack, modifier = Modifier.size(48.dp).testTag("ai_settings_back")) {
-        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = s.back, tint = fg)
-      }
-      Spacer(Modifier.width(8.dp))
-      Text(
-        text = s.aiHubTitle,
-        style = MaterialTheme.typography.headlineSmall,
-        fontWeight = FontWeight.Bold,
-        color = fg,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-    }
+  Box(Modifier.fillMaxSize().navigationBarsPadding()) {
+    com.aura.music.ui.components.LargeTitleScaffold(s.aiHubTitle,androidx.compose.foundation.lazy.rememberLazyListState(),
+      contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(24.dp)) {
+      item { Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+        Box(Modifier.testTag("ai_settings_back")) { com.aura.music.ui.components.GlassCircleButton(Icons.AutoMirrored.Rounded.ArrowBack,s.back,isDarkTheme,onBack) }
+        Text(s.aiHubTitle,Modifier.padding(start=8.dp),style=MaterialTheme.typography.displaySmall)
+      } }
 
-    LazyColumn(
-      modifier = Modifier.fillMaxSize(),
-      contentPadding = PaddingValues(18.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
       // 1. Built-in 4 Presets + Custom OpenAI-Compatible Providers
       item {
         GlassSettingsSection(

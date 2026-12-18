@@ -149,40 +149,14 @@ fun PluginManagerScreen(
       if (uri != null) onImportPlugin(uri)
     }
 
-  Column(
-    modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
-  ) {
-    // Lyrico Settings Top Bar
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      IconButton(onClick = onBack, modifier = Modifier.size(48.dp).testTag("plugin_mgr_back")) {
-        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = s.back, tint = fg)
-      }
-      Spacer(Modifier.width(6.dp))
-      Column(modifier = Modifier.weight(1f)) {
-        Text(
-          text = s.pluginMgrTitle,
-          style = MaterialTheme.typography.headlineMedium,
-          fontWeight = FontWeight.Bold,
-          color = fg,
-        )
-        Text(
-          text = s.pluginMgrHeaderSub,
-          color = subFg,
-          fontSize = 11.sp,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-      }
-    }
+  Box(Modifier.fillMaxSize().navigationBarsPadding()) {
+    com.aura.music.ui.components.LargeTitleScaffold(s.pluginMgrTitle,androidx.compose.foundation.lazy.rememberLazyListState(),
+      contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(24.dp)) {
+      item { Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+        Box(Modifier.testTag("plugin_mgr_back")) { com.aura.music.ui.components.GlassCircleButton(Icons.AutoMirrored.Rounded.ArrowBack,s.back,isDarkTheme,onBack) }
+        Text(s.pluginMgrTitle,Modifier.padding(start=8.dp),style=MaterialTheme.typography.displaySmall)
+      } }
 
-    LazyColumn(
-      modifier = Modifier.fillMaxSize(),
-      contentPadding = PaddingValues(horizontal = if (isMiuix) 16.dp else 14.dp, vertical = 12.dp),
-      verticalArrangement = Arrangement.spacedBy(if (isMiuix) 14.dp else 10.dp),
-    ) {
       // 1. Replica0110/Lyrico Miuix vs SaltUI Interface Switcher Card
       item {
         LyricoGroupContainer(
