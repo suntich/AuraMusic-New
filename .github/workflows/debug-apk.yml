@@ -12,18 +12,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
           cache: gradle
-      - uses: android-actions/setup-android@v3
       - name: Install Android SDK for compileSdk 36.1
-        run: sdkmanager 'platforms;android-36.1' 'build-tools;36.0.0' 'platform-tools'
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36.1" "build-tools;36.0.0" "platform-tools"'
       - name: Generate CI-only debug key
         run: keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -dname 'CN=Aura CI Debug' -keyalg RSA -keysize 2048 -validity 7
       - name: Build debug APK
+        id: build
         run: ./gradlew :app:assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
@@ -31,7 +31,7 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
       - name: Run debug unit tests (all modules)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
         run: ./gradlew testDebugUnitTest --stacktrace
       - uses: actions/upload-artifact@v4
         if: always()
