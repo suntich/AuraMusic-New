@@ -1,0 +1,61 @@
+name: Build & Release Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+  workflow_dispatch: # 支持在 GitHub Actions 页面手动点击运行
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout 代码
+        uses: actions/checkout@v4
+
+      - name: 配置 JDK 17 与 Gradle 缓存
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: 赋予 gradlew 执行权限并编译无签名 Release APK
+        run: |
+          cat << 'EOF' > /tmp/disable-signing.init.gradle
+          allprojects {
+              plugins.withId('com.android.application') {
+                  def componentsExt = extensions.findByName('androidComponents')
+                  if (componentsExt != null) {
+                      componentsExt.finalizeDsl { ext ->
+                          def rel = ext.buildTypes.findByName('release')
+                          if (rel != null) {
+                              rel.signingConfig = null
+                          }
+                      }
+                  }
+              }
+          }
+          EOF
+          chmod +x gradlew
+          ./gradlew assembleRelease --init-script /tmp/disable-signing.init.gradle --stacktrace
+
+      - name: 上传无签名 APK 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: AuraMusic-release-unsigned
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - name: 发布 GitHub Release（推送 v* 标签时触发）
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: app/build/outputs/apk/release/*.apk
