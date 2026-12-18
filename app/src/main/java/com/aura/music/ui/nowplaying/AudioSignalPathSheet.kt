@@ -1,5 +1,6 @@
 package com.aura.music.ui.nowplaying
 
+import com.aura.music.ui.theme.auraPalette
 import android.content.Context
 import android.media.AudioManager
 import androidx.compose.foundation.background
@@ -56,7 +57,7 @@ import com.aura.audio.AudioEqPreset
 import com.aura.audio.PlaybackAudioQuality
 import com.aura.audio.SignalPathInfo
 import com.aura.liquidglass.LiquidGlassPillButton
-import com.aura.music.ui.components.InsetGroupedSection
+import com.aura.music.ui.components.InsetGroupedList
 import com.aura.music.ui.i18n.LocalAuraStrings
 import com.aura.music.ui.i18n.localizedTitle
 import kotlin.math.roundToInt
@@ -86,9 +87,9 @@ fun AudioSignalPathSheet(
   }
   var volumeRatio by remember { mutableFloatStateOf(initialVolumeRatio) }
 
-  val sheetBg = if (isDarkTheme) Color(0xFF121520) else Color(0xFFF6F8FC)
-  val cardTint = if (isDarkTheme) Color(0xB81E2332) else Color(0xE8FFFFFF)
-  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+  val sheetBg = auraPalette(isDarkTheme).background
+  val cardTint = auraPalette(isDarkTheme).surface
+  val fg = auraPalette(isDarkTheme).ink
   val accent = MaterialTheme.colorScheme.primary
 
   ModalBottomSheet(
@@ -109,7 +110,7 @@ fun AudioSignalPathSheet(
         Icon(
           imageVector = Icons.Rounded.Verified,
           contentDescription = null,
-          tint = if (signalPath.isLosslessPath) Color(0xFF10B981) else accent,
+          tint = if (signalPath.isLosslessPath) auraPalette(isDarkTheme).success else accent,
           modifier = Modifier.size(22.dp),
         )
         Spacer(Modifier.width(8.dp))
@@ -138,7 +139,7 @@ fun AudioSignalPathSheet(
       SignalStageNode(s.signalStageOutput, signalPath.outputDevice, Icons.Rounded.Headphones, cardTint, isDarkTheme)
 
       Spacer(Modifier.height(4.dp))
-      InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 18.dp) {
+      InsetGroupedList(isDarkTheme = isDarkTheme, cornerRadius = 18.dp) {
         Row(
           modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
           verticalAlignment = Alignment.CenterVertically,
@@ -268,8 +269,8 @@ private fun SignalStageNode(
   cardTint: Color,
   isDarkTheme: Boolean,
 ) {
-  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
-  InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 18.dp) {
+  val fg = auraPalette(isDarkTheme).ink
+  InsetGroupedList(isDarkTheme = isDarkTheme, cornerRadius = 18.dp) {
     Row(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
       verticalAlignment = Alignment.CenterVertically,

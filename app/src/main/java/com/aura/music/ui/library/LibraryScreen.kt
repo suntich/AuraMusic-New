@@ -1,5 +1,6 @@
 package com.aura.music.ui.library
 
+import com.aura.music.ui.theme.auraPalette
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -103,7 +104,7 @@ import com.aura.music.data.TrackDedupHelper
 import com.aura.music.data.TrackEntity
 import com.aura.music.ui.components.AnimatedAlbumArtwork
 import com.aura.music.ui.components.HairlineDivider
-import com.aura.music.ui.components.InsetGroupedSection
+import com.aura.music.ui.components.InsetGroupedList
 import com.aura.music.ui.components.TrackArtworkBox
 import com.aura.music.ui.i18n.LocalAuraStrings
 import com.aura.music.ui.i18n.localizedTitle
@@ -147,6 +148,8 @@ fun LibraryScreen(
   onDeletePlaylist: (String) -> Unit,
   onRefreshAlbumAnimatedCover: (AlbumEntity) -> Unit,
   onImportAlbumAnimatedMp4: (String, Uri) -> Unit,
+  onFavorite: (String) -> Unit = {},
+  onEnqueue: (TrackEntity, Boolean) -> Unit = { _, _ -> },
   onOpenQqMusic: () -> Unit = {},
 ) {
   val renderStartMs = remember { System.currentTimeMillis() }
@@ -203,8 +206,8 @@ fun LibraryScreen(
 
   val fg = MaterialTheme.colorScheme.onBackground
   val subFg = MaterialTheme.colorScheme.onSurfaceVariant
-  val surfaceBg = if (isDarkTheme) Color(0xD6141722) else Color(0xF2FFFFFF)
-  val hairlineColor = if (isDarkTheme) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f)
+  val surfaceBg = auraPalette(isDarkTheme).surface
+  val hairlineColor = auraPalette(isDarkTheme).separator
   val accent = MaterialTheme.colorScheme.primary
 
   val audioPermission =
@@ -408,10 +411,11 @@ fun LibraryScreen(
   var headerItemCount = 0
 
   Box(modifier = Modifier.fillMaxSize()) {
-    LazyColumn(
+    com.aura.music.ui.components.LargeTitleScaffold(
+    title = s.libraryTitle,
       state = activeListState,
-      modifier = Modifier.fillMaxSize().statusBarsPadding().testTag("library_lazy_column"),
-      contentPadding = PaddingValues(start = 18.dp, end = if (fastIndexMap.isNotEmpty()) 34.dp else 18.dp, top = 12.dp, bottom = 195.dp),
+      modifier = Modifier.fillMaxSize().testTag("library_lazy_column"),
+      contentPadding = PaddingValues(start = 16.dp, end = if (fastIndexMap.isNotEmpty()) 34.dp else 16.dp, top = 12.dp, bottom = 195.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
       // 1. 顶部标题与扫描操作
@@ -643,7 +647,7 @@ fun LibraryScreen(
         if (filteredAlbums.isEmpty()) {
           headerItemCount++
           item(key = "empty_albums", contentType = "empty") {
-            InsetGroupedSection(isDarkTheme = isDarkTheme) {
+            InsetGroupedList(isDarkTheme = isDarkTheme) {
               Text(
                 text = s.searchEmptyTracks,
                 color = subFg,
@@ -744,7 +748,7 @@ fun LibraryScreen(
         headerItemCount++
         item(key = "album_detail_${selectedAlbum.albumKey}", contentType = "album_detail") {
           val alb = selectedAlbum
-          InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 24.dp) {
+          InsetGroupedList(isDarkTheme = isDarkTheme, cornerRadius = 24.dp) {
             Column(
               modifier = Modifier.fillMaxWidth().padding(16.dp),
               verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -838,7 +842,7 @@ fun LibraryScreen(
           if (playlists.isNotEmpty()) {
             headerItemCount++
             item(key = "playlist_group", contentType = "playlists") {
-              InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
+              InsetGroupedList(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
                 playlists.forEachIndexed { idx, pl ->
                   val count = playlistTrackCounts[pl.id] ?: 0
                   Row(
@@ -911,7 +915,7 @@ fun LibraryScreen(
         } else {
           headerItemCount++
           item(key = "playlist_detail_${selectedPlaylist.id}", contentType = "playlist_detail") {
-            InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
+            InsetGroupedList(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
               Row(
                 modifier = Modifier.fillMaxWidth().padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -955,7 +959,7 @@ fun LibraryScreen(
       ) {
         headerItemCount++
         item(key = "buckets_${selectedCategory.name}", contentType = "buckets") {
-          InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
+          InsetGroupedList(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
             distinctBuckets.forEachIndexed { idx, (rawKey, count) ->
               val displayLabel =
                 if (selectedCategory == LibraryCategory.FOLDERS) {
@@ -1021,7 +1025,7 @@ fun LibraryScreen(
       if (distinctTracks.isEmpty()) {
         headerItemCount++
         item(key = "empty_all", contentType = "empty") {
-          InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 24.dp) {
+          InsetGroupedList(isDarkTheme = isDarkTheme, cornerRadius = 24.dp) {
             Column(
               modifier = Modifier.fillMaxWidth().padding(24.dp),
               horizontalAlignment = Alignment.CenterHorizontally,
@@ -1074,7 +1078,7 @@ fun LibraryScreen(
       } else if (sourceDisplayTracks.isEmpty()) {
         headerItemCount++
         item(key = "empty_source_${sourceTab.name}", contentType = "empty") {
-          InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 24.dp) {
+          InsetGroupedList(isDarkTheme = isDarkTheme, cornerRadius = 24.dp) {
             Column(
               modifier = Modifier.fillMaxWidth().padding(22.dp),
               horizontalAlignment = Alignment.CenterHorizontally,
@@ -1202,7 +1206,7 @@ fun LibraryScreen(
           val feat = features[track.id]
           val rowBg =
             if (isActive) accent.copy(alpha = if (isDarkTheme) 0.16f else 0.11f)
-            else surfaceBg.copy(alpha = if (isDarkTheme) 0.78f else 0.88f)
+            else surfaceBg
 
           val sourceBadgeText =
             when {
@@ -1212,22 +1216,14 @@ fun LibraryScreen(
             }
           val badgeTint =
             when {
-              item.hasLocal && item.hasOnline -> Color(0xFF34C759)
-              item.hasOnline -> Color(0xFF0A84FF)
+              item.hasLocal && item.hasOnline -> auraPalette(isDarkTheme).success
+              item.hasOnline -> auraPalette(isDarkTheme).blue
               else -> subFg.copy(alpha = 0.82f)
             }
 
-          Row(
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(rowBg)
-                .gelPress(pressedScale = 0.985f) { onPlayQueue(playableQueue, idx) }
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-                .testTag("track_row_${track.id}"),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
+          com.aura.music.ui.components.SongRow(isDarkTheme, onPlay = { onPlayQueue(playableQueue, idx) },
+            onFavorite = { onFavorite(track.id) }, onNext = { onEnqueue(track, true) }, onAppend = { onEnqueue(track, false) },
+            modifier = Modifier.fillMaxWidth().background(rowBg).testTag("track_row_${track.id}")) {
             if (isActive) {
               Box(
                 modifier =
@@ -1243,7 +1239,7 @@ fun LibraryScreen(
               coverPath = track.coverPath,
               targetSizePx = 192,
               pauseLoad = isScrollInProgress,
-              modifier = Modifier.size(50.dp).clip(RoundedCornerShape(11.dp)),
+              modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
             )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {

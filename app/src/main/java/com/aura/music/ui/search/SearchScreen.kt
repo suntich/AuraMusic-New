@@ -1,5 +1,6 @@
 package com.aura.music.ui.search
 
+import com.aura.music.ui.theme.auraPalette
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -57,7 +58,7 @@ import com.aura.music.data.AlbumEntity
 import com.aura.music.data.TrackEntity
 import com.aura.music.qq.QqSessionState
 import com.aura.music.qq.QqTrackItem
-import com.aura.music.ui.components.InsetGroupedSection
+import com.aura.music.ui.components.InsetGroupedList
 import com.aura.music.ui.components.TrackArtworkBox
 import com.aura.music.ui.i18n.LocalAuraStrings
 import kotlin.math.roundToInt
@@ -93,7 +94,7 @@ fun SearchScreen(
   val fg = MaterialTheme.colorScheme.onBackground
   val subFg = MaterialTheme.colorScheme.onSurfaceVariant
   val accent = MaterialTheme.colorScheme.primary
-  val surfaceBg = if (isDarkTheme) Color(0xD6141722) else Color(0xF2FFFFFF)
+  val surfaceBg = auraPalette(isDarkTheme).surface
   val hairlineColor = if (isDarkTheme) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f)
 
   val distinctTracks = remember(tracks) { tracks.distinctBy { it.id } }
@@ -137,10 +138,11 @@ fun SearchScreen(
       }
     }
 
-  LazyColumn(
+  com.aura.music.ui.components.LargeTitleScaffold(
+    title = s.searchTitle,
     state = listState,
-    modifier = Modifier.fillMaxSize().statusBarsPadding().testTag("search_lazy_column"),
-    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 195.dp),
+    modifier = Modifier.fillMaxSize().testTag("search_lazy_column"),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 195.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
@@ -298,7 +300,7 @@ fun SearchScreen(
               overflow = TextOverflow.Ellipsis,
             )
           }
-          Text(s.qqStreamTag, style = MaterialTheme.typography.labelMedium, color = Color(0xFF10B981))
+          Text(s.qqStreamTag, style = MaterialTheme.typography.labelMedium, color = auraPalette(isDarkTheme).success)
         }
       }
     }
@@ -350,7 +352,7 @@ fun SearchScreen(
 
     if (matchedTracks.isEmpty()) {
       item {
-        InsetGroupedSection(isDarkTheme = isDarkTheme) {
+        InsetGroupedList(isDarkTheme = isDarkTheme) {
           Box(
             modifier = Modifier.fillMaxWidth().padding(24.dp),
             contentAlignment = Alignment.Center,

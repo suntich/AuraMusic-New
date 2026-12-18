@@ -22,6 +22,13 @@ import com.aura.plugin.LyricoSaveStrategy
 data class AuraStrings(
   val lang: AppLanguage,
   // Navigation & Common
+  val nextAction: String,
+  val appendAction: String,
+  val accentLabels: List<String>,
+  val gallery: String,
+  val glassLabel: String,
+  val reduceTransparency: String,
+  val reduceMotion: String,
   val navHome: String,
   val navLibrary: String,
   val navSearch: String,
@@ -1012,6 +1019,9 @@ data class AuraStrings(
 private val ZhStrings =
   AuraStrings(
     lang = AppLanguage.ZH_CN,
+    nextAction = "下一首播放", appendAction = "加入队列",
+    accentLabels = listOf("系统蓝", "经典红", "跟随封面", "自定义"), gallery = "组件画廊",
+    glassLabel = "液态玻璃", reduceTransparency = "降低透明度", reduceMotion = "减少动态效果",
     navHome = "首页",
     navLibrary = "音乐库",
     navSearch = "搜索",
@@ -1254,6 +1264,9 @@ private val ZhStrings =
 private val EnStrings =
   AuraStrings(
     lang = AppLanguage.EN,
+    nextAction = "Play next", appendAction = "Add to queue",
+    accentLabels = listOf("System blue", "Classic red", "Follow artwork", "Custom"), gallery = "Component gallery",
+    glassLabel = "Liquid Glass", reduceTransparency = "Reduce transparency", reduceMotion = "Reduce motion",
     navHome = "Home",
     navLibrary = "Library",
     navSearch = "Search",
@@ -1496,6 +1509,9 @@ private val EnStrings =
 private val JaStrings =
   AuraStrings(
     lang = AppLanguage.JA,
+    nextAction = "次に再生", appendAction = "キューに追加",
+    accentLabels = listOf("システムブルー", "クラシックレッド", "アートワークに合わせる", "カスタム"), gallery = "コンポーネントギャラリー",
+    glassLabel = "リキッドガラス", reduceTransparency = "透明度を下げる", reduceMotion = "視差効果を減らす",
     navHome = "ホーム",
     navLibrary = "ライブラリ",
     navSearch = "検索",

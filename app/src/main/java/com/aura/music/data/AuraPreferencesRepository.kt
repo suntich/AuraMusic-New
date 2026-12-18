@@ -28,6 +28,8 @@ enum class AppLanguage(val code: String, val nativeName: String) {
   JA("ja", "日本語"),
 }
 
+enum class AccentChoice { BLUE, RED, ARTWORK, CUSTOM }
+
 enum class AppearanceMode(val displayName: String, val subtitle: String) {
   OBSIDIAN_DARK("黑曜石深色玻璃", "深邃 OLED 暗场搭配高光折射边框"),
   FOLLOW_SYSTEM("跟随系统外观", "自动在深色与浅色液态玻璃间切换"),
@@ -186,7 +188,12 @@ data class AuraSettingsState(
   val backgroundAnalysisStrategy: BackgroundAnalysisStrategy = BackgroundAnalysisStrategy.QUEUE_PRIORITY,
   val coverStyle: HalcyonCoverStyle = HalcyonCoverStyle.IMMERSIVE_LARGE,
   val autoAnimatedArtwork: Boolean = true,
-  val dynamicAlbumTheme: Boolean = true,
+  val accentChoice: AccentChoice = AccentChoice.BLUE,
+  val customRgb: Int = 0x007AFF,
+  val glassLevel: Float = 0.5f,
+  val reduceTransparency: Boolean = false,
+  val reduceMotion: Boolean = false,
+  val dynamicAlbumTheme: Boolean = false,
   val lyricConfig: LyricCustomizationConfig = LyricCustomizationConfig(),
   val aiProfiles: List<AiProviderProfile> = DefaultAiPresets.createDefaultProfiles(),
   val activeAiProfileId: String = AiPresetType.DEEPSEEK.id,
@@ -225,6 +232,11 @@ class AuraPreferencesRepository(private val context: Context) {
     val ANALYSIS_STRATEGY = stringPreferencesKey("background_analysis_strategy")
     val COVER_STYLE = stringPreferencesKey("halcyon_cover_style")
     val AUTO_ANIMATED_ARTWORK = booleanPreferencesKey("auto_animated_artwork")
+    val ACCENT = stringPreferencesKey("accent_choice")
+    val CUSTOM_RGB = intPreferencesKey("custom_rgb")
+    val GLASS = androidx.datastore.preferences.core.floatPreferencesKey("glass_level")
+    val REDUCE_TRANSPARENCY = booleanPreferencesKey("reduce_transparency")
+    val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
     val DYNAMIC_ALBUM_THEME = booleanPreferencesKey("dynamic_album_theme")
     val LYRIC_CONFIG_JSON = stringPreferencesKey("lyric_config_json")
     val AI_PROFILES_JSON = stringPreferencesKey("ai_profiles_json")
@@ -369,7 +381,13 @@ class AuraPreferencesRepository(private val context: Context) {
         backgroundAnalysisStrategy = analysisStrategy,
         coverStyle = coverStyle,
         autoAnimatedArtwork = prefs[Keys.AUTO_ANIMATED_ARTWORK] ?: true,
-        dynamicAlbumTheme = prefs[Keys.DYNAMIC_ALBUM_THEME] ?: true,
+        accentChoice = AccentChoice.entries.firstOrNull { it.name == prefs[Keys.ACCENT] }
+          ?: if (prefs[Keys.DYNAMIC_ALBUM_THEME] == true) AccentChoice.ARTWORK else AccentChoice.BLUE,
+        customRgb = (prefs[Keys.CUSTOM_RGB] ?: 0x007AFF) and 0xffffff,
+        glassLevel = com.aura.liquidglass.glassLevel(prefs[Keys.GLASS] ?: 0.5f),
+        reduceTransparency = prefs[Keys.REDUCE_TRANSPARENCY] ?: false,
+        reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false,
+        dynamicAlbumTheme = prefs[Keys.DYNAMIC_ALBUM_THEME] ?: false,
         lyricConfig = lyricConfig,
         aiProfiles = aiProfiles,
         activeAiProfileId = activeAiId,
@@ -493,6 +511,14 @@ class AuraPreferencesRepository(private val context: Context) {
   suspend fun setAutoAnimatedArtwork(enabled: Boolean) {
     context.auraDataStore.edit { it[Keys.AUTO_ANIMATED_ARTWORK] = enabled }
   }
+
+  suspend fun setAccent(choice: AccentChoice) {
+    context.auraDataStore.edit { it[Keys.ACCENT] = choice.name; it[Keys.DYNAMIC_ALBUM_THEME] = choice == AccentChoice.ARTWORK }
+  }
+  suspend fun setCustomRgb(rgb: Int) { context.auraDataStore.edit { it[Keys.CUSTOM_RGB] = rgb and 0xffffff } }
+  suspend fun setGlassLevel(level: Float) { context.auraDataStore.edit { it[Keys.GLASS] = com.aura.liquidglass.glassLevel(level) } }
+  suspend fun setReduceTransparency(value: Boolean) { context.auraDataStore.edit { it[Keys.REDUCE_TRANSPARENCY] = value } }
+  suspend fun setReduceMotion(value: Boolean) { context.auraDataStore.edit { it[Keys.REDUCE_MOTION] = value } }
 
   suspend fun setDynamicAlbumTheme(enabled: Boolean) {
     context.auraDataStore.edit { it[Keys.DYNAMIC_ALBUM_THEME] = enabled }

@@ -1,5 +1,6 @@
 package com.aura.music.ui.settings
 
+import com.aura.music.ui.theme.auraPalette
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -54,7 +55,7 @@ import com.aura.automix.TrackAudioFeatures
 import com.aura.liquidglass.LiquidGlassPillButton
 import com.aura.liquidglass.gelPress
 import com.aura.music.data.AuraSettingsState
-import com.aura.music.ui.components.InsetGroupedSection
+import com.aura.music.ui.components.InsetGroupedList
 import com.aura.music.ui.i18n.LocalAuraStrings
 import com.aura.music.ui.i18n.localizedDesc
 import com.aura.music.ui.i18n.localizedSub
@@ -81,7 +82,7 @@ fun AutoMixModelScreen(
   val s = LocalAuraStrings.current
   val fg = MaterialTheme.colorScheme.onBackground
   val subFg = MaterialTheme.colorScheme.onSurfaceVariant
-  val cardTint = if (isDarkTheme) Color(0xAA171B26) else Color(0xDCFFFFFF)
+  val cardTint = auraPalette(isDarkTheme).surface
   val accent = MaterialTheme.colorScheme.primary
 
   var pendingImportModelId by remember { mutableStateOf<String?>(null) }
@@ -221,7 +222,7 @@ fun AutoMixModelScreen(
 
       // Downloadable On-Device ONNX Models
       items(modelStatuses, key = { it.descriptor.id }) { status ->
-        InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
+        InsetGroupedList(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
           Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -232,7 +233,7 @@ fun AutoMixModelScreen(
                 Text(status.descriptor.description, color = subFg, fontSize = 12.sp)
               }
               if (status.state == ModelDownloadState.READY) {
-                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF10B981))
+                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = auraPalette(isDarkTheme).success)
               }
             }
 
@@ -248,7 +249,7 @@ fun AutoMixModelScreen(
             }
 
           if (status.errorMessage != null) {
-            Text(status.errorMessage!!, color = Color(0xFFEF4444), fontSize = 12.sp)
+            Text(status.errorMessage!!, color = auraPalette(isDarkTheme).danger, fontSize = 12.sp)
           }
 
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

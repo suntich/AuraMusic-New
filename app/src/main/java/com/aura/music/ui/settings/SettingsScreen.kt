@@ -1,5 +1,6 @@
 package com.aura.music.ui.settings
 
+import com.aura.music.ui.theme.auraPalette
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -50,6 +51,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,9 +80,9 @@ import com.aura.music.data.AppLanguage
 import com.aura.music.data.AppearanceMode
 import com.aura.music.data.AuraSettingsState
 import com.aura.music.data.HalcyonCoverStyle
-import com.aura.music.ui.components.GroupedNavigationRow
+import com.aura.music.ui.components.SettingsRow
 import com.aura.music.ui.components.HairlineDivider
-import com.aura.music.ui.components.InsetGroupedSection
+import com.aura.music.ui.components.InsetGroupedList
 import com.aura.music.ui.i18n.LocalAuraStrings
 import com.aura.music.ui.i18n.localizedSub
 import com.aura.music.ui.i18n.localizedTitle
@@ -99,7 +103,11 @@ fun SettingsScreen(
   onSetAppearance: (AppearanceMode) -> Unit,
   onSetCoverStyle: (HalcyonCoverStyle) -> Unit,
   onSetAutoAnimatedArtwork: (Boolean) -> Unit,
-  onSetDynamicAlbumTheme: (Boolean) -> Unit,
+  onSetGlassLevel: (Float) -> Unit,
+  onSetReduceTransparency: (Boolean) -> Unit,
+  onSetReduceMotion: (Boolean) -> Unit,
+  onSetAccent: (com.aura.music.data.AccentChoice) -> Unit,
+  onSetCustomRgb: (Int) -> Unit,
   onSetSaveStrategy: (LyricoSaveStrategy) -> Unit,
   onScanMediaStore: () -> Unit,
   onAddFolder: (Uri) -> Unit,
@@ -125,7 +133,7 @@ fun SettingsScreen(
   val s = LocalAuraStrings.current
   val fg = MaterialTheme.colorScheme.onBackground
   val subFg = MaterialTheme.colorScheme.onSurfaceVariant
-  val cardTint = if (isDarkTheme) Color(0xAA171B26) else Color(0xDCFFFFFF)
+  val cardTint = auraPalette(isDarkTheme).surface
   val accent = MaterialTheme.colorScheme.primary
 
   val audioPermission =
@@ -158,11 +166,12 @@ fun SettingsScreen(
   var qqCookieInput by remember(initialQqCommentCookie) { mutableStateOf(initialQqCommentCookie) }
   var showDebugLogDialog by remember { mutableStateOf(false) }
 
-  LazyColumn(
+  com.aura.music.ui.components.LargeTitleScaffold(
+    title = s.settingsTitle,
     state = listState,
-    modifier = Modifier.fillMaxSize().statusBarsPadding().testTag("settings_lazy_column"),
-    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 195.dp),
-    verticalArrangement = Arrangement.spacedBy(14.dp),
+    modifier = Modifier.fillMaxSize().testTag("settings_lazy_column"),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 195.dp),
+    verticalArrangement = Arrangement.spacedBy(24.dp),
   ) {
     item {
       Text(text = s.settingsTitle, style = MaterialTheme.typography.displaySmall, color = fg)
@@ -173,9 +182,11 @@ fun SettingsScreen(
       )
     }
 
+    if (com.example.BuildConfig.DEBUG) item { GalleryEntry() }
+
     // 个人曲库与专辑库包统计总览
     item {
-      InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
+      InsetGroupedList(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
         Row(
           modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
           horizontalArrangement = Arrangement.SpaceBetween,
@@ -214,8 +225,8 @@ fun SettingsScreen(
     // 高级控制台导航（SwiftUI Inset Grouped List）
     item {
       val activeAi = settings.activeAiProfile
-      InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
-        GroupedNavigationRow(
+      InsetGroupedList(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
+        SettingsRow(
           title = s.aiHubTitle,
           subtitle = s.aiHubSubtitle(activeAi?.name ?: "OpenAI", activeAi?.selectedModel.orEmpty()),
           icon = Icons.Rounded.Psychology,
@@ -225,7 +236,7 @@ fun SettingsScreen(
           onClick = onOpenAiSettings,
         )
         HairlineDivider(fg = fg, startPadding = 60.dp)
-        GroupedNavigationRow(
+        SettingsRow(
           title = s.lyricCustomTitle,
           subtitle = s.lyricCustomSubtitle,
           icon = Icons.Rounded.Lyrics,
@@ -235,7 +246,7 @@ fun SettingsScreen(
           onClick = onOpenLyricCustomization,
         )
         HairlineDivider(fg = fg, startPadding = 60.dp)
-        GroupedNavigationRow(
+        SettingsRow(
           title = s.pluginMgrTitle,
           subtitle = s.pluginMgrSubtitle(
             pluginCount,
@@ -249,7 +260,7 @@ fun SettingsScreen(
           onClick = onOpenPluginManager,
         )
         HairlineDivider(fg = fg, startPadding = 60.dp)
-        GroupedNavigationRow(
+        SettingsRow(
           title = s.autoMixTitle,
           subtitle = s.autoMixSubtitle(settings.backgroundAnalysisStrategy.localizedTitle(s), analyzedCount),
           icon = Icons.Rounded.GraphicEq,
@@ -281,18 +292,6 @@ fun SettingsScreen(
           Switch(checked = settings.autoAnimatedArtwork, onCheckedChange = onSetAutoAnimatedArtwork)
         }
 
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Text(s.dynamicThemeTitle, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            Text(s.dynamicThemeDesc, color = subFg, fontSize = 12.sp)
-          }
-          Switch(checked = settings.dynamicAlbumTheme, onCheckedChange = onSetDynamicAlbumTheme)
-        }
-
         Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           LiquidGlassPillButton(
@@ -317,6 +316,33 @@ fun SettingsScreen(
     // 液态玻璃外观与封面展示
     item {
       GlassSettingsSection(title = s.appearanceSection, icon = Icons.Rounded.Palette, cardTint = cardTint, isDarkTheme = isDarkTheme) {
+        com.aura.music.data.AccentChoice.entries.zip(s.accentLabels).forEach { (choice, label) ->
+          Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onSetAccent(choice) }, verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.RadioButton(selected = choice == settings.accentChoice, onClick = null, modifier = Modifier.padding(12.dp))
+            Text(label)
+          }
+        }
+        if (settings.accentChoice == com.aura.music.data.AccentChoice.CUSTOM) {
+          var hex by remember(settings.customRgb) { mutableStateOf(settings.customRgb.toString(16).padStart(6, '0')) }
+          OutlinedTextField(value = hex, onValueChange = { raw ->
+            val candidate = raw.removePrefix("#").take(6)
+            if (candidate.all { it in "0123456789abcdefABCDEF" }) {
+              hex = candidate
+              if (candidate.length == 6) candidate.toIntOrNull(16)?.let(onSetCustomRgb)
+            }
+          }, singleLine = true, label = { Text(s.accentLabels.last() + " (#RRGGBB)") })
+        }
+        var level by remember(settings.glassLevel) { mutableStateOf(settings.glassLevel) }
+        Text(s.glassLabel)
+        androidx.compose.material3.Slider(value = level, onValueChange = { level = com.aura.liquidglass.glassLevel(it) },
+          onValueChangeFinished = { onSetGlassLevel(level) }, modifier = Modifier.semantics { contentDescription = s.glassLabel })
+        listOf(Triple(s.reduceTransparency, settings.reduceTransparency, onSetReduceTransparency),
+          Triple(s.reduceMotion, settings.reduceMotion, onSetReduceMotion)).forEach { (label, checked, change) ->
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, modifier = Modifier.weight(1f))
+            Switch(checked, change, modifier = Modifier.semantics { contentDescription = label })
+          }
+        }
         AppearanceMode.entries.forEach { mode ->
           val selected = settings.appearanceMode == mode
           Row(
@@ -633,9 +659,9 @@ fun GlassSettingsSection(
   isDarkTheme: Boolean,
   content: @Composable () -> Unit,
 ) {
-  val fg = if (isDarkTheme) Color(0xFFF5F7FA) else Color(0xFF10131C)
+  val fg = auraPalette(isDarkTheme).ink
   val accent = MaterialTheme.colorScheme.primary
-  InsetGroupedSection(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
+  InsetGroupedList(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
     Column(
       modifier = Modifier.fillMaxWidth().padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),

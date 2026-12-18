@@ -1,0 +1,282 @@
+app/src/main/java/com/aura/music/data/ProceduralArtworkGenerator.kt:81:      LinearGradient(
+app/src/main/java/com/aura/music/data/ProceduralArtworkGenerator.kt:94:      RadialGradient(
+app/src/main/java/com/aura/music/data/ProceduralArtworkGenerator.kt:98:        intArrayOf(withAlpha(theme.glowA, 225), withAlpha(theme.glowA, 85), Color.TRANSPARENT),
+app/src/main/java/com/aura/music/data/ProceduralArtworkGenerator.kt:106:      RadialGradient(
+app/src/main/java/com/aura/music/data/ProceduralArtworkGenerator.kt:110:        intArrayOf(withAlpha(theme.glowB, 220), withAlpha(theme.glowB, 70), Color.TRANSPARENT),
+app/src/main/java/com/aura/music/data/ProceduralArtworkGenerator.kt:120:    paint.color = withAlpha(Color.WHITE, 90)
+app/src/main/java/com/aura/music/data/ProceduralArtworkGenerator.kt:130:      RadialGradient(
+app/src/main/java/com/aura/music/data/ProceduralArtworkGenerator.kt:134:        intArrayOf(withAlpha(Color.WHITE, 185), withAlpha(theme.accentRing, 65), Color.TRANSPARENT),
+app/src/main/java/com/aura/music/navigation/AuraNavGraph.kt:269:            containerColor = Color.Transparent,
+app/src/main/java/com/aura/music/ui/comments/SongCommentsChatScreen.kt:147:  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+app/src/main/java/com/aura/music/ui/comments/SongCommentsChatScreen.kt:485:                  .background(Color(0x33FF9F0A))
+app/src/main/java/com/aura/music/ui/comments/SongCommentsChatScreen.kt:493:                tint = Color(0xFFFF9F0A),
+app/src/main/java/com/aura/music/ui/comments/SongCommentsChatScreen.kt:499:                color = Color(0xFFFF9F0A),
+app/src/main/java/com/aura/music/ui/comments/SongCommentsChatScreen.kt:532:            .background(Color(0x2EFF9F0A))
+app/src/main/java/com/aura/music/ui/comments/SongCommentsChatScreen.kt:537:        Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = Color(0xFFFF9F0A), modifier = Modifier.size(16.dp))
+app/src/main/java/com/aura/music/ui/comments/SongCommentsChatScreen.kt:840:  val tint = (if (isDarkTheme) Color.White else Color.Black).copy(alpha = alpha.coerceIn(0.15f, 0.7f) * 0.22f)
+app/src/main/java/com/aura/music/ui/comments/SongCommentsChatScreen.kt:907:      Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = Color(0xFFFF6961), modifier = Modifier.size(30.dp))
+app/src/main/java/com/aura/music/ui/comments/SongCommentsChatScreen.kt:985:          Text(searchError, color = Color(0xFFFF6961), fontSize = 12.sp)
+app/src/main/java/com/aura/music/ui/comments/SongCommentsChatScreen.kt:1229:              .background(Color(0x28FF453A))
+app/src/main/java/com/aura/music/ui/comments/SongCommentsChatScreen.kt:1235:          Text(errText, color = Color(0xFFFF6961), fontSize = 12.sp, modifier = Modifier.weight(1f))
+app/src/main/java/com/aura/music/ui/comments/SongCommentsChatScreen.kt:1274:              .background(Color(0x33FF453A))
+app/src/main/java/com/aura/music/ui/comments/SongCommentsChatScreen.kt:1277:          Icon(Icons.Rounded.Stop, contentDescription = s.aiChatStop, tint = Color(0xFFFF6961))
+app/src/main/java/com/aura/music/ui/comments/SongCommentsChatScreen.kt:1294:          Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = s.aiChatSend, tint = Color.White)
+app/src/main/java/com/aura/music/ui/comments/SongCommentsChatScreen.kt:1330:        isDarkTheme -> Color(0xCC1E2332)
+app/src/main/java/com/aura/music/ui/comments/SongCommentsChatScreen.kt:1331:        else -> Color(0xF2FFFFFF)
+app/src/main/java/com/aura/music/ui/comments/SongCommentsChatScreen.kt:1333:    val textColor = if (isUser) Color.White else fg
+app/src/main/java/com/aura/music/ui/comments/SongCommentsChatScreen.kt:1412:      color = if (selected) Color.White else fg,
+app/src/main/java/com/aura/music/ui/components/AuraDesignPrimitives.kt:55:  val bg = if (isDarkTheme) Color(0xD6141722) else Color(0xF2FFFFFF)
+app/src/main/java/com/aura/music/ui/components/AuraDesignPrimitives.kt:56:  val hairline = if (isDarkTheme) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f)
+app/src/main/java/com/aura/music/ui/components/AuraDesignPrimitives.kt:130:  val fg = if (isDarkTheme) Color(0xFFF5F7FA) else Color(0xFF10131C)
+app/src/main/java/com/aura/music/ui/components/AuraDesignPrimitives.kt:132:  val rowBg = if (isActive) accent.copy(alpha = if (isDarkTheme) 0.14f else 0.10f) else Color.Transparent
+app/src/main/java/com/aura/music/ui/home/HomeScreen.kt:102:  val cardTint = if (isDarkTheme) Color(0xAA171B26) else Color(0xDCFFFFFF)
+app/src/main/java/com/aura/music/ui/home/HomeScreen.kt:188:              .background(if (isDarkTheme) Color(0xCC141722) else Color(0xECFFFFFF))
+app/src/main/java/com/aura/music/ui/home/HomeScreen.kt:237:                Brush.linearGradient(
+app/src/main/java/com/aura/music/ui/home/HomeScreen.kt:241:                    Color.Transparent,
+app/src/main/java/com/aura/music/ui/library/AiPlaylistCreatorSheet.kt:69:  val sheetBg = if (isDarkTheme) Color(0xFF121520) else Color(0xFFF6F8FC)
+app/src/main/java/com/aura/music/ui/library/AiPlaylistCreatorSheet.kt:70:  val cardTint = if (isDarkTheme) Color(0xB81E2332) else Color(0xE8FFFFFF)
+app/src/main/java/com/aura/music/ui/library/AiPlaylistCreatorSheet.kt:71:  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+app/src/main/java/com/aura/music/ui/library/LibraryScreen.kt:206:  val surfaceBg = if (isDarkTheme) Color(0xD6141722) else Color(0xF2FFFFFF)
+app/src/main/java/com/aura/music/ui/library/LibraryScreen.kt:207:  val hairlineColor = if (isDarkTheme) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f)
+app/src/main/java/com/aura/music/ui/library/LibraryScreen.kt:515:              cursorBrush = SolidColor(accent),
+app/src/main/java/com/aura/music/ui/library/LibraryScreen.kt:1215:              item.hasLocal && item.hasOnline -> Color(0xFF34C759)
+app/src/main/java/com/aura/music/ui/library/LibraryScreen.kt:1216:              item.hasOnline -> Color(0xFF0A84FF)
+app/src/main/java/com/aura/music/ui/library/LibraryScreen.kt:1365:            .background(if (isDarkTheme) Color.Black.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.55f))
+app/src/main/java/com/aura/music/ui/nowplaying/AudioSignalPathSheet.kt:89:  val sheetBg = if (isDarkTheme) Color(0xFF121520) else Color(0xFFF6F8FC)
+app/src/main/java/com/aura/music/ui/nowplaying/AudioSignalPathSheet.kt:90:  val cardTint = if (isDarkTheme) Color(0xB81E2332) else Color(0xE8FFFFFF)
+app/src/main/java/com/aura/music/ui/nowplaying/AudioSignalPathSheet.kt:91:  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+app/src/main/java/com/aura/music/ui/nowplaying/AudioSignalPathSheet.kt:112:          tint = if (signalPath.isLosslessPath) Color(0xFF10B981) else accent,
+app/src/main/java/com/aura/music/ui/nowplaying/AudioSignalPathSheet.kt:271:  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:266:  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:269:  val liquidCircleTint = if (isDarkTheme) Color(0x521C202E) else Color(0xA8FFFFFF)
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:270:  val liquidCircleRim = Color.White.copy(alpha = if (isDarkTheme) 0.30f else 0.72f)
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:550:                  rimColor = if (isCurrentTrackFavorite) Color.White else liquidCircleRim,
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:558:                    tint = if (isCurrentTrackFavorite) (if (isDarkTheme) Color(0xFF141824) else Color.White) else fg,
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:912:      rimColor = if (translateHighlighted) Color.White.copy(alpha = 0.78f) else liquidCircleRim,
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1131:                Brush.radialGradient(
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1136:                      Color.Transparent,
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1144:                Brush.verticalGradient(
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1145:                  0.00f to Color.Transparent,
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1146:                  0.45f to Color.Transparent,
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1150:                  1.00f to Color.Transparent,
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1156:            val speckleTint = if (isDarkTheme) Color.White else Color.Black
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1195:                Brush.verticalGradient(
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1196:                  0.00f to Color.Transparent,
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1197:                  0.34f to Color.Transparent,
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1198:                  0.44f to Color.Black.copy(alpha = 0.22f),
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1199:                  0.54f to Color.Black.copy(alpha = 0.58f),
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1200:                  0.64f to Color.Black.copy(alpha = 0.86f),
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1201:                  0.74f to Color.Black.copy(alpha = 0.72f),
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1202:                  0.83f to Color.Black.copy(alpha = 0.44f),
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1203:                  0.91f to Color.Black.copy(alpha = 0.19f),
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1204:                  0.96f to Color.Black.copy(alpha = 0.06f),
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1205:                  1.00f to Color.Transparent,
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1224:              Brush.verticalGradient(
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1225:                0.00f to Color.Transparent,
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1228:                1.00f to Color.Transparent,
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1251:                Brush.verticalGradient(
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1252:                  0.00f to Color.Black,
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1253:                  0.58f to Color.Black,
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1254:                  0.63f to Color.Black.copy(alpha = 0.96f),
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1255:                  0.68f to Color.Black.copy(alpha = 0.88f),
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1256:                  0.73f to Color.Black.copy(alpha = 0.74f),
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1257:                  0.78f to Color.Black.copy(alpha = 0.56f),
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1258:                  0.83f to Color.Black.copy(alpha = 0.37f),
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1259:                  0.88f to Color.Black.copy(alpha = 0.21f),
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1260:                  0.93f to Color.Black.copy(alpha = 0.09f),
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1261:                  0.97f to Color.Black.copy(alpha = 0.025f),
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1262:                  1.00f to Color.Transparent,
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1287:            Brush.verticalGradient(
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1289:                if (isDarkTheme) Color.Black.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.22f),
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1290:                Color.Transparent,
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1414:  val invertedIcon = if (isDarkTheme) Color(0xFF141824) else Color.White
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1459:          rimColor = if (playbackState.isShuffleEnabled) Color.White else liquidCircleRim,
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1475:          rimColor = if (playbackState.repeatMode != RepeatMode.OFF) Color.White else liquidCircleRim,
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1500:            isCur && isDarkTheme -> Color(0x28FFFFFF)
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1501:            isCur -> Color(0xD8FFFFFF)
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1502:            else -> Color.Transparent
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1576:  val invertedIcon = if (isDarkTheme) Color(0xFF141824) else Color.White
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1579:      Shadow(color = Color.Black.copy(alpha = 0.34f), blurRadius = 10f)
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1622:            rimColor = if (isCurrentTrackFavorite) Color.White else liquidCircleRim,
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1952:        .background(if (pressed) tint.copy(alpha = 0.14f) else Color.Transparent)
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:1999:        .background(if (pressed) tint.copy(alpha = 0.16f) else Color.Transparent)
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingScreen.kt:2056:          .background(if (active) activeBg else Color.Transparent),
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingSheets.kt:170:  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingSheets.kt:192:          .background(Color.Black.copy(alpha = if (isDarkTheme) 0.42f else 0.24f))
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingSheets.kt:681:        tint = if (selected) Color.White else fg.copy(alpha = 0.82f),
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingSheets.kt:688:      color = if (selected) Color.White else fg,
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingSheets.kt:784:  val sheetBg = if (isDarkTheme) Color(0xFF121520) else Color(0xFFF6F8FC)
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingSheets.kt:785:  val cardTint = if (isDarkTheme) Color(0xB81E2332) else Color(0xE8FFFFFF)
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingSheets.kt:786:  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingSheets.kt:868:  val sheetBg = if (isDarkTheme) Color(0xFF121520) else Color(0xFFF6F8FC)
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingSheets.kt:869:  val cardTint = if (isDarkTheme) Color(0xB81E2332) else Color(0xE8FFFFFF)
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingSheets.kt:870:  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingSheets.kt:957:              .background(Color(0x28FF453A))
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingSheets.kt:962:            color = Color(0xFFFF6961),
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingSheets.kt:1083:  val sheetBg = if (isDarkTheme) Color(0xFF121520) else Color(0xFFF6F8FC)
+app/src/main/java/com/aura/music/ui/nowplaying/NowPlayingSheets.kt:1084:  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+app/src/main/java/com/aura/music/ui/onboarding/OnboardingWizardScreen.kt:113:  val fg = if (isDark) Color(0xFFF5F7FA) else Color(0xFF111318)
+app/src/main/java/com/aura/music/ui/onboarding/OnboardingWizardScreen.kt:115:  val cardTint = if (isDark) Color(0xB8181C28) else Color(0xD8FFFFFF)
+app/src/main/java/com/aura/music/ui/onboarding/OnboardingWizardScreen.kt:420:  val fg = if (isDark) Color.White else Color(0xFF10131C)
+app/src/main/java/com/aura/music/ui/onboarding/OnboardingWizardScreen.kt:421:  val surfaceBg = if (isDark) Color(0xCC141722) else Color(0xECFFFFFF)
+app/src/main/java/com/aura/music/ui/search/SearchScreen.kt:96:  val surfaceBg = if (isDarkTheme) Color(0xD6141722) else Color(0xF2FFFFFF)
+app/src/main/java/com/aura/music/ui/search/SearchScreen.kt:97:  val hairlineColor = if (isDarkTheme) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f)
+app/src/main/java/com/aura/music/ui/search/SearchScreen.kt:179:            cursorBrush = SolidColor(accent),
+app/src/main/java/com/aura/music/ui/search/SearchScreen.kt:301:          Text(s.qqStreamTag, style = MaterialTheme.typography.labelMedium, color = Color(0xFF10B981))
+app/src/main/java/com/aura/music/ui/settings/AiSettingsScreen.kt:94:  val cardTint = if (isDarkTheme) Color(0xAA171B26) else Color(0xDCFFFFFF)
+app/src/main/java/com/aura/music/ui/settings/AiSettingsScreen.kt:180:                      tint = Color(0xFF10B981),
+app/src/main/java/com/aura/music/ui/settings/AiSettingsScreen.kt:333:                  .background(if (selected) accent.copy(alpha = 0.14f) else Color.Transparent)
+app/src/main/java/com/aura/music/ui/settings/AiSettingsScreen.kt:408:                  color = if (pack.isDownloaded) Color(0xFF10B981) else subFg,
+app/src/main/java/com/aura/music/ui/settings/AutoMixModelScreen.kt:84:  val cardTint = if (isDarkTheme) Color(0xAA171B26) else Color(0xDCFFFFFF)
+app/src/main/java/com/aura/music/ui/settings/AutoMixModelScreen.kt:235:                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF10B981))
+app/src/main/java/com/aura/music/ui/settings/AutoMixModelScreen.kt:251:            Text(status.errorMessage!!, color = Color(0xFFEF4444), fontSize = 12.sp)
+app/src/main/java/com/aura/music/ui/settings/LyricCustomizationScreen.kt:73:  val cardTint = if (isDarkTheme) Color(0xAA171B26) else Color(0xDCFFFFFF)
+app/src/main/java/com/aura/music/ui/settings/PluginManagerScreen.kt:133:      isMiuix && isDarkTheme -> Color(0xCC171B26)
+app/src/main/java/com/aura/music/ui/settings/PluginManagerScreen.kt:134:      isMiuix && !isDarkTheme -> Color(0xECFFFFFF)
+app/src/main/java/com/aura/music/ui/settings/PluginManagerScreen.kt:135:      !isMiuix && isDarkTheme -> Color(0xFF13151B)
+app/src/main/java/com/aura/music/ui/settings/PluginManagerScreen.kt:136:      else -> Color(0xFFF6F7FA)
+app/src/main/java/com/aura/music/ui/settings/PluginManagerScreen.kt:236:                    .background(if (selected) accent else Color.Transparent)
+app/src/main/java/com/aura/music/ui/settings/PluginManagerScreen.kt:244:                  color = if (selected) Color.White else fg.copy(alpha = 0.78f),
+app/src/main/java/com/aura/music/ui/settings/PluginManagerScreen.kt:268:            color = if (qqSession.isLoggedIn) Color(0xFF10B981) else subFg,
+app/src/main/java/com/aura/music/ui/settings/PluginManagerScreen.kt:417:        val cardFg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+app/src/main/java/com/aura/music/ui/settings/PluginManagerScreen.kt:423:            if (isDarkTheme) Color(0xCC141722) else Color(0xECFFFFFF)
+app/src/main/java/com/aura/music/ui/settings/PluginManagerScreen.kt:703:  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+app/src/main/java/com/aura/music/ui/settings/PluginManagerScreen.kt:709:      if (isDarkTheme) Color(0xCC141722) else Color(0xECFFFFFF)
+app/src/main/java/com/aura/music/ui/settings/QqMusicSheet.kt:106:  val sheetBg = if (isDarkTheme) Color(0xFF121520) else Color(0xFFF6F8FC)
+app/src/main/java/com/aura/music/ui/settings/QqMusicSheet.kt:107:  val cardTint = if (isDarkTheme) Color(0xB81E2332) else Color(0xE8FFFFFF)
+app/src/main/java/com/aura/music/ui/settings/QqMusicSheet.kt:108:  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+app/src/main/java/com/aura/music/ui/settings/QqMusicSheet.kt:145:            tint = if (session.isLoggedIn) Color(0xFF10B981) else accent,
+app/src/main/java/com/aura/music/ui/settings/QqMusicSheet.kt:156:            color = if (session.isLoggedIn) Color(0xFF10B981) else subFg,
+app/src/main/java/com/aura/music/ui/settings/QqMusicSheet.kt:222:                    .background(Color.White)
+app/src/main/java/com/aura/music/ui/settings/QqMusicSheet.kt:245:              color = if (qrPollStatus == QqQrPollStatus.EXPIRED) Color(0xFFEF4444) else accent,
+app/src/main/java/com/aura/music/ui/settings/QqMusicSheet.kt:394:  val bg = if (isDarkTheme) Color(0xFF0E111A) else Color(0xFFF6F8FC)
+app/src/main/java/com/aura/music/ui/settings/QqMusicSheet.kt:395:  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+app/src/main/java/com/aura/music/ui/settings/SettingsScreen.kt:128:  val cardTint = if (isDarkTheme) Color(0xAA171B26) else Color(0xDCFFFFFF)
+app/src/main/java/com/aura/music/ui/settings/SettingsScreen.kt:636:  val fg = if (isDarkTheme) Color(0xFFF5F7FA) else Color(0xFF10131C)
+app/src/main/java/com/aura/music/ui/theme/Theme.kt:107:    if (lum < 0.14f) lerp(raw, Color.White, 0.38f) else raw
+app/src/main/java/com/aura/music/ui/theme/Theme.kt:109:    if (lum > 0.62f) lerp(raw, Color(0xFF141824), 0.42f) else raw
+app/src/main/java/com/aura/music/ui/theme/Theme.kt:124:    else if (isDark) Color(0xFFFF2D55) else Color(0xFFFA243C)
+app/src/main/java/com/aura/music/ui/theme/Theme.kt:128:    else if (isDark) Color(0xFF6366F1) else Color(0xFF4F46E5)
+app/src/main/java/com/aura/music/ui/theme/Theme.kt:132:    else if (isDark) Color(0xFF22D3EE) else Color(0xFF0891B2)
+app/src/main/java/com/aura/music/ui/theme/Theme.kt:140:      val tintedSurface = lerp(Color(0xFF121520), primary, 0.08f)
+app/src/main/java/com/aura/music/ui/theme/Theme.kt:141:      val tintedVariant = lerp(Color(0xFF1B2030), secondary, 0.14f)
+app/src/main/java/com/aura/music/ui/theme/Theme.kt:145:        primaryContainer = lerp(Color(0xFF201824), primary, 0.28f),
+app/src/main/java/com/aura/music/ui/theme/Theme.kt:146:        onPrimaryContainer = Color(0xFFF5F7FA),
+app/src/main/java/com/aura/music/ui/theme/Theme.kt:150:        background = Color(0xFF090A0F),
+app/src/main/java/com/aura/music/ui/theme/Theme.kt:151:        onBackground = Color(0xFFF5F7FA),
+app/src/main/java/com/aura/music/ui/theme/Theme.kt:153:        onSurface = Color(0xFFF5F7FA),
+app/src/main/java/com/aura/music/ui/theme/Theme.kt:155:        onSurfaceVariant = Color(0xFFB3BACB),
+app/src/main/java/com/aura/music/ui/theme/Theme.kt:158:      val tintedSurface = lerp(Color(0xFFFFFFFF), primary, 0.04f)
+app/src/main/java/com/aura/music/ui/theme/Theme.kt:159:      val tintedVariant = lerp(Color(0xFFE7ECF5), secondary, 0.08f)
+app/src/main/java/com/aura/music/ui/theme/Theme.kt:163:        primaryContainer = lerp(Color(0xFFFFE5EA), primary, 0.18f),
+app/src/main/java/com/aura/music/ui/theme/Theme.kt:164:        onPrimaryContainer = Color(0xFF111318),
+app/src/main/java/com/aura/music/ui/theme/Theme.kt:168:        background = Color(0xFFF3F5FA),
+app/src/main/java/com/aura/music/ui/theme/Theme.kt:169:        onBackground = Color(0xFF111318),
+app/src/main/java/com/aura/music/ui/theme/Theme.kt:171:        onSurface = Color(0xFF111318),
+app/src/main/java/com/aura/music/ui/theme/Theme.kt:173:        onSurfaceVariant = Color(0xFF565E70),
+app/src/main/java/com/example/ui/theme/Color.kt:5:val Purple80 = Color(0xFFD0BCFF)
+app/src/main/java/com/example/ui/theme/Color.kt:6:val PurpleGrey80 = Color(0xFFCCC2DC)
+app/src/main/java/com/example/ui/theme/Color.kt:7:val Pink80 = Color(0xFFEFB8C8)
+app/src/main/java/com/example/ui/theme/Color.kt:9:val Purple40 = Color(0xFF6650a4)
+app/src/main/java/com/example/ui/theme/Color.kt:10:val PurpleGrey40 = Color(0xFF625b71)
+app/src/main/java/com/example/ui/theme/Color.kt:11:val Pink40 = Color(0xFF7D5260)
+app/src/main/java/com/example/ui/theme/Theme.kt:23:    background = Color(0xFFFFFBFE),
+app/src/main/java/com/example/ui/theme/Theme.kt:24:    surface = Color(0xFFFFFBFE),
+app/src/main/java/com/example/ui/theme/Theme.kt:25:    onPrimary = Color.White,
+app/src/main/java/com/example/ui/theme/Theme.kt:26:    onSecondary = Color.White,
+app/src/main/java/com/example/ui/theme/Theme.kt:27:    onTertiary = Color.White,
+app/src/main/java/com/example/ui/theme/Theme.kt:28:    onBackground = Color(0xFF1C1B1F),
+app/src/main/java/com/example/ui/theme/Theme.kt:29:    onSurface = Color(0xFF1C1B1F),
+app/src/test/java/com/example/ExampleRobolectricTest.kt:53:    bmp.eraseColor(0xFF3366CC.toInt())
+app/src/test/java/com/example/ExampleRobolectricTest.kt:839:    bmp.eraseColor(android.graphics.Color.rgb(32, 96, 192))
+core/audio-engine/src/main/java/com/aura/audio/FloatingLyricsOverlay.kt:180:      Brush.verticalGradient(listOf(Color(0xD8171B26), Color(0xC810131C)))
+core/audio-engine/src/main/java/com/aura/audio/FloatingLyricsOverlay.kt:182:      Brush.verticalGradient(listOf(Color(0xE8FFFFFF), Color(0xD8EDF1F9)))
+core/audio-engine/src/main/java/com/aura/audio/FloatingLyricsOverlay.kt:184:  val fg = if (state.isDarkTheme) Color.White else Color(0xFF10131C)
+core/audio-engine/src/main/java/com/aura/audio/FloatingLyricsOverlay.kt:191:        .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(24.dp))
+core/liquidglass/src/main/java/com/aura/liquidglass/LiquidGlassComponents.kt:157:    if (isDarkTheme) Color(0xCC141721) else Color(0xE8F8FAFF)
+core/liquidglass/src/main/java/com/aura/liquidglass/LiquidGlassComponents.kt:166:      rimHighlightColor = if (isDarkTheme) Color(0x72FFFFFF) else Color(0xC0FFFFFF),
+core/liquidglass/src/main/java/com/aura/liquidglass/LiquidGlassComponents.kt:488:          Brush.horizontalGradient(
+core/liquidglass/src/main/java/com/aura/liquidglass/LiquidGlassComponents.kt:495:        color = Color.White,
+core/liquidglass/src/main/java/com/aura/liquidglass/LiquidGlassComponents.kt:520:      Color(0xB8222634)
+core/liquidglass/src/main/java/com/aura/liquidglass/LiquidGlassComponents.kt:522:      Color(0xD8FFFFFF)
+core/liquidglass/src/main/java/com/aura/liquidglass/LiquidGlassComponents.kt:524:  val fg = if (highlighted) Color.White else AdaptiveLuminance.adaptiveForeground(tint)
+core/liquidglass/src/main/java/com/aura/liquidglass/LiquidGlassComponents.kt:574:  val tint = if (isDarkTheme) Color(0xEA171A26) else Color(0xF6F8FAFF)
+core/liquidglass/src/main/java/com/aura/liquidglass/LiquidGlassComponents.kt:575:  val rimColor = if (isDarkTheme) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.92f)
+core/liquidglass/src/main/java/com/aura/liquidglass/LiquidGlassComponents.kt:614:  val containerTint = if (isDarkTheme) Color(0x9E141824) else Color(0xD8EEF2FB)
+core/liquidglass/src/main/java/com/aura/liquidglass/LiquidGlassComponents.kt:615:  val activePillBg = if (isDarkTheme) Color.White.copy(alpha = 0.19f) else Color.White.copy(alpha = 0.94f)
+core/liquidglass/src/main/java/com/aura/liquidglass/LiquidGlassComponents.kt:616:  val fg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+core/liquidglass/src/main/java/com/aura/liquidglass/LiquidGlassComponents.kt:629:              rimHighlightColor = if (isDarkTheme) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.90f),
+core/liquidglass/src/main/java/com/aura/liquidglass/LiquidGlassComponents.kt:648:            .background(if (selected) activePillBg else Color.Transparent)
+core/liquidglass/src/main/java/com/aura/liquidglass/LiquidGlassModifier.kt:59:  val tintColor: Color = Color(0xCC1A1D28),
+core/liquidglass/src/main/java/com/aura/liquidglass/LiquidGlassModifier.kt:60:  val rimHighlightColor: Color = Color(0x66FFFFFF),
+core/liquidglass/src/main/java/com/aura/liquidglass/LiquidGlassModifier.kt:118:  fun isDarkColor(color: Color): Boolean = color.luminance() < 0.44f
+core/liquidglass/src/main/java/com/aura/liquidglass/LiquidGlassModifier.kt:121:    if (isDarkColor(background)) Color(0xFFF7F8FC) else Color(0xFF10131C)
+core/liquidglass/src/main/java/com/aura/liquidglass/LiquidGlassModifier.kt:124:    if (isDarkColor(background)) Color(0xB8E6EAF5) else Color(0x991C2030)
+core/liquidglass/src/main/java/com/aura/liquidglass/LiquidGlassModifier.kt:176:          color = Color.Black.copy(alpha = if (style.isDarkBehind) 0.28f else 0.12f),
+core/liquidglass/src/main/java/com/aura/liquidglass/LiquidGlassModifier.kt:212:          drawRect(Color.White.copy(alpha = 0.16f * p), blendMode = BlendMode.Plus)
+core/liquidglass/src/main/java/com/aura/liquidglass/LiquidGlassModifier.kt:247:          Brush.verticalGradient(
+core/liquidglass/src/main/java/com/aura/liquidglass/LiquidGlassModifier.kt:259:          Brush.linearGradient(
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:50:  val primary: Color = Color(0xFF9E1B47),
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:51:  val secondary: Color = Color(0xFF3E2A78),
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:52:  val tertiary: Color = Color(0xFF1A4F7A),
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:53:  val quaternary: Color = Color(0xFF5D266A),
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:81:          primary = Color(0xFFF37D9C),
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:82:          secondary = Color(0xFF8E9BE6),
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:83:          tertiary = Color(0xFF7BCFF2),
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:84:          quaternary = Color(0xFFC297EC),
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:190:            val p = purifyHslColor(seedHsls[0][0], seedHsls[0][1], 0.58f, 0.85f, 0.34f, 0.22f, 0.42f)
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:191:            val s = purifyHslColor(seedHsls[1][0], seedHsls[1][1], 0.55f, 0.82f, 0.26f, 0.20f, 0.38f)
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:192:            val t = purifyHslColor(seedHsls[2][0], seedHsls[2][1], 0.55f, 0.84f, 0.31f, 0.20f, 0.40f)
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:193:            val q = purifyHslColor(seedHsls[3][0], seedHsls[3][1], 0.55f, 0.80f, 0.24f, 0.20f, 0.36f)
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:194:            val edge = purifyHslColor(edgeSeed[0], edgeSeed[1], 0.48f, 0.78f, 0.22f, 0.16f, 0.34f)
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:197:            val p = purifyHslColor(seedHsls[0][0], seedHsls[0][1], 0.55f, 0.78f, 0.68f, 0.60f, 0.78f)
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:198:            val s = purifyHslColor(seedHsls[1][0], seedHsls[1][1], 0.52f, 0.74f, 0.72f, 0.62f, 0.80f)
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:199:            val t = purifyHslColor(seedHsls[2][0], seedHsls[2][1], 0.52f, 0.76f, 0.70f, 0.62f, 0.80f)
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:200:            val q = purifyHslColor(seedHsls[3][0], seedHsls[3][1], 0.50f, 0.72f, 0.74f, 0.64f, 0.82f)
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:201:            val edge = purifyHslColor(edgeSeed[0], edgeSeed[1], 0.45f, 0.72f, 0.70f, 0.60f, 0.80f)
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:251:  private fun purifyHslColor(
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:263:    val argb = ColorUtils.HSLToColor(floatArrayOf(cleanHue, cleanSat, cleanLight))
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:264:    return Color(argb)
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:432:            drawRect(if (isDarkTheme) Color(0xFF070911) else Color(0xFFF3F5FA))
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:437:              Brush.verticalGradient(
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:438:                0.00f to Color.Transparent,
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:439:                0.42f to Color.Transparent,
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:448:                Brush.verticalGradient(
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:451:                      Color.Black.copy(alpha = 0.14f),
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:452:                      Color.Black.copy(alpha = 0.10f),
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:453:                      Color.Black.copy(alpha = 0.34f),
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:463:        val base = if (isDarkTheme) Color(0xFF070911) else Color(0xFFF3F5FA)
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:471:            Brush.radialGradient(
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:472:              colors = listOf(c0.copy(alpha = alphaBoost), Color.Transparent),
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:480:            Brush.radialGradient(
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:481:              colors = listOf(c1.copy(alpha = alphaBoost), Color.Transparent),
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:489:            Brush.radialGradient(
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:490:              colors = listOf(c2.copy(alpha = alphaBoost * 0.92f), Color.Transparent),
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:498:            Brush.radialGradient(
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:499:              colors = listOf(c3.copy(alpha = alphaBoost * 0.88f), Color.Transparent),
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:507:            Brush.verticalGradient(
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:508:              0.00f to Color.Transparent,
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:509:              0.42f to Color.Transparent,
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:518:              Brush.verticalGradient(
+core/liquidglass/src/main/java/com/aura/liquidglass/MeshGradientBackground.kt:519:                colors = listOf(Color.Black.copy(alpha = 0.14f), Color.Black.copy(alpha = 0.10f), Color.Black.copy(alpha = 0.34f)),
+core/lyrics-ttml/src/main/java/com/aura/lyrics/ui/AppleMusicLyricsView.kt:352:  val baseFg = if (isDarkTheme) Color.White else Color(0xFF10131C)
+core/lyrics-ttml/src/main/java/com/aura/lyrics/ui/AppleMusicLyricsView.kt:562:                  Brush.verticalGradient(
+core/lyrics-ttml/src/main/java/com/aura/lyrics/ui/AppleMusicLyricsView.kt:563:                    0.0f to Color.Transparent,
+core/lyrics-ttml/src/main/java/com/aura/lyrics/ui/AppleMusicLyricsView.kt:564:                    0.06f to Color.Black,
+core/lyrics-ttml/src/main/java/com/aura/lyrics/ui/AppleMusicLyricsView.kt:565:                    0.90f to Color.Black,
+core/lyrics-ttml/src/main/java/com/aura/lyrics/ui/AppleMusicLyricsView.kt:566:                    1.0f to Color.Transparent,
+core/lyrics-ttml/src/main/java/com/aura/lyrics/ui/AppleMusicLyricsView.kt:920:                  tintColor = if (isDarkTheme) Color(0xCC1E2230) else Color(0xE8FFFFFF),
+core/lyrics-ttml/src/main/java/com/aura/lyrics/ui/AppleMusicLyricsView.kt:1301:                          Brush.horizontalGradient(
+core/lyrics-ttml/src/main/java/com/aura/lyrics/ui/AppleMusicLyricsView.kt:1302:                            0.0f to Color.Black,
+core/lyrics-ttml/src/main/java/com/aura/lyrics/ui/AppleMusicLyricsView.kt:1303:                            1.0f to Color.Transparent,
+core/lyrics-ttml/src/main/java/com/aura/lyrics/ui/AppleMusicLyricsView.kt:1339:  val tint = if (isDarkTheme) Color(0xD8141824) else Color(0xE8FFFFFF)
+core/lyrics-ttml/src/main/java/com/aura/lyrics/ui/AppleMusicLyricsView.kt:1349:          Brush.linearGradient(
+core/lyrics-ttml/src/main/java/com/aura/lyrics/ui/AppleMusicLyricsView.kt:1352:              Color.Transparent,
+app/src/main/res/values/colors.xml:3:    <color name="purple_200">#FFBB86FC</color>
+app/src/main/res/values/colors.xml:4:    <color name="purple_500">#FF6200EE</color>
+app/src/main/res/values/colors.xml:5:    <color name="purple_700">#FF3700B3</color>
+app/src/main/res/values/colors.xml:6:    <color name="teal_200">#FF03DAC5</color>
+app/src/main/res/values/colors.xml:7:    <color name="teal_700">#FF018786</color>
+app/src/main/res/values/colors.xml:8:    <color name="black">#FF000000</color>
+app/src/main/res/values/colors.xml:9:    <color name="white">#FFFFFFFF</color>
+app/src/main/res/drawable/ic_launcher_background.xml:4:    <solid android:color="#FE3559" />

@@ -1,5 +1,6 @@
 package com.aura.music.ui.settings
 
+import com.aura.music.ui.theme.auraPalette
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -91,7 +92,7 @@ fun AiSettingsScreen(
   val fg = MaterialTheme.colorScheme.onBackground
   val subFg = MaterialTheme.colorScheme.onSurfaceVariant
   val accent = MaterialTheme.colorScheme.primary
-  val cardTint = if (isDarkTheme) Color(0xAA171B26) else Color(0xDCFFFFFF)
+  val cardTint = auraPalette(isDarkTheme).surface
 
   LaunchedEffect(Unit) {
     onRefreshOfflinePacks()
@@ -177,7 +178,7 @@ fun AiSettingsScreen(
                     Icon(
                       Icons.Rounded.CheckCircle,
                       contentDescription = null,
-                      tint = Color(0xFF10B981),
+                      tint = auraPalette(isDarkTheme).success,
                       modifier = Modifier.size(13.dp),
                     )
                   }
@@ -405,7 +406,7 @@ fun AiSettingsScreen(
                 Text(pack.displayName, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Text(
                   text = if (pack.isDownloaded) s.offlinePackDownloaded else s.offlinePackNotDownloaded,
-                  color = if (pack.isDownloaded) Color(0xFF10B981) else subFg,
+                  color = if (pack.isDownloaded) auraPalette(isDarkTheme).success else subFg,
                   fontSize = 11.sp,
                 )
               }

@@ -41,12 +41,10 @@ import com.aura.audio.TransitionMode
 import com.aura.liquidglass.DockNavItem
 import com.aura.liquidglass.LiquidMergingBottomDock
 import com.aura.liquidglass.LocalLiquidBackdrop
-import com.aura.liquidglass.MeshGradientBackground
 import com.aura.liquidglass.MiniPlayerDockState
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.aura.music.AuraMusicViewModel
-import com.aura.music.data.rememberResolvedAnimationQuality
 import com.aura.music.ui.comments.SongCommentsChatScreen
 import com.aura.music.ui.components.TrackArtworkBox
 import com.aura.music.ui.home.HomeScreen
@@ -63,7 +61,7 @@ import com.aura.music.ui.settings.LyricCustomizationScreen
 import com.aura.music.ui.settings.PluginManagerScreen
 import com.aura.music.ui.settings.QqMusicSheet
 import com.aura.music.ui.settings.SettingsScreen
-import com.aura.music.ui.theme.AuraMusicTheme
+import com.aura.music.ui.theme.AuraTheme
 import com.aura.music.ui.theme.resolveIsDarkTheme
 import kotlinx.serialization.Serializable
 
@@ -119,7 +117,6 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
   val commentDebugLogs by viewModel.commentDebugLogs.collectAsStateWithLifecycle()
   val isChatStreaming by viewModel.isChatStreaming.collectAsStateWithLifecycle()
   val chatStreamError by viewModel.chatStreamError.collectAsStateWithLifecycle()
-  val animQuality = rememberResolvedAnimationQuality(settings.animationQualityTier)
 
   val isDark = resolveIsDarkTheme(settings.appearanceMode)
   val context = LocalContext.current
@@ -134,11 +131,12 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
     }
   }
 
-  CompositionLocalProvider(LocalAuraStrings provides auraStrings) {
-    AuraMusicTheme(
-      appearanceMode = settings.appearanceMode,
-      albumPalette = meshPalette,
-      dynamicAlbumTheme = settings.dynamicAlbumTheme,
+  val systemMotionOff = android.os.Build.VERSION.SDK_INT >= 26 && !android.animation.ValueAnimator.areAnimatorsEnabled()
+  val reduceNavigationMotion = settings.reduceMotion || settings.reduceTransparency || systemMotionOff
+  CompositionLocalProvider(LocalAuraStrings provides auraStrings, com.aura.liquidglass.LocalGlassStyle provides
+    com.aura.liquidglass.GlassStyle.resolve(settings.glassLevel, settings.reduceTransparency, settings.reduceMotion || systemMotionOff)) {
+    AuraTheme(
+      appearanceMode = settings.appearanceMode, accentChoice = settings.accentChoice, customRgb = settings.customRgb,
     ) {
       if (!settings.onboardingCompleted) {
         OnboardingWizardScreen(
@@ -158,7 +156,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
           onImportPlugin = viewModel::importLyricoPlugin,
           onFinishOnboarding = viewModel::completeOnboarding,
         )
-        return@AuraMusicTheme
+        return@AuraTheme
       }
 
       val s = LocalAuraStrings.current
@@ -252,26 +250,18 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
 
       val appBackdrop = rememberLayerBackdrop()
       Box(modifier = Modifier.fillMaxSize()) {
-        // 全局基于当前专辑封面取色的动态流光背景（作为 AndroidLiquidGlass 底层真实采样光源）
-        MeshGradientBackground(
-          palette = meshPalette,
-          audioEnergy = if (playbackState.isPlaying) playbackState.audioEnergy else 0.08f,
-          isDarkTheme = isDark,
-          intensity = if (settings.dynamicAlbumTheme) 0.56f else 0.14f,
-          isPlaying = playbackState.isPlaying,
-          isVisible = !showNowPlaying,
-          targetFps = animQuality.targetFps,
-          shaderResolutionScale = animQuality.shaderResolutionScale,
-          staticGradientFallbackOnly = animQuality.staticGradientFallbackOnly,
-          modifier = Modifier.fillMaxSize().layerBackdrop(appBackdrop),
-        ) {
+        Box(modifier = Modifier.fillMaxSize().layerBackdrop(appBackdrop)) {
           Scaffold(
-            containerColor = Color.Transparent,
+            containerColor = androidx.compose.material3.MaterialTheme.colorScheme.background,
             snackbarHost = { SnackbarHost(snackbarHostState) },
           ) { _ ->
             NavHost(
               navController = navController,
               startDestination = HomeRoute,
+              enterTransition = { if (reduceNavigationMotion) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.slideInHorizontally { it } },
+              exitTransition = { if (reduceNavigationMotion) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.slideOutHorizontally { -(it * 0.3f).toInt() } },
+              popEnterTransition = { if (reduceNavigationMotion) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.slideInHorizontally { -(it * 0.3f).toInt() } },
+              popExitTransition = { if (reduceNavigationMotion) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.slideOutHorizontally { it } },
               modifier = Modifier.fillMaxSize(),
             ) {
               composable<HomeRoute> {
@@ -302,6 +292,8 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   tracks = tracks,
                   albums = albums,
                   playlists = playlists,
+                  onFavorite = viewModel::toggleTrackFavorite,
+                  onEnqueue = viewModel::enqueue,
                   playlistTrackCounts = playlistTrackCounts,
                   activePlaylistTracks = activePlaylistTracks,
                   features = audioFeatures,
@@ -363,7 +355,11 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   onSetAppearance = viewModel::setAppearanceMode,
                   onSetCoverStyle = viewModel::setCoverStyle,
                   onSetAutoAnimatedArtwork = viewModel::setAutoAnimatedArtwork,
-                  onSetDynamicAlbumTheme = viewModel::setDynamicAlbumTheme,
+                  onSetGlassLevel = viewModel::setGlassLevel,
+                  onSetReduceTransparency = viewModel::setReduceTransparency,
+                  onSetReduceMotion = viewModel::setReduceMotion,
+                  onSetAccent = viewModel::setAccent,
+                  onSetCustomRgb = viewModel::setCustomRgb,
                   onSetSaveStrategy = viewModel::setLyricoSaveStrategy,
                   onScanMediaStore = viewModel::scanDeviceMediaStore,
                   onAddFolder = viewModel::addMusicFolder,
@@ -586,6 +582,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                 }
               },
               miniPlayer = miniState,
+              miniTint = if (settings.dynamicAlbumTheme) com.aura.music.ui.theme.artworkTint(meshPalette.primary, isDark) else null,
               isScrolledDown = isScrolledDown,
               scrollOffsetPx = scrollOffsetPx,
               isDarkTheme = isDark,

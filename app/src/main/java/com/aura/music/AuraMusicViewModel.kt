@@ -857,6 +857,12 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     viewModelScope.launch(safeHandler) { prefsRepo.setAutoAnimatedArtwork(enabled) }
   }
 
+  fun setAccent(choice: com.aura.music.data.AccentChoice) { viewModelScope.launch(safeHandler) { prefsRepo.setAccent(choice) } }
+  fun setCustomRgb(rgb: Int) { viewModelScope.launch(safeHandler) { prefsRepo.setCustomRgb(rgb) } }
+  fun setGlassLevel(value: Float) { viewModelScope.launch(safeHandler) { prefsRepo.setGlassLevel(value) } }
+  fun setReduceMotion(value: Boolean) { viewModelScope.launch(safeHandler) { prefsRepo.setReduceMotion(value) } }
+  fun setReduceTransparency(value: Boolean) { viewModelScope.launch(safeHandler) { prefsRepo.setReduceTransparency(value) } }
+
   fun setDynamicAlbumTheme(enabled: Boolean) {
     viewModelScope.launch(safeHandler) { prefsRepo.setDynamicAlbumTheme(enabled) }
   }
@@ -1087,6 +1093,11 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
   }
 
   fun getAnimatedCacheSizeMb(): Float = animatedResolver.getAnimatedCacheSizeBytes() / (1024f * 1024f)
+
+  fun enqueue(track: TrackEntity, next: Boolean) {
+    if (playerManager.state.value.currentTrack == null) playTrackList(listOf(track), 0)
+    else playerManager.enqueue(track.toPlayable(), next)
+  }
 
   fun playTrackList(list: List<TrackEntity>, startIndex: Int) {
     if (list.isEmpty()) return

@@ -1,5 +1,6 @@
 package com.aura.music.ui.onboarding
 
+import com.aura.music.ui.theme.auraPalette
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -74,7 +75,7 @@ import com.aura.liquidglass.MeshGradientBackground
 import com.aura.liquidglass.gelPress
 import com.aura.music.data.AppLanguage
 import com.aura.music.data.AppearanceMode
-import com.aura.music.ui.components.InsetGroupedSection
+import com.aura.music.ui.components.InsetGroupedList
 import com.aura.music.ui.i18n.LocalAuraStrings
 import com.aura.music.ui.i18n.localizedDesc
 import com.aura.music.ui.i18n.localizedSub
@@ -110,9 +111,9 @@ fun OnboardingWizardScreen(
   var selectedTransition by remember { mutableStateOf(initialTransitionMode) }
 
   val isDark = resolveIsDarkTheme(selectedAppearance)
-  val fg = if (isDark) Color(0xFFF5F7FA) else Color(0xFF111318)
+  val fg = auraPalette(isDark).ink
   val subFg = fg.copy(alpha = 0.68f)
-  val cardTint = if (isDark) Color(0xB8181C28) else Color(0xD8FFFFFF)
+  val cardTint = auraPalette(isDark).surface
 
   val audioPermission =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -301,7 +302,7 @@ fun OnboardingWizardScreen(
                 Text(scanDetail, color = subFg, fontSize = 12.sp)
               }
 
-              InsetGroupedSection(isDarkTheme = isDark, cornerRadius = 20.dp) {
+              InsetGroupedList(isDarkTheme = isDark, cornerRadius = 20.dp) {
                 Column(
                   modifier = Modifier.fillMaxWidth().padding(16.dp),
                   verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -417,8 +418,8 @@ private fun WizardOptionCard(
   onClick: () -> Unit,
 ) {
   val accent = MaterialTheme.colorScheme.primary
-  val fg = if (isDark) Color.White else Color(0xFF10131C)
-  val surfaceBg = if (isDark) Color(0xCC141722) else Color(0xECFFFFFF)
+  val fg = auraPalette(isDark).ink
+  val surfaceBg = auraPalette(isDark).surface
   val borderColor = if (selected) accent else fg.copy(alpha = 0.08f)
   val shape = RoundedCornerShape(20.dp)
 

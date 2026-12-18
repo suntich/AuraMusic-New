@@ -1,5 +1,6 @@
 package com.aura.music.ui.components
 
+import com.aura.music.ui.theme.auraPalette
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,15 +46,15 @@ import com.aura.liquidglass.gelPress
  * and clean interior spacing.
  */
 @Composable
-fun InsetGroupedSection(
+fun InsetGroupedList(
   isDarkTheme: Boolean,
   modifier: Modifier = Modifier,
   cornerRadius: Dp = 20.dp,
   content: @Composable ColumnScope.() -> Unit,
 ) {
-  val shape = RoundedCornerShape(cornerRadius)
-  val bg = if (isDarkTheme) Color(0xD6141722) else Color(0xF2FFFFFF)
-  val hairline = if (isDarkTheme) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f)
+  val shape = com.kyant.shapes.RoundedRectangle(cornerRadius.value.takeIf { it.isFinite() }?.coerceIn(0f, 48f)?.dp ?: 20.dp)
+  val bg = auraPalette(isDarkTheme).surface
+  val hairline = auraPalette(isDarkTheme).separator
 
   Column(
     modifier =
@@ -75,7 +76,7 @@ fun HairlineDivider(
   HorizontalDivider(
     modifier = modifier.padding(start = startPadding),
     thickness = 0.5.dp,
-    color = fg.copy(alpha = 0.08f),
+    color = MaterialTheme.colorScheme.outlineVariant,
   )
 }
 
@@ -111,7 +112,7 @@ fun SectionHeaderRow(
 }
 
 /**
- * Flat, high-legibility Apple Music track row intended for use inside [InsetGroupedSection]
+ * Flat, high-legibility Apple Music track row intended for use inside [InsetGroupedList]
  * separated by [HairlineDivider] rather than individual heavy glass cards.
  */
 @Composable
@@ -127,7 +128,7 @@ fun CleanTrackRow(
   trailingActionTint: Color? = null,
   onTrailingActionClick: (() -> Unit)? = null,
 ) {
-  val fg = if (isDarkTheme) Color(0xFFF5F7FA) else Color(0xFF10131C)
+  val fg = auraPalette(isDarkTheme).ink
   val accent = MaterialTheme.colorScheme.primary
   val rowBg = if (isActive) accent.copy(alpha = if (isDarkTheme) 0.14f else 0.10f) else Color.Transparent
 
@@ -137,7 +138,7 @@ fun CleanTrackRow(
         .fillMaxWidth()
         .background(rowBg)
         .clickable(onClick = onClick)
-        .padding(horizontal = 14.dp, vertical = 10.dp),
+        .padding(horizontal = 16.dp, vertical = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     if (isActive) {
@@ -154,7 +155,7 @@ fun CleanTrackRow(
 
     TrackArtworkBox(
       coverPath = track.coverPath,
-      modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)),
+      modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
     )
 
     Spacer(Modifier.width(12.dp))
@@ -198,7 +199,7 @@ fun CleanTrackRow(
 }
 
 @Composable
-fun GroupedNavigationRow(
+fun SettingsRow(
   icon: ImageVector,
   iconBgTint: Color,
   title: String,

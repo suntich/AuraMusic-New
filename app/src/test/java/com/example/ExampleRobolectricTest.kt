@@ -118,7 +118,7 @@ class ExampleRobolectricTest {
       )
     composeRule.mainClock.autoAdvance = false
     composeRule.setContent {
-      com.aura.music.ui.theme.AuraMusicTheme {
+      com.aura.music.ui.theme.AuraTheme {
         androidx.compose.runtime.CompositionLocalProvider(
           com.aura.music.ui.i18n.LocalAuraStrings provides com.aura.music.ui.i18n.stringsFor(com.aura.music.data.AppLanguage.ZH_CN)
         ) {
@@ -238,7 +238,7 @@ class ExampleRobolectricTest {
 
     composeRule.mainClock.autoAdvance = false
     composeRule.setContent {
-      com.aura.music.ui.theme.AuraMusicTheme {
+      com.aura.music.ui.theme.AuraTheme {
         androidx.compose.runtime.CompositionLocalProvider(
           com.aura.music.ui.i18n.LocalAuraStrings provides com.aura.music.ui.i18n.stringsFor(com.aura.music.data.AppLanguage.ZH_CN)
         ) {
@@ -403,7 +403,7 @@ class ExampleRobolectricTest {
 
     composeRule.mainClock.autoAdvance = false
     composeRule.setContent {
-      com.aura.music.ui.theme.AuraMusicTheme {
+      com.aura.music.ui.theme.AuraTheme {
         com.aura.lyrics.ui.AppleMusicLyricsView(
           lyrics = parsed,
           currentPositionMs = posMs,
@@ -462,7 +462,7 @@ class ExampleRobolectricTest {
       )
     composeRule.mainClock.autoAdvance = false
     composeRule.setContent {
-      com.aura.music.ui.theme.AuraMusicTheme {
+      com.aura.music.ui.theme.AuraTheme {
         androidx.compose.runtime.CompositionLocalProvider(
           com.aura.music.ui.i18n.LocalAuraStrings provides com.aura.music.ui.i18n.stringsFor(com.aura.music.data.AppLanguage.ZH_CN),
           com.aura.liquidglass.LocalLiquidBackdrop provides null,
@@ -768,7 +768,7 @@ class ExampleRobolectricTest {
 
     // Verify ManualLyricSearchSheet renders both the API v5 plugin chip and surfaced error banner
     composeRule.setContent {
-      com.aura.music.ui.theme.AuraMusicTheme {
+      com.aura.music.ui.theme.AuraTheme {
         androidx.compose.runtime.CompositionLocalProvider(
           com.aura.music.ui.i18n.LocalAuraStrings provides com.aura.music.ui.i18n.stringsFor(com.aura.music.data.AppLanguage.ZH_CN)
         ) {
@@ -1103,7 +1103,7 @@ class ExampleRobolectricTest {
       )
 
     composeRule.setContent {
-      com.aura.music.ui.theme.AuraMusicTheme {
+      com.aura.music.ui.theme.AuraTheme {
         androidx.compose.runtime.CompositionLocalProvider(
           com.aura.music.ui.i18n.LocalAuraStrings provides com.aura.music.ui.i18n.stringsFor(com.aura.music.data.AppLanguage.ZH_CN),
         ) {
@@ -1179,7 +1179,7 @@ class ExampleRobolectricTest {
       )
 
     composeRule.setContent {
-      com.aura.music.ui.theme.AuraMusicTheme {
+      com.aura.music.ui.theme.AuraTheme {
         androidx.compose.runtime.CompositionLocalProvider(
           com.aura.music.ui.i18n.LocalAuraStrings provides com.aura.music.ui.i18n.stringsFor(com.aura.music.data.AppLanguage.ZH_CN),
         ) {
