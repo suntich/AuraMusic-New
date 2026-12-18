@@ -810,7 +810,8 @@ class DualDeckPlayerManager(private val context: Context) {
       }
 
       val now = android.os.SystemClock.elapsedRealtime()
-      if (now - lastPlanCheck < (if (remainingMs > 14_000) 2000L else 40L)) return
+      val checkIntervalMs = if (remainingMs > 14_000L) 2_000L else 40L
+      if (now - lastPlanCheck < checkIntervalMs) return
       lastPlanCheck = now
       if (now-powerCheckedAt >= 2000L) { powerLimited=com.aura.automix.LibraryAnalysisScheduler.conservePower(context); powerCheckedAt=now }
       val economy=powerLimited
