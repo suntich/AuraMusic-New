@@ -54,6 +54,8 @@ object TtmlParser {
         if(key!=null && value.isNotBlank()) meta.getOrPut(key){mutableListOf()}.add(value)
       }; root.attr("lang")?.let { meta.getOrPut("language"){mutableListOf()}.add(it) }
       val body=root.nodes().filterIsInstance<Element>().firstOrNull { it.tag=="body" } ?: return failed("Missing TTML body")
+      val related=head?.descendants()?.filter { it.tag=="text" && it.attr("for")!=null }?.groupBy { it.attr("for") }.orEmpty()
+      val singers=head?.descendants()?.filter { it.tag=="agent" }?.mapNotNull { it.attr("id") }?.toList().orEmpty()
       val lines=body.descendants().filter { it.tag=="p" }.mapIndexedNotNull { number,p ->
         val start=parseTime(p.attr("begin"),rate) ?: 0L; val end=(parseTime(p.attr("end"),rate) ?: (start+4000)).coerceAtLeast(start)
         val words=mutableListOf<LyricSyllable>(); val bg=mutableListOf<LyricSyllable>()
@@ -93,11 +95,17 @@ object TtmlParser {
             }
           }
         }
+        for(entry in related[p.attr("key")].orEmpty()) {
+          val kind=generateSequence(entry.parentNode as? Element) { it.parentNode as? Element }.firstOrNull { it.tag in listOf("translation","transliteration") }?.tag ?: continue
+          val target=if(kind=="translation") trans else roman
+          target[entry.inherited("lang").orEmpty()]=entry.textContent.trim()
+          if(kind=="transliteration") entry.descendants().forEach { span -> parseTime(span.attr("begin"),rate)?.let { phonetics[it]=span.textContent } }
+        }
         walk(p,words,start,end)
         val text=words.joinToString(""){it.text}.trim(); if(text.isEmpty() && bg.isEmpty()) return@mapIndexedNotNull null
         val agent=p.inherited("agent"); val isWord=timing.equals("Word",true) || (timing==null && timed)
         LyricLine(p.attr("key") ?: "L$number",start,end,text,words.map { it.copy(romanWord=phonetics[it.startMs] ?: it.romanWord) },trans.values.firstOrNull(),roman.values.firstOrNull(),
-          if(agent=="v2") LyricAgent.DUET_OPPOSITE else LyricAgent.MAIN,bg,bg.joinToString(""){it.text}.trim().ifEmpty { null },isWord,agent,trans,roman)
+          if(agent=="v2" || (agent!=null && agent!="v1" && singers.indexOf(agent)>0)) LyricAgent.DUET_OPPOSITE else LyricAgent.MAIN,bg,bg.joinToString(""){it.text}.trim().ifEmpty { null },isWord,agent,trans,roman)
       }.sortedBy { it.startMs }.toList()
       ParsedLyrics(lines,sourceType,"TTML",rawXml,metadata=meta,timingMode=timing)
     } catch(e:Exception) { failed("TTML: ${e.javaClass.simpleName}") }

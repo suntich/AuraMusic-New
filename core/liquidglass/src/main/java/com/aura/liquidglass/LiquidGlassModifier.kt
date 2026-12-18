@@ -68,7 +68,9 @@ fun rememberDeviceTiltState(): State<DeviceTilt> {
   val context = LocalContext.current
   val tiltState = remember { mutableStateOf(DeviceTilt()) }
 
-  DisposableEffect(context) {
+  val reduced = LocalGlassStyle.current.reduced
+  DisposableEffect(context,reduced) {
+    if(reduced) { tiltState.value=DeviceTilt(); return@DisposableEffect onDispose {} }
     val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     val sensor =
       sensorManager?.getDefaultSensor(Sensor.TYPE_GRAVITY)

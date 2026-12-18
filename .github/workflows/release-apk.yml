@@ -27,6 +27,8 @@ jobs:
           java-version: '17'
           cache: 'gradle'
 
+      - name: Install Android SDK for compileSdk 37.2
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" "platform-tools"'
       - name: 赋予 gradlew 执行权限并编译无签名 Release APK
         run: |
           cat << 'EOF' > /tmp/disable-signing.init.gradle

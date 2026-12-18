@@ -150,9 +150,10 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
   }
 
   val systemMotionOff = android.os.Build.VERSION.SDK_INT >= 26 && !android.animation.ValueAnimator.areAnimatorsEnabled()
-  val reduceNavigationMotion = settings.reduceMotion || settings.reduceTransparency || systemMotionOff
+  val highContrast = com.aura.liquidglass.rememberHighContrastText()
+  val reduceNavigationMotion = highContrast || settings.reduceMotion || settings.reduceTransparency || systemMotionOff
   CompositionLocalProvider(LocalAuraStrings provides auraStrings, com.aura.liquidglass.LocalGlassStyle provides
-    com.aura.liquidglass.GlassStyle.resolve(settings.glassLevel, settings.reduceTransparency, settings.reduceMotion || systemMotionOff)) {
+    com.aura.liquidglass.GlassStyle.resolve(settings.glassLevel, highContrast || settings.reduceTransparency, settings.reduceMotion || systemMotionOff)) {
     AuraTheme(
       appearanceMode = settings.appearanceMode, accentChoice = settings.accentChoice, customRgb = settings.customRgb,
     ) {
@@ -347,6 +348,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
               }
               composable<MeRoute> {
                 SettingsScreen(
+                  lastLyricDiagnostic=viewModel.lyricRepository.lastParseDiagnostic.collectAsStateWithLifecycle().value,
                   quality=playbackState.audioQuality, onQuality=viewModel::setPlaybackAudioQuality, onTransition=viewModel::setTransitionMode,
                   onTimer={ if(it==0)viewModel.cancelSleepTimer() else viewModel.startSleepTimerMinutes(it) },
                   settings = settings,

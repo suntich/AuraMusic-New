@@ -212,8 +212,8 @@ fun LiquidMergingBottomDock(
             Text(miniPlayer.title,Modifier.weight(1f).padding(start=4.dp),maxLines=1,overflow=TextOverflow.Ellipsis)
             IconButton(onTogglePlayPause) { Icon(if(miniPlayer.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, miniPlayer.title) }
           } else Spacer(Modifier.weight(1f))
-        } else Box(Modifier.weight(1f)) { GlassTabBar(tabs, selectedNavId, onSelectNav, false, glassStyle, tilt, scrollOffsetPx) }
-        if(search != null) IconButton({ onSelectNav(search.id) },Modifier.size(48.dp).liquidGlass(glassStyle,CircleShape).testTag(search.testTag)) {
+        } else Box(Modifier.weight(1f)) { GlassTabBar(navItems, selectedNavId, onSelectNav, false, glassStyle, tilt, scrollOffsetPx) }
+        if(compact && search != null) IconButton({ onSelectNav(search.id) },Modifier.size(48.dp).liquidGlass(glassStyle,CircleShape).testTag(search.testTag)) {
           Icon(search.icon,search.label,tint=if(selectedNavId==search.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
         }
       }
@@ -354,6 +354,7 @@ fun LiquidMergingBottomDock(
   val reduced = LocalGlassStyle.current.reduced
   BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal=navHorizontalPadding).height(navHeight),
     contentAlignment=Alignment.CenterStart) {
+    val glass=LocalGlassStyle.current
     val cell = maxWidth / navItems.size
     val px = with(LocalDensity.current) { cell.toPx().coerceAtLeast(1f) }
     var dragging by remember(navItems.size) { mutableStateOf(false) }
@@ -377,7 +378,7 @@ fun LiquidMergingBottomDock(
       val x=animated.coerceIn(0f,last)+(animated-animated.coerceIn(0f,last))*.18f
       val lens=Modifier.offset { IntOffset((x*px).roundToInt(),0) }.width(cell).height(48.dp).padding(horizontal=3.dp)
         .graphicsLayer { scaleX=growth.coerceIn(.96f,1.12f); scaleY=scaleX }
-      Box(if(!reduced && android.os.Build.VERSION.SDK_INT>=33) lens.liquidGlass(style=glassStyle.copy(enableShadow=false),backdrop=labels)
+      Box(if(!reduced && android.os.Build.VERSION.SDK_INT>=33 && glass.lensStrength>0) lens.focusLens(labels,glass.lensStrength)
         else lens.background(accentColor.copy(alpha=.13f),CircleShape))
     }
   }

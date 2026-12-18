@@ -17,3 +17,19 @@ class GlassStyle private constructor(val tintAlpha: Float, val blurRadius: Dp, v
   }
 }
 val LocalGlassStyle = staticCompositionLocalOf { GlassStyle.resolve(0.5f, false, false) }
+
+/** Observe the platform high-contrast-text preference without changing any app preference. */
+@androidx.compose.runtime.Composable
+fun rememberHighContrastText(): Boolean {
+  val resolver = androidx.compose.ui.platform.LocalContext.current.contentResolver
+  fun enabled() = runCatching { android.provider.Settings.Secure.getInt(resolver,"high_text_contrast_enabled",0)!=0 }.getOrDefault(false)
+  val value = androidx.compose.runtime.remember(resolver) { androidx.compose.runtime.mutableStateOf(enabled()) }
+  androidx.compose.runtime.DisposableEffect(resolver) {
+    val observer = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+      override fun onChange(selfChange:Boolean) { value.value=enabled() }
+    }
+    val registered=runCatching { resolver.registerContentObserver(android.provider.Settings.Secure.getUriFor("high_text_contrast_enabled"),false,observer) }.isSuccess
+    onDispose { if(registered) resolver.unregisterContentObserver(observer) }
+  }
+  return value.value
+}

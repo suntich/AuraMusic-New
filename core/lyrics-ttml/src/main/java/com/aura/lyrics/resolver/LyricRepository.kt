@@ -27,6 +27,8 @@ data class LyricTrackQuery(
 
 class LyricRepository(private val context: Context) {
 
+  private val parseDiagnostic=kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+  val lastParseDiagnostic:kotlinx.coroutines.flow.StateFlow<String?> = parseDiagnostic
   private val cacheDir: File
     get() = File(context.filesDir, "lyrics_cache").apply { if (!exists()) mkdirs() }
 
@@ -61,7 +63,7 @@ class LyricRepository(private val context: Context) {
       } else {
         com.aura.lyrics.parser.LrcParser.parse(rawContent, sourceType)
       }
-    if (parsed.rawFormat == "TTML") return parsed
+    if (parsed.rawFormat == "TTML") { parsed.parseError?.let { parseDiagnostic.value=it }; return parsed }
     return parsed.copy(lines = com.aura.lyrics.parser.AmllLyricOptimizer.optimizeLyricLines(parsed.lines))
   }
 
