@@ -32,12 +32,16 @@ import com.kyant.backdrop.catalog.components.LiquidButton
   }
 }
 @Composable fun AccountPage(qqName:String,openQq:()->Unit,plugins:()->Unit){
-  val handler=LocalUriHandler.current; val s=LocalAuraStrings.current
+  val handler=LocalUriHandler.current; val ctx=LocalContext.current; val s=LocalAuraStrings.current
   val title=copy("音乐账号","Music accounts","音楽アカウント"); var failed by remember { mutableStateOf(false) }
   LargeTitleScaffold(title,rememberLazyListState(),contentPadding=PaddingValues(18.dp,16.dp,18.dp,180.dp)){
     item { Text(title,style=MaterialTheme.typography.displaySmall) }
     items(CloudService.entries.toList()){ p -> Entry(p.label,if(p==CloudService.QQ) qqName.ifBlank { copy("登录与管理","Sign in and manage","ログインと管理") } else copy("前往官方服务 · 不向 Aura 共享登录状态","Open official service · session not shared with Aura","公式サービスで管理 · Aura とは未連携")) {
-      if(p==CloudService.QQ) openQq() else failed=runCatching { handler.openUri(p.official) }.isFailure
+      if(p==CloudService.QQ) openQq() else failed=runCatching {
+        val app=when(p){ CloudService.NETEASE->"com.netease.cloudmusic"; CloudService.KUGOU->"com.kugou.android.lite"; CloudService.APPLE->"com.apple.android.music"; else->null }
+        val intent=app?.let { ctx.packageManager.getLaunchIntentForPackage(it) }
+        if(intent!=null) ctx.startActivity(intent) else handler.openUri(p.official)
+      }.isFailure
     } }
     if(failed) item { Text(copy("未找到可打开此链接的应用","No app can open this link","リンクを開けません")) }
     item { TextButton(plugins){Text(s.pluginMgrTitle)} }

@@ -235,6 +235,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
   val localCounts = playlistDao.observeCounts("LOCAL").browseState()
   fun renamePlaylist(id:String,name:String) { if(name.isNotBlank()) viewModelScope.launch(safeHandler) { playlistDao.rename(id,name.trim().take(200)) } }
   val localPlaylists = playlistDao.observeBySource(com.aura.music.data.TrackSourceType.LOCAL).browseState()
+  fun allPlaylistMembers(id:String) = playlistDao.observeTracksInPlaylist(id)
   fun browseMembers(id: String, source: String) = playlistDao.observeMembers(id, source).catch { e ->
     android.util.Log.e("AuraBrowse", "Playlist query failed", e); emit(emptyList())
   }

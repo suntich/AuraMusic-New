@@ -1,7 +1,7 @@
 name: Player release and lint validation
 on:
   push:
-    paths: ["core/liquidglass/**", "core/lyrics-ttml/**", "gradle/libs.versions.toml", ".github/workflows/player-validation.yml"]
+    paths: ["app/**", "core/liquidglass/**", "core/lyrics-ttml/**", "gradle/libs.versions.toml", ".github/workflows/player-validation.yml"]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -28,6 +28,9 @@ jobs:
           keytool -genkeypair -keystore "$KEYSTORE_PATH" -storepass validation -keypass validation -alias upload -dname CN=Validation -keyalg RSA -validity 2
           set -o pipefail
           ./gradlew ${{ matrix.task }} --console=plain 2>&1 | tee "$RUNNER_TEMP/validation.log" || {
+            if [ -f app/build/reports/lint-results-debug.xml ]; then
+              python3 -c 'import xml.etree.ElementTree as x; print("\n".join("::error::"+i.get("message","")+" @ "+str(i.find("location").attrib) for i in x.parse("app/build/reports/lint-results-debug.xml").iter("issue") if i.get("severity")=="Error"))'
+            fi
             tail -55 "$RUNNER_TEMP/validation.log" | while IFS= read -r line; do echo "::notice::$line"; done
             grep -E '(^e:|requires |[Ee]rror:|What went wrong|^   >)' "$RUNNER_TEMP/validation.log" | head -30 | while read -r line; do echo "::error::$line"; done
             exit 1

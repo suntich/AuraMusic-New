@@ -73,7 +73,7 @@ import kotlinx.serialization.Serializable
 @Serializable object HomeRoute
 @Serializable object LibraryRoute
 @Serializable object CloudRoute
-@Serializable data class BrowseDetailRoute(val kind: String, val key: String, val cloud: Boolean)
+@Serializable data class BrowseDetailRoute(val kind: String, val key: String, val cloud: Boolean, val allSources:Boolean=false)
 @Serializable object SearchRoute
 @Serializable object AccountRoute
 @Serializable object SettingsRoute
@@ -229,6 +229,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
 
       val showBottomDock =
         !showNowPlaying &&
+          !currentRoute.contains("AccountRoute") && !currentRoute.contains("SettingsRoute") &&
           !currentRoute.contains("AiSettingsRoute") &&
           !currentRoute.contains("LyricCustomizationRoute") &&
           !currentRoute.contains("PluginManagerRoute") &&
@@ -299,9 +300,9 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
               composable<BrowseDetailRoute> { entry ->
                 val arg = entry.toRoute<BrowseDetailRoute>()
                 val collection = if(arg.cloud) online else local
-                val members = if(arg.kind == "playlist") remember(arg) { viewModel.browseMembers(arg.key, if(arg.cloud) "ONLINE" else "LOCAL") }.collectAsStateWithLifecycle(initialValue=emptyList()).value
+                val members = if(arg.kind == "playlist") remember(arg) { if(arg.allSources) viewModel.allPlaylistMembers(arg.key) else viewModel.browseMembers(arg.key, if(arg.cloud) "ONLINE" else "LOCAL") }.collectAsStateWithLifecycle(initialValue=emptyList()).value
                   else remember(arg,collection) { collection.filter { if(arg.kind == "album") it.albumKey==arg.key else it.artist==arg.key } }
-                val name = when(arg.kind) { "playlist" -> (if(arg.cloud) cloudLists else localLists).firstOrNull { it.id==arg.key }?.name.orEmpty(); "album" -> members.firstOrNull()?.album.orEmpty(); else -> arg.key }
+                val name = when(arg.kind) { "playlist" -> (if(arg.allSources) playlists else if(arg.cloud) cloudLists else localLists).firstOrNull { it.id==arg.key }?.name.orEmpty(); "album" -> members.firstOrNull()?.album.orEmpty(); else -> arg.key }
                 var creator by rememberSaveable { mutableStateOf(false) }
                 BrowseDetail(arg.kind,name,members,isDark,playbackState.currentTrack?.id,playbackState.isPlaying,
                   {kind,key->navController.navigate(BrowseDetailRoute(kind,key,arg.cloud))},viewModel::playTrackList,
@@ -355,7 +356,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                 var creator by rememberSaveable { mutableStateOf(false) }
                 PersonalPage(meListState,if(qqSession.isLoggedIn) qqSession.nickname.ifBlank { "QQ Music" } else "",playlists,playLog,tracks,
                   {navController.navigate(SettingsRoute)}, {navController.navigate(AccountRoute)}, {creator=true},
-                  {id->navController.navigate(BrowseDetailRoute("playlist",id,cloudLists.any { it.id==id } && localLists.none { it.id==id }))},
+                  {id->navController.navigate(BrowseDetailRoute("playlist",id,cloudLists.any { it.id==id } && localLists.none { it.id==id },allSources=true))},
                   {id,name->viewModel.importOrPlayQqPlaylist(com.aura.music.qq.QqPlaylistSummary(id,name,0,""),false)})
                 if(creator) com.aura.music.ui.library.AiPlaylistCreatorSheet(local,activeAiLabel,isGeneratingPlaylist,isDark,
                   {name,ids->viewModel.createPlaylist(name,ids);creator=false},{prompt,count->viewModel.generateAndSaveAiPlaylist(prompt,count){creator=false}},{creator=false})
