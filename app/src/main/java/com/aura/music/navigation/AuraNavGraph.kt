@@ -75,6 +75,8 @@ import kotlinx.serialization.Serializable
 @Serializable object CloudRoute
 @Serializable data class BrowseDetailRoute(val kind: String, val key: String, val cloud: Boolean)
 @Serializable object SearchRoute
+@Serializable object AccountRoute
+@Serializable object SettingsRoute
 @Serializable object MeRoute
 @Serializable object AiSettingsRoute
 @Serializable object LyricCustomizationRoute
@@ -291,7 +293,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   {kind,key->navController.navigate(BrowseDetailRoute(kind,key,false))})
               }
               composable<CloudRoute> {
-                CloudPage(online,playLog,cloudLists,rememberLazyListState(),{navController.navigate(PluginManagerRoute)},
+                CloudPage(online,playLog,cloudLists,rememberLazyListState(),{navController.navigate(AccountRoute)},
                   {kind,key->navController.navigate(BrowseDetailRoute(kind,key,true))},viewModel::playTrackList)
               }
               composable<BrowseDetailRoute> { entry ->
@@ -346,7 +348,19 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                 BrowseSearch(history,viewModel::recordSearch,local, online, searchListState,isDark,{searchFocused=it},viewModel::playTrackList,
                   {kind,key,cloud->navController.navigate(BrowseDetailRoute(kind,key,cloud))})
               }
+              composable<AccountRoute> {
+                AccountPage(if(qqSession.isLoggedIn) qqSession.nickname.ifBlank { "QQ Music" } else "",{showQqMusicSheet=true},{navController.navigate(PluginManagerRoute)})
+              }
               composable<MeRoute> {
+                var creator by rememberSaveable { mutableStateOf(false) }
+                PersonalPage(meListState,if(qqSession.isLoggedIn) qqSession.nickname.ifBlank { "QQ Music" } else "",playlists,playLog,tracks,
+                  {navController.navigate(SettingsRoute)}, {navController.navigate(AccountRoute)}, {creator=true},
+                  {id->navController.navigate(BrowseDetailRoute("playlist",id,cloudLists.any { it.id==id } && localLists.none { it.id==id }))},
+                  {id,name->viewModel.importOrPlayQqPlaylist(com.aura.music.qq.QqPlaylistSummary(id,name,0,""),false)})
+                if(creator) com.aura.music.ui.library.AiPlaylistCreatorSheet(local,activeAiLabel,isGeneratingPlaylist,isDark,
+                  {name,ids->viewModel.createPlaylist(name,ids);creator=false},{prompt,count->viewModel.generateAndSaveAiPlaylist(prompt,count){creator=false}},{creator=false})
+              }
+              composable<SettingsRoute> {
                 SettingsScreen(
                   lastLyricDiagnostic=viewModel.lyricRepository.lastParseDiagnostic.collectAsStateWithLifecycle().value,
                   quality=playbackState.audioQuality, onQuality=viewModel::setPlaybackAudioQuality, onTransition=viewModel::setTransitionMode,
@@ -359,7 +373,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   cachedAnimatedAlbumsCount = albums.count { !it.animatedCoverPath.isNullOrBlank() },
                   animatedCacheSizeMb = viewModel.getAnimatedCacheSizeMb(),
                   isDarkTheme = isDark,
-                  listState = meListState,
+                  listState = rememberLazyListState(),
                   onSetLanguage = viewModel::setAppLanguage,
                   onSetAppearance = viewModel::setAppearanceMode,
                   onSetCoverStyle = viewModel::setCoverStyle,

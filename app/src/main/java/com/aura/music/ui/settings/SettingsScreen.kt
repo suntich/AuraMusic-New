@@ -186,19 +186,20 @@ fun SettingsScreen(
     "comments" to listOf("Cookie","QQ"),"language" to AppLanguage.entries.map { it.nativeName },"about" to listOf("AMLL","Kyant","AGPL"))
   val wide=androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 840
   val detail=panel.ifEmpty { if(wide) "appearance" else "" }
-  val pageTitle=panels.firstOrNull { it.first==detail }?.second ?: s.navMe
+  val pageTitle=panels.firstOrNull { it.first==detail }?.second ?: s.settingsTitle
   androidx.activity.compose.BackHandler(panel.isNotEmpty()) { panel="" }
   val directory: @Composable () -> Unit = {
-      InsetGroupedList(isDarkTheme) {
+      Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
         OutlinedTextField(value=query,onValueChange={query=it.take(120)},singleLine=true,label={Text(s.searchTitle)},
-          modifier=Modifier.fillMaxWidth().padding(12.dp).liquidGlass())
+          modifier=Modifier.fillMaxWidth(),shape=androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
         val icons=listOf(Icons.Rounded.Palette, Icons.Rounded.GraphicEq, Icons.Rounded.Lyrics, Icons.Rounded.CleaningServices,
           Icons.Rounded.Extension, Icons.Rounded.Psychology, Icons.Rounded.Forum, Icons.Rounded.Language, Icons.Rounded.Tune)
         panels.forEachIndexed { i,(key,label) ->
           val hit=(listOf(label)+index[key].orEmpty()).firstOrNull { it.contains(query.trim(),ignoreCase=true) } ?: return@forEachIndexed
           val value=when(key) { "language"->settings.appLanguage.nativeName; "appearance"->settings.appearanceMode.localizedTitle(s); "play"->quality.localizedTitle(s); "plugins"->pluginCount.toString(); "ai"->settings.activeAiProfile?.name.orEmpty(); "about"->com.example.BuildConfig.VERSION_NAME; else->"" }
+          androidx.compose.material3.Surface(shape=androidx.compose.foundation.shape.RoundedCornerShape(20.dp),color=MaterialTheme.colorScheme.surfaceContainer) {
           SettingsRow(icons[i],accent,label,if(query.isBlank() || hit==label) "" else hit,fg, onClick={ when(key) { "plugins"->onOpenPluginManager(); "ai"->onOpenAiSettings(); else->panel=key } },badgeText=value)
-          if(i<panels.lastIndex) HairlineDivider(fg)
+          }
         }
       }
     }

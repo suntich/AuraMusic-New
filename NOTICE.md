@@ -8,3 +8,5 @@ No new third-party dependency, binary, model weights, or source was incorporated
 
 - Optical sampling: Kyant [AndroidLiquidGlass / Backdrop](https://github.com/Kyant0/AndroidLiquidGlass), Apache-2.0. High-level controls in AuraMusic use Compose gestures.
 - TTML interoperability and design reference: [AMLL](https://github.com/amll-dev/applemusic-like-lyrics), AGPL-3.0-only. The Android player uses its native XML adapter and native Compose renderer, not a bundled copy of the web packages.
+
+The personal-page action uses the unmodified LiquidButton, InteractiveHighlight and DragGestureInspector catalog files from Kyant0/AndroidLiquidGlass 2.0.2 (commit e09a0cb02de6d566c9de0070fcd3329d759ea005). Source and upstream Apache-2.0 license: core/liquidglass/src/main/java/com/kyant/backdrop/catalog/. Accessibility fallback is selected by the caller, not a fork of the effect.
