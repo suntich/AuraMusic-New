@@ -138,24 +138,24 @@ fun Modifier.liquidGlass(
   val glass = LocalGlassStyle.current
   val density = LocalDensity.current
   val blurPx = with(density) { glass.blurRadius.toPx() }
+  val tier = glass.tier(Build.VERSION.SDK_INT,activeBackdrop!=null)
   val canUseBackdrop =
-    !glass.reduced && activeBackdrop != null &&
-      Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+    tier != OpticalTier.SOLID &&
       (shape is CornerBasedShape || shape is com.kyant.shapes.RoundedRectangularShape)
 
   if (canUseBackdrop) {
     val canUseLens =
-      Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+      tier == OpticalTier.LENS &&
         style.enableLens &&
         glass.lensStrength > 0f
     val refractionHeightPx = glass.lensStrength.coerceIn(4f, 44f)
     val refractionAmountPx = (glass.lensStrength * 1.85f).coerceIn(8f, 64f)
     val highlightAngle = (45f + tilt.x * 22f + (scrollOffset * 0.02f) % 18f).coerceIn(10f, 80f)
     val highlight =
-      remember(style.isDarkBehind, style.rimHighlightColor, highlightAngle) {
+      remember(glass.highlightAlpha, style.isDarkBehind, style.rimHighlightColor, highlightAngle) {
         Highlight(
           width = 0.75.dp,
-          alpha = if (style.isDarkBehind) 0.58f else 0.88f,
+          alpha = glass.highlightAlpha,
           style =
             HighlightStyle.Default(
               color = style.rimHighlightColor.copy(alpha = 0.68f),
@@ -178,7 +178,8 @@ fun Modifier.liquidGlass(
       backdrop = requireNotNull(activeBackdrop),
       shape = { shape },
       effects = {
-        if (Build.VERSION.SDK_INT >= 33) vibrancy()
+        try {
+        if (tier == OpticalTier.LENS) vibrancy()
         if (blurPx > 0f) {
           blur(blurPx)
         }
@@ -187,8 +188,13 @@ fun Modifier.liquidGlass(
             refractionHeight = refractionHeightPx,
             refractionAmount = refractionAmountPx,
             depthEffect = true,
-            chromaticAberration = style.dispersionPx > 0f,
+            chromaticAberration = style.dispersionPx * glass.dispersion > 0f,
           )
+        }
+        } catch (_: RuntimeException) {
+          // A driver may reject the runtime shader even on a supported SDK.
+          renderEffect=null; padding=0f
+          if(blurPx>0f) try { blur(blurPx) } catch (_: RuntimeException) { renderEffect=null; padding=0f }
         }
       },
       highlight = { highlight },

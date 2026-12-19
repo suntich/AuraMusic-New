@@ -60,3 +60,7 @@
 ## P1 已进入：1.1 根因与 1.2 根采样边界
 - 用户指示 P0 后进入 P1。已重读 PLAN P1 和通用验收、PROGRESS P0 记录。七项诊断、文件定位、风险及回滚见 `docs/design/p1-glass-audit.md`。
 - `LiquidGlassHost` 提供独立场景层与同级控件，禁止录制中的场景读取自身源；根 dock 迁入，仍保留页面与弹窗迁移边界。`GlassHostTest` 检查无自引用及重组时源身份稳定，不是 GPU 像素测试。完整 P1、真机视觉和性能未验收。
+
+## P1 续：弹窗采样与材质端点
+- 重读 PLAN P1、全局令牌、验收与 PROGRESS P0/P1。`GlassSheet` 原先记录纯底色，替换为仅跨独立窗口使用的场景源；半高层采样宿主，自己的已绘制内容另录一层供其子菜单使用，禁止行内回读。菜单/确认框继承窗口源。保持展开 sheet 的实底阅读模式、Kit 目录原件和 Modal 的返回/焦点行为。可独立回退本提交；跨 Window 坐标在特殊设备仍需实测。
+- 共用 liquidGlass 材质改为 .04–.55 着色、2–24dp 模糊、有界非零透镜端点；有源且 API33+ 折射，31–32 blur，低版本/无源/降低效果走降级。通用 effects 构造被驱动拒绝时清除失效 RenderEffect 后尝试 blur。GlassStyleTest 添加六档 SDK、无源和端点断言，不替代 GPU 观感测试。Kyant catalog 原件未修改，不宣称其内置参数全部受 Aura 滑杆控制。

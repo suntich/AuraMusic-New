@@ -6,13 +6,22 @@ import androidx.compose.ui.unit.dp
 
 fun glassLevel(raw: Float): Float = if (raw.isFinite()) raw.coerceIn(0f, 1f) else 0.5f
 
-class GlassStyle private constructor(val tintAlpha: Float, val blurRadius: Dp, val lensStrength: Float, val reduced: Boolean) {
+enum class OpticalTier { SOLID, BLUR, LENS }
+
+class GlassStyle private constructor(val tintAlpha: Float, val blurRadius: Dp, val lensStrength: Float,
+  val highlightAlpha:Float, val dispersion:Float, val reduced: Boolean) {
+  fun tier(sdk:Int, hasSource:Boolean) = when {
+    reduced || !hasSource || sdk < 31 -> OpticalTier.SOLID
+    sdk < 33 -> OpticalTier.BLUR
+    else -> OpticalTier.LENS
+  }
   companion object {
     fun resolve(level: Float, reduceTransparency: Boolean, reduceMotion: Boolean): GlassStyle {
       val t = glassLevel(level)
-      return GlassStyle(if (reduceTransparency) 1f else 0.16f + 0.84f * t,
-        if (reduceTransparency || reduceMotion) 0.dp else (6f + 14f * t).dp,
-        if (reduceTransparency || reduceMotion) 0f else 16f * (1f - t), reduceTransparency || reduceMotion)
+      val reduced = reduceTransparency || reduceMotion
+      return GlassStyle(if(reduceTransparency) 1f else .04f + .51f*t,
+        if(reduced) 0.dp else (2f+22f*t).dp,
+        if(reduced) 0f else 16f*(1f-.65f*t), .7f-.25f*t, if(reduced) 0f else 1f-.65f*t,reduced)
     }
   }
 }

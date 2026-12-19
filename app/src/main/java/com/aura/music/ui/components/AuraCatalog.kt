@@ -93,13 +93,13 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
   val expanded = state.currentValue == SheetValue.Expanded
   val shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
   val surface = MaterialTheme.colorScheme.surface
+  val behind=LocalWindowBackdrop.current ?: LocalLiquidBackdrop.current
   ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, shape = shape, containerColor = Color.Transparent, dragHandle = null) {
     val ownBackdrop = rememberLayerBackdrop()
     Box(Modifier.fillMaxWidth().padding(horizontal = if (expanded) 0.dp else 8.dp).clip(shape)) {
-      Box(Modifier.matchParentSize().layerBackdrop(ownBackdrop).background(surface))
-      val coating = if (expanded) Modifier.background(surface) else Modifier.liquidGlass(LiquidGlassStyle(tintColor = surface, isDarkBehind = dark), shape = shape, backdrop = ownBackdrop)
-      Column(Modifier.fillMaxWidth().then(coating).padding(16.dp)) {
-        CompositionLocalProvider(LocalLiquidBackdrop provides null) { content() }
+      val coating = if (expanded || behind==null) Modifier.background(surface) else Modifier.liquidGlass(LiquidGlassStyle(tintColor = surface, isDarkBehind = dark), shape = shape, backdrop = behind)
+      Column(Modifier.fillMaxWidth().layerBackdrop(ownBackdrop).then(coating).padding(16.dp)) {
+        CompositionLocalProvider(LocalLiquidBackdrop provides null,LocalWindowBackdrop provides ownBackdrop) { content() }
       }
     }
   }
@@ -116,10 +116,11 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 @Composable fun GlassDialog(onDismissRequest: () -> Unit, confirmButton: @Composable () -> Unit,
   modifier: Modifier = Modifier, title: @Composable () -> Unit, text: @Composable () -> Unit,
   dismissButton: (@Composable () -> Unit)? = null) {
+  val behind=LocalWindowBackdrop.current ?: LocalLiquidBackdrop.current
   androidx.compose.ui.window.Dialog(onDismissRequest) {
     val tint = MaterialTheme.colorScheme.surface
     Column(modifier.fillMaxWidth().liquidGlass(LiquidGlassStyle(tintColor=tint,
-      isDarkBehind=AdaptiveLuminance.isDarkColor(tint))).padding(20.dp), verticalArrangement=Arrangement.spacedBy(12.dp)) {
+      isDarkBehind=AdaptiveLuminance.isDarkColor(tint)),backdrop=behind).padding(20.dp), verticalArrangement=Arrangement.spacedBy(12.dp)) {
       title(); Box(Modifier.weight(1f,fill=false)) { text() }
       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End) { dismissButton?.invoke(); confirmButton() }
     }
