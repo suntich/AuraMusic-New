@@ -46,6 +46,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
                     var confirm by remember { mutableStateOf(false) }
                     var notice by remember { mutableStateOf(false) }
                     val style = LiquidGlassStyle(tintColor = MaterialTheme.colorScheme.surface, isDarkBehind = dark)
+                    com.aura.music.diagnostics.FrameBadge(60,0)
                     SectionHeader(s.libraryTitle, { sheet = true })
                     GlassTabBar(listOf(DockNavItem("home", s.navHome, Icons.Rounded.Home, "gallery_home")), "home", {}, false, style, DeviceTilt(), 0f)
                     GlassMiniPlayer(MiniPlayerDockState(s.albumDetailTitle, s.artistFieldLabel, false, 0.5f, 0f), style, DeviceTilt(), 0f,

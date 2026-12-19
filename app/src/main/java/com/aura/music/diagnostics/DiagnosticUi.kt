@@ -49,3 +49,10 @@ import kotlinx.coroutines.launch
     if(clear) AlertDialog(onDismissRequest={clear=false},title={Text(stringResource(R.string.diag_clear))},text={Text(stringResource(R.string.diag_confirm))},confirmButton={TextButton({clear=false;action { Diagnostics.clear(c);crash="" }}){Text(stringResource(android.R.string.ok))}},dismissButton={TextButton({clear=false}){Text(stringResource(android.R.string.cancel))}})
   }
 }
+
+@Composable internal fun FrameBadge(fps:Int, jank:Long, modifier:Modifier=Modifier) {
+  Surface(modifier,shape=MaterialTheme.shapes.small){Text(stringResource(R.string.diag_fps,fps,jank))}
+}
+
+@androidx.compose.ui.tooling.preview.Preview(fontScale=1.3f,showBackground=true)
+@Composable private fun FrameBadgePreview(){MaterialTheme { FrameBadge(60,0) }}

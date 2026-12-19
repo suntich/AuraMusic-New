@@ -194,6 +194,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
 
   private val safeHandler =
     CoroutineExceptionHandler { _, throwable ->
+      if(throwable !is CancellationException) com.aura.music.diagnostics.Diagnostics.events.record(com.aura.music.diagnostics.Event.FAILURE)
       _isScanning.value = false
       _scanDetail.value = ""
       _isSearchingManualLyrics.value = false

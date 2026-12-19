@@ -27,18 +27,22 @@ object Diagnostics {
     Thread.setDefaultUncaughtExceptionHandler { thread, error ->
       try {
         if (crashing.compareAndSet(false,true)) writer.submit {
-          events.record(Event.FAILURE)
-          val file = AtomicFile(report(c)); val out = file.startWrite()
-          try {
-            val text = buildString {
-              appendLine("${System.currentTimeMillis()} ERROR ${Build.MODEL} Android ${Build.VERSION.SDK_INT} ${BuildConfig.VERSION_NAME} ${BuildConfig.REVISION}")
-              append(safeTrace(error)); events.lines.value.forEach { appendLine(it) }
-            }; out.write(text.toByteArray()); file.finishWrite(out); marker(c).createNewFile()
-          } catch(t: Throwable) { file.failWrite(out); throw t }
+          capture(c,error)
         }.get(1200,TimeUnit.MILLISECONDS)
       } catch (_: Throwable) { /* Crash capture must not prevent the OS crash handler. */ }
       finally { previous.uncaughtException(thread,error) }
     }
+  }
+  /** Worker-thread only: no arbitrary exception messages enter this file. */
+  internal fun capture(c:Context,error:Throwable) {
+    events.record(Event.FAILURE)
+    val file = AtomicFile(report(c)); val out = file.startWrite()
+    try {
+      val text = buildString {
+        appendLine("${System.currentTimeMillis()} ERROR ${Build.MODEL} Android ${Build.VERSION.SDK_INT} ${BuildConfig.VERSION_NAME} ${BuildConfig.REVISION}")
+        append(safeTrace(error)); events.lines.value.forEach { appendLine(it) }
+      }; out.write(text.toByteArray()); file.finishWrite(out); marker(c).createNewFile()
+    } catch(t: Throwable) { file.failWrite(out); throw t }
   }
   suspend fun pending(c: Context) = withContext(Dispatchers.IO) { marker(c).isFile && report(c).isFile }
   suspend fun acknowledge(c: Context) = withContext(Dispatchers.IO) { marker(c).delete() }
@@ -49,8 +53,7 @@ object Diagnostics {
     for (f in listOf(report(c),marker(c), File(c.cacheDir,"diagnostic-share/aura.zip"))) check(!f.exists() || f.delete())
     events.clear()
   }
-  suspend fun share(c: Context) {
-    val uri = withContext(Dispatchers.IO) {
+  internal suspend fun archive(c:Context) = withContext(Dispatchers.IO) {
       val dir = File(c.cacheDir,"diagnostic-share"); check(dir.isDirectory || dir.mkdirs())
       val archive = File(dir,"aura.zip")
       ZipOutputStream(archive.outputStream()).use { zip ->
@@ -58,8 +61,10 @@ object Diagnostics {
         if(crash.isNotBlank()){ zip.putNextEntry(ZipEntry("last-crash.txt"));zip.write(crash.toByteArray());zip.closeEntry() }
         zip.putNextEntry(ZipEntry("events.txt"));zip.write(events.lines.value.joinToString("\n").toByteArray());zip.closeEntry()
       }
-      FileProvider.getUriForFile(c,"${c.packageName}.diagnostics",archive)
-    }
+      archive
+  }
+  suspend fun share(c: Context) {
+    val uri = withContext(Dispatchers.IO) { FileProvider.getUriForFile(c,"${c.packageName}.diagnostics",archive(c)) }
     val send=Intent(Intent.ACTION_SEND).setType("application/zip").putExtra(Intent.EXTRA_STREAM,uri)
       .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     send.clipData=android.content.ClipData.newRawUri("diagnostics",uri)

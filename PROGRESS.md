@@ -49,3 +49,9 @@
 - 保持 com.aistudio.auramusic.xkmqzp，不加 suffix。debug 使用根目录公开的测试专用 PKCS12，显式关闭 R8；正式签名保持独立。证书 SHA-256：fed9626f03e0e6ea239d526badd0bacfd7bc3bd4010a9ab164663ae874570fe3。
 - 移除三个工作流临时生成 debug keystore 的步骤；Debug APK 上传前由 apksigner 校验证书。旧 CI 临时签名无法用新证书覆盖，不能以卸载作为无损迁移；先备份。之后更新还须满足 Android 版本号等安装条件。固定密钥是公开测试材料，绝不可用于发布或作为可信身份。
 - 重读 PLAN 的 P0、通用完成定义及 PROGRESS 的 P0 评估。当前阶段未完成，P0.4 起仍待实施。真机跨版本保留数据未确认。
+
+## P0.4–0.7：诊断链路与验收
+- 根因：Application 没有保存未捕获异常；JankStats 以前只输出 logcat；关于页缺构建标识。现有入口、DataStore 键、数据库及 release 签名不改。回滚范围限于 diagnostics、启动安装点、调试设置/资源、构建字段与测试。
+- `Diagnostics` 保留旧崩溃处理器，独立 IO 线程有界等待后必定转交系统；私有 noBackupFilesDir 存原子报告与提示标记，仅手动导出，经受限 FileProvider 分享。日志使用枚举事件和最近 200 条环形语义，不接收自由文本；堆栈保留异常类型、方法与行号，不导出可能含口令/路径的 message 或源文件名。不捕获 native tombstone、ANR 或系统强杀。
+- 调试目录：日志等级、搜索、确认清除、导出；实验开关默认关，分别控制慢帧采样与不接收手势的 FPS/JankStats 浮层（每秒刷新，不宣称为硬件 dropped-buffer 计数）。帧率 badge 有 Preview 与 gallery 条目。上次异常提示可直接分享；关于页展示版本、revision、UTC、CI run。未重排非调试页面。
+- `DiagnosticsTest` 验证容量/清除/嵌套异常脱敏；`DiagnosticStorageTest` 验证写入/确认/ZIP/清除及开关隔离。CI 启动脚本额外验证同签 APK 重装后私有探针文件仍存在，不以此声称异签 APK 可覆盖。真机分享目标、字体放大后完整布局、低存储与厂商系统杀进程未确认。

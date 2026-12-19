@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
           val record by remember { flag(DebugFlag.RECORD_JANK) }.collectAsStateWithLifecycle(initialValue=false)
           SideEffect { recording=record }
           if(overlay){ val sample by frames.collectAsStateWithLifecycle()
-            Surface(Modifier.align(Alignment.TopEnd).statusBarsPadding(),shape=MaterialTheme.shapes.small){ Text(stringResource(R.string.diag_fps,sample.first,sample.second)) }
+            FrameBadge(sample.first,sample.second,Modifier.align(Alignment.TopEnd).statusBarsPadding())
           }
         }
       }
