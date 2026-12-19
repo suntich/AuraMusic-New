@@ -50,12 +50,14 @@ object Diagnostics {
     val file = report(c); if(file.isFile && file.length() in 1..512_000) file.readText() else ""
   }
   suspend fun clear(c: Context) = withContext(Dispatchers.IO) {
-    for (f in listOf(report(c),marker(c), File(c.cacheDir,"diagnostic-share/aura.zip"))) check(!f.exists() || f.delete())
+    for (f in listOf(report(c),marker(c)) + File(c.cacheDir,"diagnostic-share").listFiles().orEmpty().filter { it.isFile }) check(!f.exists() || f.delete())
     events.clear()
   }
   internal suspend fun archive(c:Context) = withContext(Dispatchers.IO) {
       val dir = File(c.cacheDir,"diagnostic-share"); check(dir.isDirectory || dir.mkdirs())
-      val archive = File(dir,"aura.zip")
+      // A grant for an earlier export must never expose a later crash report.
+      dir.listFiles().orEmpty().filter { it.isFile }.sortedByDescending { it.lastModified() }.drop(3).forEach { it.delete() }
+      val archive = File.createTempFile("aura-", ".zip", dir)
       ZipOutputStream(archive.outputStream()).use { zip ->
         val crash=last(c)
         if(crash.isNotBlank()){ zip.putNextEntry(ZipEntry("last-crash.txt"));zip.write(crash.toByteArray());zip.closeEntry() }

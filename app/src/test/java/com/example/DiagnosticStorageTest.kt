@@ -25,7 +25,8 @@ class DiagnosticStorageTest {
       val report=zip.getInputStream(zip.getEntry("last-crash.txt")).bufferedReader().readText()
       assertTrue(report.contains("IllegalArgumentException"));assertFalse(report.contains("secret"))
     }
-    Diagnostics.clear(c);assertEquals("",Diagnostics.last(c));assertFalse(exported.exists())
+    val nextExport=Diagnostics.archive(c);assertNotEquals(exported,nextExport)
+    Diagnostics.clear(c);assertFalse(nextExport.exists());assertEquals("",Diagnostics.last(c));assertFalse(exported.exists())
   }
   @Test fun independentFlagsRemainOffUntilEnabled() = runBlocking {
     val c=ApplicationProvider.getApplicationContext<Context>();assertFalse(c.flag(DebugFlag.RECORD_JANK).first());c.setFlag(DebugFlag.FRAME_OVERLAY,true)
