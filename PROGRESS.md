@@ -68,3 +68,4 @@
 ## P2 续：独立搜索与迷你播放器交互
 - 重读 PLAN P2、P1 审计与 PROGRESS。根因：展开态将含 search 的全数组传给光学栏；迷你播放器只暴露点按，先前设备测试还把 search 当横拖终点。四标签与搜索现在分开；搜索选中时不错误高亮主页，左右滑释放触发前/后曲，新增独立偏好（默认开启，不改旧键）。上拉由指针距离驱动整个真实 Now Playing 层的 graphicsLayer，松开提交或回弹；原下拉关闭与播放按钮保留。减少效果时不做跟手拉伸。
 - 手势和播放设置改动与 P1 材质独立提交，可按提交回滚。设备验证改为直接安装两个 APK 后跑 instrumentation，以便在卸载前取截图并上传原始结果。GlassSamplingTest 用不可直接看见的记录层切换红/蓝来区分真正采样与表面纯色；BrowseDockTest 保留横拖、30 次收展和 50 次目的地点击。该测试不等价于全部导航栈/真实手感验收。封面共享元素、目录控件滑杆一致性、10000 首帧耗仍需专项验证。
+- P2.3 点按展开/收起时用 Compose SharedTransitionLayout + sharedElement 按 track ID 配对真实的 mini 和 cover hero；跟手拖动与降低动效不叠加共享动画。P1 资料库分类改为独立记录文字轨道、移动透镜采样该轨道的 GlassSegmentedControl，支持点按、拖动、Role.Tab、RTL 与大字体横向容器，并加入 gallery。未改变库过滤/排序键。

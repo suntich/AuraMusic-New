@@ -498,14 +498,18 @@ fun LibraryScreen(
       // 4. 分类入口网格（在线模式自动隐藏文件夹）
       headerItemCount++
       item(key = "category_grid", contentType = "categories") {
-        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-          visibleCategories.filterNot { it==LibraryCategory.PLAYLISTS }.forEach { cat ->
-            val label=when(cat) { LibraryCategory.ALL->s.statTracks; LibraryCategory.ALBUMS->s.catAlbums; LibraryCategory.ARTISTS->s.catArtists; LibraryCategory.GENRES->s.catGenres; else->s.catFolders }
-            androidx.compose.material3.FilterChip(!recentOnly && selectedCategory==cat,{
-              recentOnly=false; selectedCategory=cat; selectedFilterValue=null; selectedAlbumKey=null; selectedPlaylistId=null;onSelectPlaylist(null)
-            },label={Text(label)},modifier=Modifier.testTag("category_${cat.name}"))
+        val categories=visibleCategories.filterNot { it==LibraryCategory.PLAYLISTS }
+        val labels=categories.map { cat-> when(cat){LibraryCategory.ALL->s.statTracks;LibraryCategory.ALBUMS->s.catAlbums;LibraryCategory.ARTISTS->s.catArtists;LibraryCategory.GENRES->s.catGenres;else->s.catFolders} } + s.recentAdded
+        val selected=if(recentOnly) categories.size else categories.indexOf(selectedCategory)
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+          val cell=maxOf(maxWidth/labels.size,68.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale)
+          Row(Modifier.horizontalScroll(rememberScrollState())) {
+            com.aura.liquidglass.GlassSegmentedControl(labels,selected,{ i ->
+              recentOnly=i==categories.size;selectedCategory=categories.getOrNull(i) ?: LibraryCategory.ALL
+              selectedFilterValue=null;selectedAlbumKey=null;selectedPlaylistId=null;onSelectPlaylist(null)
+              if(recentOnly) sortOption=LibrarySortOption.ADDED_AT_DESC
+            },Modifier.width(cell*labels.size),categories.map {"category_${it.name}"}+"category_recent")
           }
-          androidx.compose.material3.FilterChip(recentOnly,{ recentOnly=true; selectedCategory=LibraryCategory.ALL; selectedFilterValue=null;selectedAlbumKey=null; selectedPlaylistId=null; sortOption=LibrarySortOption.ADDED_AT_DESC },label={Text(s.recentAdded)})
         }
       }
 
