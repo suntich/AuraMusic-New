@@ -93,6 +93,15 @@ import kotlinx.serialization.Serializable
 @Serializable object AutoMixModelRoute
 @Serializable data class SongCommentsChatRoute(val trackId: String)
 
+/** Bottom tabs and Home shortcuts share a single save/restore policy. */
+internal fun androidx.navigation.NavHostController.openTopLevel(route: Any) {
+  navigate(route) {
+    popUpTo(HomeRoute) { saveState = true }
+    launchSingleTop = true
+    restoreState = true
+  }
+}
+
 @Composable
 fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
   val settings by viewModel.settingsState.collectAsStateWithLifecycle()
@@ -271,11 +280,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
 
       fun openAlbumInLibrary(albumKey: String) {
         pendingAlbumKeyForLibrary = albumKey
-        navController.navigate(LibraryRoute) {
-          popUpTo(HomeRoute) { saveState = true }
-          launchSingleTop = true
-          restoreState = true
-        }
+        navController.openTopLevel(LibraryRoute)
       }
 
       val activeAiLabel =
@@ -307,8 +312,8 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
             ) {
               composable<HomeRoute> {
                 BrowseHome(local, playLog, localLists, playbackState.currentTrack?.title,playbackState.currentTrack?.coverPath,isDark,homeListState,
-                  { showNowPlaying = true },viewModel::playTrackList,{navController.navigate(LibraryRoute)}, {navController.navigate(MeRoute)},
-                  {category->pendingCategory=category; navController.navigate(LibraryRoute)},
+                  { showNowPlaying = true },viewModel::playTrackList,{navController.openTopLevel(LibraryRoute)}, {navController.openTopLevel(MeRoute)},
+                  {category->pendingCategory=category; navController.openTopLevel(LibraryRoute)},
                   {kind,key->navController.navigate(BrowseDetailRoute(kind,key,false))})
               }
               composable<CloudRoute> {
@@ -625,11 +630,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                     "me" -> MeRoute
                     else -> HomeRoute
                   }
-                navController.navigate(route) {
-                  popUpTo(HomeRoute) { saveState = true }
-                  launchSingleTop = true
-                  restoreState = true
-                }
+                navController.openTopLevel(route)
               },
               swipeTracks=settings.swipeMiniTracks,onSkipPrevious=viewModel::skipPrevious,
               onExpandDrag={ pixels -> if(!settling){pull.floatValue=(pixels/viewport).coerceIn(0f,1f);if(!reduceNavigationMotion && pixels>0f)draggingPlayer=true} },
