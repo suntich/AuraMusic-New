@@ -397,6 +397,14 @@ class ExampleUnitTest {
     assertEquals("第二行", parsed.lines[1].translation)
   }
 
+  @Test fun camelotReadsFullAndEnharmonicKeysWithoutInventingCompatibility() {
+    val wheel=com.aura.automix.CamelotWheel
+    assertEquals("8B",wheel.normalizeKeyTag("C major"));assertEquals("8A",wheel.normalizeKeyTag("A minor"))
+    assertEquals("8A",wheel.normalizeKeyTag("Am"));assertEquals("11B",wheel.normalizeKeyTag("AM"))
+    assertEquals(wheel.normalizeKeyTag("C# min"),wheel.normalizeKeyTag("D♭ minor"))
+    assertFalse(wheel.isHarmonicCompatible("?","8B"));assertFalse(wheel.isHarmonicCompatible("13A","13A"))
+  }
+
   @Test
   fun autoMixPlanner_executesThreeTierFallbackChainWithClearDowngradeReasons() {
     fun track(id: String, album: String = "Album_$id") =

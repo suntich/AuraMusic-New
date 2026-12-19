@@ -191,8 +191,13 @@ data class ChatMessageEntity(
   val createdAtMs: Long = System.currentTimeMillis(),
 )
 
+data class ArtistIndexRow(val id:String,val artist:String,val splitArtistsPipe:String)
+
 @Dao
 interface TrackDao {
+  @Query("SELECT id, artist, splitArtistsPipe FROM tracks ORDER BY id LIMIT 256 OFFSET :offset")
+  suspend fun artistIndexPage(offset:Int):List<ArtistIndexRow>
+
   @Query("SELECT * FROM tracks ORDER BY addedAtMs DESC")
   fun observeAllTracks(): Flow<List<TrackEntity>>
 

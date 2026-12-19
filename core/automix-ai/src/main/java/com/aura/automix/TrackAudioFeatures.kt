@@ -42,27 +42,24 @@ object CamelotWheel {
     return if (isMajor) majorCamelot[idx] else minorCamelot[idx]
   }
 
-  fun normalizeKeyTag(rawKey: String?): String? {
-    if (rawKey.isNullOrBlank()) return null
-    val trimmed = rawKey.trim().uppercase()
-    if (Regex("""^(1[0-2]|[1-9])[AB]$""").matches(trimmed)) return trimmed
-    val rootMap =
-      mapOf(
-        "C" to 0, "C#" to 1, "DB" to 1, "D" to 2, "D#" to 3, "EB" to 3,
-        "E" to 4, "F" to 5, "F#" to 6, "GB" to 6, "G" to 7, "G#" to 8,
-        "AB" to 8, "A" to 9, "A#" to 10, "BB" to 10, "B" to 11,
-      )
-    val isMinor = trimmed.endsWith("M") || trimmed.contains("MIN")
-    val root = trimmed.replace("MIN", "").replace("MAJ", "").replace("M", "").trim()
-    val pc = rootMap[root] ?: return null
-    return fromPitchClass(pc, !isMinor)
+  private val wheelCode = Regex("""(?:1[0-2]|[1-9])[AB]""")
+  private val noteTag = Regex("""([A-Ga-g])([#♯b♭]?)\s*(major|minor|maj|min|m)?""",RegexOption.IGNORE_CASE)
+  fun normalizeKeyTag(rawKey:String?):String? {
+    val tag=rawKey?.trim() ?: return null
+    val code=tag.uppercase(java.util.Locale.ROOT)
+    if(wheelCode.matches(code))return code
+    val match=noteTag.matchEntire(tag) ?: return null
+    val (note,accidental,mode)=match.destructured
+    val natural=when(note.uppercase(java.util.Locale.ROOT)){"C"->0;"D"->2;"E"->4;"F"->5;"G"->7;"A"->9;else->11}
+    val shift=when(accidental){"#","♯"->1;""->0;else->-1}
+    return fromPitchClass(natural+shift, mode!="m" && !mode.startsWith("min",ignoreCase=true))
   }
 
   fun isHarmonicCompatible(keyA: String, keyB: String): Boolean {
-    val numA = keyA.dropLast(1).toIntOrNull() ?: return true
-    val modeA = keyA.lastOrNull() ?: return true
-    val numB = keyB.dropLast(1).toIntOrNull() ?: return true
-    val modeB = keyB.lastOrNull() ?: return true
+    val a=normalizeKeyTag(keyA) ?: return false
+    val b=normalizeKeyTag(keyB) ?: return false
+    val numA=a.dropLast(1).toInt(); val modeA=a.last()
+    val numB=b.dropLast(1).toInt(); val modeB=b.last()
     if (numA == numB) return true // Same key or relative major/minor (8A <-> 8B)
     if (modeA == modeB) {
       val diff = abs(numA - numB)

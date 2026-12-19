@@ -1636,9 +1636,14 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
       kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val protectedNames=whitelist.toSet()
         db.withTransaction {
-          trackDao.getAllSnapshot().forEach { t ->
+          var offset=0
+          while(true) {
+            val page=trackDao.artistIndexPage(offset); if(page.isEmpty()) break
+            offset+=page.size
+            page.forEach { t ->
             val names=SmartArtistSplitter.split(t.artist,delimiters,protectedNames,aliases).joinToString("|","|","|")
             if(names!=t.splitArtistsPipe) trackDao.updateArtistIndex(t.id,t.artist,names)
+            }
           }
         }
       }
