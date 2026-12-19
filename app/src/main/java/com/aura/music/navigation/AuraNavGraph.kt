@@ -398,6 +398,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   onSetCoverStyle = viewModel::setCoverStyle,
                   onSetAutoAnimatedArtwork = viewModel::setAutoAnimatedArtwork,
                   onSetGlassLevel = viewModel::setGlassLevel,
+                  onResetPanel = viewModel::resetSettingsPanel,
                   onSetReduceTransparency = viewModel::setReduceTransparency,
                   onHaptics=viewModel::setHaptics, onMiniSwipe=viewModel::setMiniSwipe,
                   onSetReduceMotion = viewModel::setReduceMotion,

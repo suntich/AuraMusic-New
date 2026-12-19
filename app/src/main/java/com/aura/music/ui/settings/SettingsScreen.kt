@@ -108,6 +108,7 @@ fun SettingsScreen(
   onSetAppearance: (AppearanceMode) -> Unit,
   onSetCoverStyle: (HalcyonCoverStyle) -> Unit,
   onSetAutoAnimatedArtwork: (Boolean) -> Unit,
+  onResetPanel:(com.aura.music.data.ResettablePanel)->Unit,
   onSetGlassLevel: (Float) -> Unit,
   onSetReduceTransparency: (Boolean) -> Unit,
   onSetReduceMotion: (Boolean) -> Unit,
@@ -172,6 +173,7 @@ fun SettingsScreen(
   }
   var neteaseCookieInput by remember(initialNeteaseCookie) { mutableStateOf(initialNeteaseCookie) }
   var qqCookieInput by remember(initialQqCommentCookie) { mutableStateOf(initialQqCommentCookie) }
+  var resetTarget by remember { mutableStateOf<com.aura.music.data.ResettablePanel?>(null) }
   var pendingClear by remember { mutableStateOf<String?>(null) }
   var showDebugLogDialog by remember { mutableStateOf(false) }
 
@@ -608,10 +610,18 @@ fun SettingsScreen(
         )
       }
     }
+    com.aura.music.data.ResettablePanel.entries.firstOrNull { it.id==detail }?.let { target ->
+      item(key="reset_${target.id}") { TextButton({resetTarget=target}){Text(androidx.compose.ui.res.stringResource(com.example.R.string.settings_reset_panel))} }
+    }
   }
 
   } // retain per-panel scroll state
   } // responsive row
+  resetTarget?.let { target ->
+    val label=panels.first { it.first==target.id }.second
+    AlertDialog(onDismissRequest={resetTarget=null},title={Text(label)},text={Text(androidx.compose.ui.res.stringResource(com.example.R.string.settings_reset_confirm,label))},
+      confirmButton={TextButton({resetTarget=null;onResetPanel(target)}){Text(s.confirm)}},dismissButton={TextButton({resetTarget=null}){Text(s.close)}})
+  }
   pendingClear?.let { target ->
     val label=when(target){"art"->s.clearCacheBtn(animatedCacheSizeMb);"comments"->s.clearCommentCacheBtn;else->s.commentDebugViewerBtn}
     AlertDialog(onDismissRequest={pendingClear=null},title={Text(label)},text={Text(androidx.compose.ui.res.stringResource(com.example.R.string.settings_clear_confirm))},

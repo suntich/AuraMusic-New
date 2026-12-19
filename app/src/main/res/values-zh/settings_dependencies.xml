@@ -1,4 +1,6 @@
 <resources>
     <string name="glass_disabled_reason">关闭「降低透明度」后可调整玻璃强度。</string>
     <string name="settings_clear_confirm">要清除这些项目吗？此操作不可撤销。</string>
+    <string name="settings_reset_panel">恢复本组默认值</string>
+    <string name="settings_reset_confirm">将「%1$s」恢复为默认设置吗？</string>
 </resources>

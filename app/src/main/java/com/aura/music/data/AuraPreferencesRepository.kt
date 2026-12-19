@@ -218,6 +218,8 @@ data class AuraSettingsState(
     get() = aiProfiles.firstOrNull { it.id == activeAiProfileId } ?: aiProfiles.firstOrNull()
 }
 
+enum class ResettablePanel(val id:String) { APPEARANCE("appearance"), LANGUAGE("language"), LYRICS("lyrics") }
+
 class AuraPreferencesRepository(private val context: Context) {
   private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -279,6 +281,17 @@ class AuraPreferencesRepository(private val context: Context) {
     val COMMENT_DEBUG_LOGGING = booleanPreferencesKey("comment_debug_logging")
     val LAST_MEDIASTORE_GEN = longPreferencesKey("last_mediastore_gen")
     val LAST_MEDIASTORE_SCAN_SEC = longPreferencesKey("last_mediastore_scan_sec")
+  }
+
+  /** Remove only defaults owned by this panel. Never clear credentials, per-track overrides or library state. */
+  suspend fun resetPanel(panel:ResettablePanel) {
+    val keys:List<Preferences.Key<*>> = when(panel) {
+      ResettablePanel.APPEARANCE -> listOf(Keys.APPEARANCE_MODE,Keys.ACCENT,Keys.CUSTOM_RGB,Keys.DYNAMIC_ALBUM_THEME,
+        Keys.GLASS,Keys.REDUCE_TRANSPARENCY,Keys.REDUCE_MOTION,Keys.HAPTICS,Keys.ANIMATION_QUALITY_TIER,Keys.COVER_STYLE,Keys.AUTO_ANIMATED_ARTWORK)
+      ResettablePanel.LANGUAGE -> listOf(Keys.APP_LANGUAGE)
+      ResettablePanel.LYRICS -> listOf(Keys.LYRIC_CONFIG_JSON, Keys.LYRICO_SAVE_STRATEGY)
+    }
+    context.auraDataStore.edit { prefs -> keys.forEach { prefs.remove(it) } }
   }
 
   val settingsFlow: Flow<AuraSettingsState> =

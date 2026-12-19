@@ -847,6 +847,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
 
   fun setAccent(choice: com.aura.music.data.AccentChoice) { viewModelScope.launch(safeHandler) { prefsRepo.setAccent(choice) } }
   fun setCustomRgb(rgb: Int) { viewModelScope.launch(safeHandler) { prefsRepo.setCustomRgb(rgb) } }
+  fun resetSettingsPanel(panel:com.aura.music.data.ResettablePanel) { viewModelScope.launch(safeHandler) { prefsRepo.resetPanel(panel) } }
   fun setGlassLevel(value: Float) { viewModelScope.launch(safeHandler) { prefsRepo.setGlassLevel(value) } }
   fun setHaptics(value:Boolean){viewModelScope.launch(safeHandler){prefsRepo.setHaptics(value)}}
   fun setMiniSwipe(value:Boolean) { viewModelScope.launch(safeHandler) { prefsRepo.setMiniSwipe(value) } }
