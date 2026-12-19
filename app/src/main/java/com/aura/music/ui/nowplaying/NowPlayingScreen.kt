@@ -304,6 +304,7 @@ fun NowPlayingScreen(
   ) {
     val isWideLandscape = maxWidth >= 900.dp || (maxWidth >= 600.dp && maxWidth > maxHeight)
     val compactLandscape = isWideLandscape && maxHeight < 540.dp
+    val compactStageHeight = maxHeight * .48f
     val effectiveCoverMode = if (isWideLandscape) true else activeTab == NowPlayingTab.COVER
     val isImmersiveCover = !isWideLandscape && effectiveCoverMode && coverStyle == HalcyonCoverStyle.IMMERSIVE_LARGE
 
@@ -362,7 +363,7 @@ fun NowPlayingScreen(
                 onDragDistance = { dragOffsetY = it },
               )
 
-              Box(modifier = Modifier.fillMaxWidth().then(if (compactLandscape) Modifier.height(maxHeight * .48f) else Modifier.weight(1f))) {
+              Box(modifier = Modifier.fillMaxWidth().then(if (compactLandscape) Modifier.height(compactStageHeight) else Modifier.weight(1f))) {
                 AnimatedContent(
                   targetState = if (activeTab == NowPlayingTab.QUEUE) NowPlayingTab.QUEUE else NowPlayingTab.COVER,
                   transitionSpec = {
