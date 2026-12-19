@@ -134,6 +134,7 @@ import com.aura.music.data.AnimationQualityTier
 import com.aura.music.data.HalcyonCoverStyle
 import com.aura.music.data.PlaylistEntity
 import com.aura.music.data.rememberResolvedAnimationQuality
+import com.aura.music.ui.components.transitionCover
 import com.aura.music.ui.components.AnimatedAlbumArtwork
 import com.aura.music.ui.components.TrackArtworkBox
 import com.aura.music.ui.i18n.LocalAuraStrings
@@ -1150,7 +1151,7 @@ private fun ImmersiveBlurredCoverHero(
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .65f to Color.Transparent, 1f to bottom)))
     val ratio = detectedAspectRatio.takeIf { it.isFinite() }?.coerceIn(.45f, 2.2f) ?: 1f
     val width = minOf(maxWidth, 560.dp, maxHeight * .68f * ratio).coerceAtLeast(1.dp)
-    Box(Modifier.align(Alignment.TopCenter).width(width).aspectRatio(ratio).graphicsLayer {
+    Box(Modifier.align(Alignment.TopCenter).width(width).aspectRatio(ratio).transitionCover(trackId).graphicsLayer {
       compositingStrategy = CompositingStrategy.Offscreen
       scaleX = scale.coerceIn(.85f, 1f); scaleY = scaleX
     }.drawWithContent {
@@ -1268,6 +1269,7 @@ private fun FloatingRoundedCoverStage(
         Modifier
           .width(scaledW)
           .aspectRatio(smoothAspectRatio)
+          .transitionCover(trackId)
           .shadow(
             elevation = shadowElev,
             shape = RoundedCornerShape(18.dp),

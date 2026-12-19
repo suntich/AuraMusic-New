@@ -1,5 +1,8 @@
 package com.aura.music.navigation
 
+import com.aura.music.ui.components.CoverTransitionHost
+import com.aura.music.ui.components.CoverTransitionSide
+import com.aura.music.ui.components.transitionCover
 import com.aura.music.ui.browse.*
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.geometry.Offset
@@ -288,6 +291,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
           if (ready) "${p.name} · ${p.selectedModel}" else null
         }
 
+      CoverTransitionHost {
       Box(modifier = Modifier.fillMaxSize().onSizeChanged {viewport=it.height.coerceAtLeast(1)}) {
         com.aura.liquidglass.LiquidGlassHost(Modifier.fillMaxSize(), scene = {
           val pageMaterial = rememberLayerBackdrop()
@@ -596,7 +600,10 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
           }
           }
         }) {
-        if (showBottomDock) {
+        AnimatedVisibility(showBottomDock,modifier=Modifier.align(Alignment.BottomCenter),
+          enter=if(reduceNavigationMotion) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.fadeIn(),
+          exit=if(reduceNavigationMotion) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.fadeOut()) {
+        CoverTransitionSide(if(reduceNavigationMotion || draggingPlayer) null else this) {
           val curTrack = playbackState.currentTrack
           val miniState =
             curTrack?.let { t ->
@@ -640,11 +647,12 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
               onOpenNowPlaying = { showNowPlaying = true },
               onTogglePlayPause = viewModel::togglePlayPause,
               onSkipNext = viewModel::skipNext,
-              modifier = Modifier.align(Alignment.BottomCenter),
+              modifier = Modifier.fillMaxWidth(),
               artworkContent = {
-                TrackArtworkBox(coverPath = curTrack?.coverPath, modifier = Modifier.fillMaxSize())
+                TrackArtworkBox(coverPath = curTrack?.coverPath, modifier = Modifier.fillMaxSize().transitionCover(curTrack?.id))
               },
             )
+        }
         }
         }
 
@@ -657,6 +665,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
           enter = if(draggingPlayer || reduceNavigationMotion) androidx.compose.animation.EnterTransition.None else slideInVertically(spring(dampingRatio = 0.82f, stiffness = 320f)) { it },
           exit = if(draggingPlayer || reduceNavigationMotion) androidx.compose.animation.ExitTransition.None else slideOutVertically(spring(dampingRatio = 0.85f, stiffness = 360f)) { it },
         ) {
+          CoverTransitionSide(if(reduceNavigationMotion || draggingPlayer) null else this) {
           BackHandler {
             if (nowPlayingTab != NowPlayingTab.COVER) {
               viewModel.selectNowPlayingTab(NowPlayingTab.COVER)
@@ -775,6 +784,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
             },
           )
         }
+        }
 
         if (showQqMusicSheet) {
           QqMusicSheet(
@@ -796,6 +806,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
             },
           )
         }
+      }
       }
     }
   }
