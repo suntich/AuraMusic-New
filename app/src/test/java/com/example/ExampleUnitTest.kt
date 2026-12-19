@@ -502,6 +502,7 @@ class ExampleUnitTest {
     assertEquals(1f,plan(80.0,160.0).tempoRatio,0.001f)
     assertEquals(com.aura.audio.AutoMixTransitionStrategy.PHRASE_BEAT_MATCH,plan(104.0,100.0).strategy)
     assertEquals(com.aura.audio.AutoMixTransitionStrategy.FILTERED_FADE,plan(104.1,100.0).strategy)
+    assertEquals(com.aura.audio.AutoMixTransitionStrategy.FILTERED_FADE,plan(120.0,120.0,180).strategy)
     assertTrue(plan(120.0,120.0,180).durationMs in 0..180L)
     fun evidence(a:com.aura.automix.TrackAudioFeatures?,b:com.aura.automix.TrackAudioFeatures?,power:Boolean=false) =
       com.aura.audio.AutoMixPlanner.plan(track("A"),track("B"),a,b,com.aura.audio.TransitionMode.AUTO_MIX,6,false,9000,economy=power)
