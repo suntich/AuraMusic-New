@@ -46,7 +46,6 @@ jobs:
       - uses: actions/setup-java@v5
         with: {distribution: temurin, java-version: '21', cache: gradle}
       - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0"'
-      - run: keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -dname CN=Test -keyalg RSA -validity 2
       - run: ./gradlew :app:assembleDebugAndroidTest :app:assembleDebug
       - run: sudo chmod 666 /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2

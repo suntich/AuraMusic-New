@@ -44,3 +44,8 @@
 - 不选 B（1.0.6）：需要回移 catalog API 和验证替代着色器，现有 CI 没有依赖升级阻塞。风险是后续更改 BOM/SDK 引起 AAR 或行为回归；保持锁定版本，若新改动失败先还原该改动，不关 lint 或移除折射。基线 ad69089：Debug 工作流 50404453314 success；50404453217 release/lint success、gestures failure；不是本次运行。
 - 现状：debug-apk 原有 JDK21、SDK、APK 与测试报告上传，但独立 push 的 lint 仅在另一个 workflow 匹配部分路径时运行。debug-apk 增加独立 lint job 和报告上传，不依赖模拟器是否启动。额外 CI 耗时可通过缓存缓解，回滚仅需还原该 job。未改变 release 签名或业务代码。
 - 停在 0.3 决策：旧 CI 每次生成不同证书，新固定证书不能覆盖已有异签 APK；保留包名也不能保证旧数据沿用。确认是否使用 .debug 后再改包名与签名。0.4–0.6、关于页标识与阶段回归未验收。
+
+## P0.3：选择 B（同包名，不共存）
+- 保持 com.aistudio.auramusic.xkmqzp，不加 suffix。debug 使用根目录公开的测试专用 PKCS12，显式关闭 R8；正式签名保持独立。证书 SHA-256：fed9626f03e0e6ea239d526badd0bacfd7bc3bd4010a9ab164663ae874570fe3。
+- 移除三个工作流临时生成 debug keystore 的步骤；Debug APK 上传前由 apksigner 校验证书。旧 CI 临时签名无法用新证书覆盖，不能以卸载作为无损迁移；先备份。之后更新还须满足 Android 版本号等安装条件。固定密钥是公开测试材料，绝不可用于发布或作为可信身份。
+- 重读 PLAN 的 P0、通用完成定义及 PROGRESS 的 P0 评估。当前阶段未完成，P0.4 起仍待实施。真机跨版本保留数据未确认。
