@@ -33,10 +33,13 @@ class GlassSamplingTest {
     }
     for ((i,tag) in listOf("tracks","albums","artists").withIndex()) {
       ui.runOnIdle { selected.intValue=i };ui.waitForIdle()
-      val image=ui.onNodeWithTag(tag).captureToImage().toPixelMap()
-      val ink=(0 until image.height).sumOf { y -> (0 until image.width).count { x ->
-        val p=image[x,y];p.red>.9f && p.blue>.9f && p.green<.1f
-      } }
+      val bitmap = ui.onNodeWithTag(tag).captureToImage()
+      val pixels = bitmap.toPixelMap()
+      var ink = 0
+      for (y in 0 until bitmap.height) for (x in 0 until bitmap.width) {
+        val pixel = pixels[x,y]
+        if (pixel.red > 0.9f && pixel.blue > 0.9f && pixel.green < 0.1f) ink++
+      }
       assertTrue("No sharp glyph interiors on $tag",ink>4)
     }
   }
