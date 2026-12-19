@@ -237,7 +237,7 @@ fun LiquidMergingBottomDock(
   scrollOffsetPx: Float, onOpenNowPlaying: () -> Unit, onTogglePlayPause: () -> Unit, onSkipNext: () -> Unit,
   gestures:Modifier = Modifier, artworkContent: @Composable () -> Unit) {
   val style=LocalGlassStyle.current
-  var sampled by remember(style,glassStyle.tintColor) { mutableStateOf<Color?>(null) }
+  var sampled by remember(style.reduced,glassStyle.tintColor) { mutableStateOf<Color?>(null) }
   val fgColor = sampled ?: AdaptiveLuminance.adaptiveForeground(glassStyle.tintColor)
   val secondaryColor = fgColor
   val accentColor = MaterialTheme.colorScheme.primary
@@ -515,77 +515,7 @@ fun GelProgressSlider(
       progressBarRangeInfo=androidx.compose.ui.semantics.ProgressBarRangeInfo(current,0f..1f);setProgress {seek(it.coerceIn(0f,1f));true}
     }); return
   }
-  var isDragging by remember { mutableStateOf(false) }
-  var dragProgress by remember { mutableStateOf(progress) }
-  val displayed = (if (isDragging) dragProgress else progress).coerceIn(0f, 1f)
-  val haptic = LocalHapticFeedback.current
-
-  val trackHeightRaw by
-    animateDpAsState(
-      targetValue = if (isDragging) 8.dp else 4.dp,
-      animationSpec = spring(dampingRatio = 0.62f, stiffness = 360f),
-      label = "sliderHeight",
-    )
-  val trackHeight = trackHeightRaw.coerceAtLeast(1.dp)
-
-  Box(
-    modifier =
-      modifier
-        .fillMaxWidth()
-        .height(32.dp)
-        .pointerInput(Unit) {
-          detectTapGestures { offset ->
-            val ratio = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            onSeek(ratio)
-          }
-        }
-        .pointerInput(Unit) {
-          detectHorizontalDragGestures(
-            onDragStart = { offset ->
-              isDragging = true
-              dragProgress = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-              onDraggingChanged?.invoke(true, dragProgress)
-              haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            },
-            onHorizontalDrag = { change, _ ->
-              change.consume()
-              dragProgress = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-              onDraggingChanged?.invoke(true, dragProgress)
-            },
-            onDragEnd = {
-              isDragging = false
-              onDraggingChanged?.invoke(false, dragProgress)
-              onSeek(dragProgress)
-            },
-            onDragCancel = {
-              isDragging = false
-              onDraggingChanged?.invoke(false, dragProgress)
-            },
-          )
-        }
-        .testTag("gel_progress_slider"),
-    contentAlignment = Alignment.Center,
-  ) {
-    Canvas(modifier = Modifier.fillMaxWidth().height(trackHeight)) {
-      val radius = CornerRadius(size.height / 2f, size.height / 2f)
-      drawRoundRect(color = trackColor, cornerRadius = radius)
-      val activeW = (size.width * displayed).coerceAtLeast(size.height)
-      drawRoundRect(
-        brush =
-          Brush.horizontalGradient(
-            colors = listOf(activeColor.copy(alpha = 0.90f), activeColor),
-          ),
-        size = Size(activeW.coerceAtMost(size.width), size.height),
-        cornerRadius = radius,
-      )
-      drawCircle(
-        color = Color.White,
-        radius = if (isDragging) size.height * 0.85f else size.height * 0.72f,
-        center = Offset(activeW.coerceIn(size.height * 0.5f, (size.width - size.height * 0.5f).coerceAtLeast(size.height * 0.5f)), size.height / 2f),
-      )
-    }
-  }
+  GlassSlider(progress,onSeek,activeColor,trackColor,modifier,onDraggingChanged)
 }
 
 /**
