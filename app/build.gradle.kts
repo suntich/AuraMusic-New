@@ -1,3 +1,4 @@
+import java.time.Instant
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
 
 plugins {
@@ -12,7 +13,7 @@ plugins {
 val revision = providers.environmentVariable("GITHUB_SHA").orElse(providers.exec {
   commandLine("git", "rev-parse", "--short=10", "HEAD")
 }.standardOutput.asText).get().trim().take(10)
-val builtAt = java.time.Instant.now().toString()
+val builtAt = Instant.now().toString()
 val runNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").getOrElse("local")
 
 android {
