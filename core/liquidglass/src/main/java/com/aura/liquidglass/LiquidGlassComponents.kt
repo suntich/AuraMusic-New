@@ -236,8 +236,10 @@ fun LiquidMergingBottomDock(
 @Composable fun GlassMiniPlayer(miniPlayer: MiniPlayerDockState, glassStyle: LiquidGlassStyle, tilt: DeviceTilt,
   scrollOffsetPx: Float, onOpenNowPlaying: () -> Unit, onTogglePlayPause: () -> Unit, onSkipNext: () -> Unit,
   gestures:Modifier = Modifier, artworkContent: @Composable () -> Unit) {
-  val fgColor = AdaptiveLuminance.adaptiveForeground(glassStyle.tintColor)
-  val secondaryColor = AdaptiveLuminance.adaptiveSecondaryForeground(glassStyle.tintColor)
+  val style=LocalGlassStyle.current
+  var sampled by remember(style,glassStyle.tintColor) { mutableStateOf<Color?>(null) }
+  val fgColor = sampled ?: AdaptiveLuminance.adaptiveForeground(glassStyle.tintColor)
+  val secondaryColor = fgColor
   val accentColor = MaterialTheme.colorScheme.primary
   Row(
     modifier =
@@ -245,7 +247,7 @@ fun LiquidMergingBottomDock(
         .fillMaxWidth()
         .height(64.dp)
         .then(gestures)
-        .liquidGlass(style = glassStyle, tilt = tilt, scrollOffset = scrollOffsetPx)
+        .liquidGlass(style = glassStyle, tilt = tilt, scrollOffset = scrollOffsetPx,onSampledInk={sampled=it})
         .gelPress(pressedScale = 0.97f, onClick = onOpenNowPlaying)
         .padding(horizontal = 12.dp)
         .testTag("mini_player_capsule"),

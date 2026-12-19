@@ -133,6 +133,7 @@ fun Modifier.liquidGlass(
   applyBackdropBlurEffect: Boolean = false,
   backdrop: Backdrop? = null,
   pressProgress: (() -> Float)? = null,
+  onSampledInk: ((Color) -> Unit)? = null,
 ): Modifier = composed {
   val activeBackdrop = backdrop ?: LocalLiquidBackdrop.current
   val glass = LocalGlassStyle.current
@@ -173,6 +174,7 @@ fun Modifier.liquidGlass(
         )
       }
     val surfaceAlpha = glass.tintAlpha
+    val inkProbe=if(onSampledInk!=null) rememberBackdropInk(style.tintColor.copy(alpha=surfaceAlpha),onSampledInk) else null
 
     this.drawBackdrop(
       backdrop = requireNotNull(activeBackdrop),
@@ -199,6 +201,7 @@ fun Modifier.liquidGlass(
       },
       highlight = { highlight },
       shadow = if (style.enableShadow) ({ dropShadow }) else null,
+      onDrawBackdrop = { draw -> draw();inkProbe?.record(this,draw) },
       onDrawSurface = {
         drawRect(style.tintColor.copy(alpha = surfaceAlpha))
         val p = pressProgress?.invoke()?.coerceIn(0f, 1f) ?: 0f
