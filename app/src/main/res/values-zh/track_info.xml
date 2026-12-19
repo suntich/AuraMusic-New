@@ -1,0 +1,5 @@
+<resources>
+    <string name="track_info_title">歌曲信息</string>
+    <string name="track_lossless">无损</string>
+    <string name="track_hires">Hi-Res 无损</string>
+</resources>

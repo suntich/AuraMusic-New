@@ -211,6 +211,7 @@ fun NowPlayingScreen(
   }
 
   var showMoreMenuSheet by remember { mutableStateOf(false) }
+  var showTrackInfo by remember(playbackState.currentTrack?.id) { mutableStateOf(false) }
   var showSignalPathSheet by remember { mutableStateOf(false) }
   var showManualSearchSheet by remember(playbackState.currentTrack?.id) { mutableStateOf(false) }
   var showSleepTimerSheet by remember { mutableStateOf(false) }
@@ -275,7 +276,7 @@ fun NowPlayingScreen(
   var lastInteractionTime by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
   var touching by remember { mutableStateOf(false) }
   var focused by remember { mutableStateOf(false) }
-  val overlay = chooser || shareLines != null || showMoreMenuSheet || showManualSearchSheet || showSignalPathSheet || showSleepTimerSheet || showAddToPlaylistSheet
+  val overlay = chooser || showTrackInfo || shareLines != null || showMoreMenuSheet || showManualSearchSheet || showSignalPathSheet || showSleepTimerSheet || showAddToPlaylistSheet
   val idle = lyricConfig.immersiveIdleSeconds.takeIf { it in listOf(0,5,10,20) } ?: 10
   LaunchedEffect(activeTab, idle, overlay, touching, lastInteractionTime) {
     focused = false
@@ -434,6 +435,7 @@ fun NowPlayingScreen(
                 onSkipNext = onSkipNext,
                 onToggleLyricsTab = ::handleToggleLyricsTab,
                 onOpenAudioOutput = { showSignalPathSheet = true },
+              onOpenTrackInfo = { showTrackInfo = true },
                 onToggleQueueTab = ::handleToggleQueueTab,
               )
             }
@@ -712,6 +714,7 @@ fun NowPlayingScreen(
               onSkipNext = onSkipNext,
               onToggleLyricsTab = ::handleToggleLyricsTab,
               onOpenAudioOutput = { showSignalPathSheet = true },
+              onOpenTrackInfo = { showTrackInfo = true },
               onToggleQueueTab = ::handleToggleQueueTab,
             )
           }
@@ -817,6 +820,7 @@ fun NowPlayingScreen(
     )
   }
 
+  if (showTrackInfo && track != null) TrackInfoSheet(track,isDarkTheme){showTrackInfo=false}
   if (showSignalPathSheet) {
     AudioSignalPathSheet(
       signalPath = playbackState.signalPath,

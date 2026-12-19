@@ -94,6 +94,7 @@ internal fun LowerControlDeck(
   onSkipNext: () -> Unit,
   onToggleLyricsTab: () -> Unit,
   onOpenAudioOutput: () -> Unit,
+  onOpenTrackInfo: () -> Unit,
   onToggleQueueTab: () -> Unit,
 ) {
   val s = LocalAuraStrings.current
@@ -182,13 +183,13 @@ internal fun LowerControlDeck(
       initialPositionMs = playbackState.positionMs,
       isPlaying = playbackState.isPlaying,
       positionProvider = positionProvider,
-      microLabel = playbackState.autoMixState.statusLabel ?: playbackState.audioQuality.localizedTitle(s),
+      microLabel = track?.let { sourceBadge(it,androidx.compose.ui.res.stringResource(com.example.R.string.track_lossless),androidx.compose.ui.res.stringResource(com.example.R.string.track_hires)) } ?: "—",
       fg = fg,
       subFg = subFg,
       liquidCircleTint = liquidCircleTint,
       liquidCircleRim = liquidCircleRim,
       isDarkTheme = isDarkTheme,
-      onOpenAudioOutput = onOpenAudioOutput,
+      onOpenAudioOutput = onOpenTrackInfo,
       onSeekToMs = onSeekToMs,
     )
 
