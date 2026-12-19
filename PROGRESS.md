@@ -56,3 +56,7 @@
 - 调试目录：日志等级、搜索、确认清除、导出；实验开关默认关，分别控制慢帧采样与不接收手势的 FPS/JankStats 浮层（每秒刷新，不宣称为硬件 dropped-buffer 计数）。帧率 badge 有 Preview 与 gallery 条目。上次异常提示可直接分享；关于页展示版本、revision、UTC、CI run。未重排非调试页面。
 - `DiagnosticsTest` 验证容量/清除/嵌套异常脱敏；`DiagnosticStorageTest` 验证写入/确认/ZIP/清除及开关隔离。CI 启动脚本额外验证同签 APK 重装后私有探针文件仍存在，不以此声称异签 APK 可覆盖。真机分享目标、字体放大后完整布局、低存储与厂商系统杀进程未确认。
 - P0 构建门禁通过（95c672b）：https://github.com/suntich/AuraMusic-New/actions/runs/50487119103 ，APK artifact 17309123422、单测 17309019954、lint 17309675885。实际 APK 签名、同签覆盖后的私有文件、API35 两次首屏、全模块单测和 lint 通过。独立 https://github.com/suntich/AuraMusic-New/actions/runs/50487119098 release/lint 通过，既有 gestures 失败，没有据此确认真机视觉。曾修复 Gradle java 名称冲突和品牌名翻译 lint；签名验证改为 Build Tools ApkVerifier 验证实际 APK，再取唯一证书 DER 的 SHA-256 比对，不依赖 CLI 文本。
+
+## P1 已进入：1.1 根因与 1.2 根采样边界
+- 用户指示 P0 后进入 P1。已重读 PLAN P1 和通用验收、PROGRESS P0 记录。七项诊断、文件定位、风险及回滚见 `docs/design/p1-glass-audit.md`。
+- `LiquidGlassHost` 提供独立场景层与同级控件，禁止录制中的场景读取自身源；根 dock 迁入，仍保留页面与弹窗迁移边界。`GlassHostTest` 检查无自引用及重组时源身份稳定，不是 GPU 像素测试。完整 P1、真机视觉和性能未验收。

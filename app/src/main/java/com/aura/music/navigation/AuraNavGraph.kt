@@ -274,9 +274,8 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
           if (ready) "${p.name} · ${p.selectedModel}" else null
         }
 
-      val appBackdrop = rememberLayerBackdrop()
       Box(modifier = Modifier.fillMaxSize()) {
-        Box(modifier = Modifier.fillMaxSize().layerBackdrop(appBackdrop)) {
+        com.aura.liquidglass.LiquidGlassHost(Modifier.fillMaxSize(), scene = {
           val pageMaterial = rememberLayerBackdrop()
           Box(Modifier.fillMaxSize().layerBackdrop(pageMaterial).background(androidx.compose.material3.MaterialTheme.colorScheme.background))
           CompositionLocalProvider(LocalLiquidBackdrop provides pageMaterial) {
@@ -581,8 +580,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
             }
           }
           }
-        }
-
+        }) {
         if (showBottomDock) {
           val curTrack = playbackState.currentTrack
           val miniState =
@@ -598,7 +596,6 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
               )
             }
 
-          CompositionLocalProvider(LocalLiquidBackdrop provides appBackdrop) {
             LiquidMergingBottomDock(
               navItems = navItems,
               selectedNavId = selectedNavId,
@@ -630,7 +627,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                 TrackArtworkBox(coverPath = curTrack?.coverPath, modifier = Modifier.fillMaxSize())
               },
             )
-          }
+        }
         }
 
         AnimatedVisibility(
