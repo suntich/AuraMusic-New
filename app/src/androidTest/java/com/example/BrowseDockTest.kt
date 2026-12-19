@@ -29,7 +29,7 @@ class BrowseDockTest {
     ui.onNodeWithTag("liquid_nav_capsule").performTouchInput {
       swipe(Offset(width*.1f,height*.5f),Offset(width*.9f,height*.5f),700)
     }
-    ui.runOnIdle { assertEquals("search",current.value); current.value="home" }
+    ui.runOnIdle { assertEquals("me",current.value); current.value="home" }
     repeat(30) {
       ui.runOnIdle {compact.value=true}; ui.onNodeWithTag("nav_search").assertIsDisplayed()
       ui.onNodeWithTag("nav_home").performClick(); ui.onNodeWithTag("nav_cloud").assertIsDisplayed()

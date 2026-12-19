@@ -6,6 +6,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideInVertically
@@ -189,6 +191,18 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
       val currentRoute = backStackEntry?.destination?.route.orEmpty()
 
       var showNowPlaying by rememberSaveable { mutableStateOf(false) }
+      var draggingPlayer by remember { mutableStateOf(false) }
+      val pull=remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+      var viewport by remember { mutableIntStateOf(1) }
+      val playerOffset=remember { androidx.compose.animation.core.Animatable(0f) }
+      var settling by remember { mutableStateOf(false) }
+      LaunchedEffect(settling) {
+        if(settling){
+          playerOffset.snapTo(pull.floatValue)
+          playerOffset.animateTo(if(showNowPlaying) 1f else 0f,spring(.82f,400f))
+          settling=false;draggingPlayer=false;pull.floatValue=0f
+        }
+      }
       var showQqMusicSheet by remember { mutableStateOf(false) }
       var pendingAlbumKeyForLibrary by remember { mutableStateOf<String?>(null) }
 
@@ -274,7 +288,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
           if (ready) "${p.name} · ${p.selectedModel}" else null
         }
 
-      Box(modifier = Modifier.fillMaxSize()) {
+      Box(modifier = Modifier.fillMaxSize().onSizeChanged {viewport=it.height.coerceAtLeast(1)}) {
         com.aura.liquidglass.LiquidGlassHost(Modifier.fillMaxSize(), scene = {
           val pageMaterial = rememberLayerBackdrop()
           Box(Modifier.fillMaxSize().layerBackdrop(pageMaterial).background(androidx.compose.material3.MaterialTheme.colorScheme.background))
@@ -388,6 +402,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   onSetAutoAnimatedArtwork = viewModel::setAutoAnimatedArtwork,
                   onSetGlassLevel = viewModel::setGlassLevel,
                   onSetReduceTransparency = viewModel::setReduceTransparency,
+                  onMiniSwipe=viewModel::setMiniSwipe,
                   onSetReduceMotion = viewModel::setReduceMotion,
                   onSetAccent = viewModel::setAccent,
                   onSetCustomRgb = viewModel::setCustomRgb,
@@ -614,6 +629,9 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   restoreState = true
                 }
               },
+              swipeTracks=settings.swipeMiniTracks,onSkipPrevious=viewModel::skipPrevious,
+              onExpandDrag={ pixels -> if(!settling){pull.floatValue=(pixels/viewport).coerceIn(0f,1f);if(!reduceNavigationMotion && pixels>0f)draggingPlayer=true} },
+              onExpandEnd={ open -> if(!settling){if(open) showNowPlaying=true;if(draggingPlayer){settling=true}} },
               miniPlayer = miniState,
               miniTint = if (settings.dynamicAlbumTheme) com.aura.music.ui.theme.artworkTint(meshPalette.primary, isDark) else null,
               isScrolledDown = isScrolledDown || searchFocused,
@@ -631,9 +649,13 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
         }
 
         AnimatedVisibility(
-          visible = showNowPlaying,
-          enter = slideInVertically(spring(dampingRatio = 0.82f, stiffness = 320f)) { it },
-          exit = slideOutVertically(spring(dampingRatio = 0.85f, stiffness = 360f)) { it },
+          visible = showNowPlaying || draggingPlayer,
+          modifier=Modifier.graphicsLayer {
+            val progress=if(settling && playerOffset.isRunning) playerOffset.value else pull.floatValue
+            translationY=if(draggingPlayer) (1f-progress)*size.height else 0f
+          },
+          enter = if(draggingPlayer || reduceNavigationMotion) androidx.compose.animation.EnterTransition.None else slideInVertically(spring(dampingRatio = 0.82f, stiffness = 320f)) { it },
+          exit = if(draggingPlayer || reduceNavigationMotion) androidx.compose.animation.ExitTransition.None else slideOutVertically(spring(dampingRatio = 0.85f, stiffness = 360f)) { it },
         ) {
           BackHandler {
             if (nowPlayingTab != NowPlayingTab.COVER) {

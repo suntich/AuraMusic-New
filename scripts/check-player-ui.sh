@@ -1,17 +1,16 @@
 #!/usr/bin/env bash
+# Keep the tested app installed until screenshots have been copied; connectedAndroidTest may uninstall it.
 set -euo pipefail
-if ! ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.example.BrowseDockTest,com.example.LyricVisualTest; then
-  python3 - <<'PYTHON'
-from pathlib import Path
-import xml.etree.ElementTree as ET
-for path in Path('app/build/outputs/androidTest-results').rglob('*.xml'):
-    for case in ET.parse(path).iter('testcase'):
-        for failure in case.findall('failure') + case.findall('error'):
-            print('::error::'+case.get('name','')+': '+str(failure.get('message') or failure.text)[:1400].replace('\n',' '))
-PYTHON
+pkg=com.aistudio.auramusic.xkmqzp
+mkdir -p player-ui-evidence
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r -t "$(find app/build/outputs/apk/androidTest/debug -name '*.apk' -print -quit)"
+runner=$(adb shell pm list instrumentation | tr -d '\r' | awk -v target="(target=$pkg)" '$2==target {sub(/^instrumentation:/,"",$1);print $1;exit}')
+test -n "$runner"
+log=player-ui-evidence/instrumentation.txt
+adb shell am instrument -w -e class com.example.BrowseDockTest,com.example.LyricVisualTest,com.example.GlassSamplingTest "$runner" | tr -d '\r' | tee "$log"
+if ! grep -Eq '^OK \([1-9][0-9]* tests?\)' "$log"; then
+  grep -A5 -E 'FAILURES|Error|Exception|Assertion|INSTRUMENTATION_(FAILED|RESULT)' "$log" | head -30 | while IFS= read -r line; do echo "::error::$line"; done
   exit 1
 fi
-mkdir -p player-ui-evidence
-for mode in dark light; do
-  adb pull "/sdcard/Android/data/com.aistudio.auramusic.xkmqzp/files/lyrics-$mode-130.png" player-ui-evidence/
-done
+for mode in dark light; do adb pull "/sdcard/Android/data/$pkg/files/lyrics-$mode-130.png" player-ui-evidence/; done

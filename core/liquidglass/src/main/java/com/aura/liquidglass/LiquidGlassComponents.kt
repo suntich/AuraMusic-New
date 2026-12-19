@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
@@ -161,6 +162,10 @@ fun LiquidMergingBottomDock(
   onSkipNext: () -> Unit,
   modifier: Modifier = Modifier,
   miniTint: Color? = null,
+  swipeTracks:Boolean = false,
+  onSkipPrevious:(()->Unit)? = null,
+  onExpandDrag:((Float)->Unit)? = null,
+  onExpandEnd:((Boolean)->Unit)? = null,
   artworkContent: @Composable () -> Unit = {},
 ) {
   val tilt by rememberDeviceTiltState()
@@ -205,20 +210,21 @@ fun LiquidMergingBottomDock(
       val search = navItems.firstOrNull { it.id == "search" }
       var manualExpand by remember(selectedNavId,isScrolledDown) { mutableStateOf(false) }
       val compact = isScrolledDown && !manualExpand
+      val gestures=Modifier.miniDrag(swipeTracks,onSkipPrevious,onSkipNext,onExpandDrag,onExpandEnd)
       if (!compact && miniPlayer != null) GlassMiniPlayer(miniPlayer, glassStyle.copy(tintColor = miniTint ?: tintColor), tilt, scrollOffsetPx,
-        onOpenNowPlaying, onTogglePlayPause, onSkipNext, artworkContent)
+        onOpenNowPlaying, onTogglePlayPause, onSkipNext,gestures, artworkContent)
       Row(Modifier.fillMaxWidth().animateContentSize(spring(dampingRatio=0.8f, stiffness=400f)), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (compact) {
           val current = tabs.firstOrNull { it.id == selectedNavId } ?: tabs.firstOrNull()
           if(current != null) IconButton({ manualExpand = true }, Modifier.size(48.dp).liquidGlass(glassStyle, CircleShape).testTag(current.testTag)) { Icon(current.icon,current.label) }
-          if(miniPlayer != null) Row(Modifier.weight(1f).height(48.dp).liquidGlass(glassStyle.copy(tintColor=miniTint ?: tintColor)).gelPress(onClick=onOpenNowPlaying),verticalAlignment=Alignment.CenterVertically) {
+          if(miniPlayer != null) Row(Modifier.weight(1f).height(48.dp).then(gestures).liquidGlass(glassStyle.copy(tintColor=miniTint ?: tintColor)).gelPress(onClick=onOpenNowPlaying),verticalAlignment=Alignment.CenterVertically) {
             Box(Modifier.padding(start=4.dp).size(40.dp).clip(RoundedCornerShape(8.dp))) { artworkContent() }
             Text(miniPlayer.title,Modifier.weight(1f).padding(start=4.dp),maxLines=1,overflow=TextOverflow.Ellipsis)
             IconButton(onTogglePlayPause) { Icon(if(miniPlayer.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, miniPlayer.title) }
           } else Spacer(Modifier.weight(1f))
-        } else Box(Modifier.weight(1f)) { GlassTabBar(navItems, selectedNavId, onSelectNav, false, glassStyle, tilt, scrollOffsetPx) }
-        if(compact && search != null) IconButton({ onSelectNav(search.id) },Modifier.size(48.dp).liquidGlass(glassStyle,CircleShape).testTag(search.testTag)) {
+        } else Box(Modifier.weight(1f)) { GlassTabBar(tabs, selectedNavId, onSelectNav, false, glassStyle, tilt, scrollOffsetPx) }
+        if(search != null) IconButton({ onSelectNav(search.id) },Modifier.size(48.dp).liquidGlass(glassStyle,CircleShape).testTag(search.testTag)) {
           Icon(search.icon,search.label,tint=if(selectedNavId==search.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
         }
       }
@@ -229,7 +235,7 @@ fun LiquidMergingBottomDock(
 /** Standalone mini-player; [artworkContent] draws media, callbacks own transport. */
 @Composable fun GlassMiniPlayer(miniPlayer: MiniPlayerDockState, glassStyle: LiquidGlassStyle, tilt: DeviceTilt,
   scrollOffsetPx: Float, onOpenNowPlaying: () -> Unit, onTogglePlayPause: () -> Unit, onSkipNext: () -> Unit,
-  artworkContent: @Composable () -> Unit) {
+  gestures:Modifier = Modifier, artworkContent: @Composable () -> Unit) {
   val fgColor = AdaptiveLuminance.adaptiveForeground(glassStyle.tintColor)
   val secondaryColor = AdaptiveLuminance.adaptiveSecondaryForeground(glassStyle.tintColor)
   val accentColor = MaterialTheme.colorScheme.primary
@@ -238,6 +244,7 @@ fun LiquidMergingBottomDock(
       Modifier
         .fillMaxWidth()
         .height(64.dp)
+        .then(gestures)
         .liquidGlass(style = glassStyle, tilt = tilt, scrollOffset = scrollOffsetPx)
         .gelPress(pressedScale = 0.97f, onClick = onOpenNowPlaying)
         .padding(horizontal = 12.dp)
@@ -354,7 +361,12 @@ fun LiquidMergingBottomDock(
   val navHorizontalPadding = navHorizontalPaddingRaw.coerceAtLeast(0.dp)
 
   if (navItems.isEmpty()) return
-  val selected = navItems.indexOfFirst { it.id == selectedNavId }.coerceAtLeast(0)
+  val selected = navItems.indexOfFirst { it.id == selectedNavId }
+  if(selected<0){
+    Row(Modifier.fillMaxWidth().height(navHeight).liquidGlass(glassStyle).testTag("liquid_nav_capsule")) {
+      navItems.forEach { item -> LiquidNavPillItem(item,false,true,fgColor,accentColor){onSelectNav(item.id)} }
+    };return
+  }
   val reduced = LocalGlassStyle.current.reduced
   val backdrop = LocalLiquidBackdrop.current
   if (!reduced && backdrop != null && android.os.Build.VERSION.SDK_INT >= 33) {
@@ -418,7 +430,7 @@ private fun RowScope.LiquidNavPillItem(
         .weight(1f)
         .height(48.dp)
         .clip(RoundedCornerShape(24.dp))
-        .semantics { this.selected = selected }
+        .semantics { this.selected = selected;role=androidx.compose.ui.semantics.Role.Tab }
         .gelPress(onClick = onClick)
         .testTag(item.testTag),
     horizontalAlignment = Alignment.CenterHorizontally,

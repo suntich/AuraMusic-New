@@ -111,6 +111,7 @@ fun SettingsScreen(
   onSetGlassLevel: (Float) -> Unit,
   onSetReduceTransparency: (Boolean) -> Unit,
   onSetReduceMotion: (Boolean) -> Unit,
+  onMiniSwipe:(Boolean)->Unit,
   onSetAccent: (com.aura.music.data.AccentChoice) -> Unit,
   onSetCustomRgb: (Int) -> Unit,
   onSetSaveStrategy: (LyricoSaveStrategy) -> Unit,
@@ -227,6 +228,9 @@ fun SettingsScreen(
     if(detail=="about") item { Text("AuraMusic · ${com.example.BuildConfig.VERSION_NAME}\nKyant Backdrop · Apache-2.0\nAMLL · AGPL-3.0-only") }
     if(detail=="play") item {
       InsetGroupedList(isDarkTheme) {
+        Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){
+          Text(androidx.compose.ui.res.stringResource(com.example.R.string.mini_swipe_tracks),Modifier.weight(1f));Switch(settings.swipeMiniTracks,onMiniSwipe)
+        }
         SettingsRow(Icons.Rounded.GraphicEq,accent,s.autoMixTitle,"",fg,onOpenAutoMixModels)
         com.aura.audio.TransitionMode.entries.forEach { mode -> TextButton({onTransition(mode)}) {Text(mode.localizedTitle(s) + if(mode==settings.transitionMode) " ✓" else "")} }
         Text(s.audioQualitySectionTitle,Modifier.padding(16.dp)); com.aura.audio.PlaybackAudioQuality.entries.forEach { q ->TextButton({onQuality(q)}) {Text(q.localizedTitle(s) + if(q==quality) " ✓" else "")} }
