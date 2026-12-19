@@ -109,6 +109,7 @@ fun SettingsScreen(
   onSetCoverStyle: (HalcyonCoverStyle) -> Unit,
   onSetAutoAnimatedArtwork: (Boolean) -> Unit,
   onResetPanel:(com.aura.music.data.ResettablePanel)->Unit,
+  onSetAppFont:(String)->Unit,
   onSetGlassLevel: (Float) -> Unit,
   onSetReduceTransparency: (Boolean) -> Unit,
   onSetReduceMotion: (Boolean) -> Unit,
@@ -187,7 +188,7 @@ fun SettingsScreen(
     "storage" to s.storageGroup,"plugins" to s.pluginMgrTitle,"ai" to s.aiHubTitle,"comments" to s.commentSourcesSectionTitle,
     "language" to s.languageSectionTitle,"about" to s.aboutGroup) + if(com.example.BuildConfig.DEBUG) listOf("diagnostics" to androidx.compose.ui.res.stringResource(com.example.R.string.diag_debug)) else emptyList()
   val index = mapOf(
-    "appearance" to listOf(s.glassLabel,s.reduceMotion,s.reduceTransparency,s.animQualitySectionTitle,s.animatedArtworkSection,s.clearCacheBtn(animatedCacheSizeMb))+s.accentLabels,
+    "appearance" to listOf(androidx.compose.ui.res.stringResource(com.example.R.string.app_font_title),s.glassLabel,s.reduceMotion,s.reduceTransparency,s.animQualitySectionTitle,s.animatedArtworkSection,s.clearCacheBtn(animatedCacheSizeMb))+s.accentLabels,
     "play" to listOf(s.autoMixTitle,s.sleepTimerMenu,s.audioQualitySectionTitle,s.mixRails,s.mixStretchLabel),
     "lyrics" to listOf(s.idleLyrics,s.lyricSourcePriority,s.lyricoSaveSection,s.showTranslationLabel,s.showTranslitLabel,"TTML","LRC"),
     "storage" to listOf(s.musicSourceSection,s.artistRuleSection),
@@ -355,6 +356,7 @@ fun SettingsScreen(
     // 液态玻璃外观与封面展示
     if(detail=="appearance") item {
       GlassSettingsSection(title = s.appearanceSection, icon = Icons.Rounded.Palette, cardTint = cardTint, isDarkTheme = isDarkTheme) {
+        AppFontSetting(settings.appFont,onSetAppFont)
         com.aura.music.data.AccentChoice.entries.zip(s.accentLabels).forEach { (choice, label) ->
           Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onSetAccent(choice) }, verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.material3.RadioButton(selected = choice == settings.accentChoice, onClick = null, modifier = Modifier.padding(12.dp))

@@ -59,3 +59,5 @@
 外观、语言、歌词现已接入 `ResettablePanel` 显式键白名单，每次确认后仅执行一次 DataStore edit。外观不清除逐专辑封面选择；歌词不清除逐曲偏移或手动锁定；语言不重置翻译目标。无通用清库回退路径。
 
 `artist_aliases_json`（aura_prefs / string / 缺省空映射）：设置→存储→艺人规则。新键，不更名旧键。更新派生的 `splitArtistsPipe`，不重写原始 `artist` 标签、收藏或歌词。
+
+`app_font_family`（aura_prefs / string / 缺省 `system`）：设置→外观→应用字体，跟随外观组恢复默认。Android 10+ 使用公开 SystemFonts API 枚举当前设备可见字面，旧版列出系统命名字族；不访问其他应用的私有字体。不附带苹果字体，仅使用设备已有或用户授权导入的简体苹方粗体字面，不据文件名断言 iOS 发行版本。

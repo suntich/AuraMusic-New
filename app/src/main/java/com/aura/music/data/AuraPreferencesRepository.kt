@@ -196,6 +196,7 @@ data class AuraSettingsState(
   val autoAnimatedArtwork: Boolean = true,
   val accentChoice: AccentChoice = AccentChoice.BLUE,
   val customRgb: Int = 0x007AFF,
+  val appFont: String = "system",
   val glassLevel: Float = 0.5f,
   val reduceTransparency: Boolean = false,
   val reduceMotion: Boolean = false,
@@ -265,6 +266,7 @@ class AuraPreferencesRepository(private val context: Context) {
     val AUTO_ANIMATED_ARTWORK = booleanPreferencesKey("auto_animated_artwork")
     val ACCENT = stringPreferencesKey("accent_choice")
     val CUSTOM_RGB = intPreferencesKey("custom_rgb")
+    val APP_FONT = stringPreferencesKey("app_font_family")
     val GLASS = androidx.datastore.preferences.core.floatPreferencesKey("glass_level")
     val REDUCE_TRANSPARENCY = booleanPreferencesKey("reduce_transparency")
     val HAPTICS = booleanPreferencesKey("ui_haptics_enabled")
@@ -288,7 +290,7 @@ class AuraPreferencesRepository(private val context: Context) {
   /** Remove only defaults owned by this panel. Never clear credentials, per-track overrides or library state. */
   suspend fun resetPanel(panel:ResettablePanel) {
     val keys:List<Preferences.Key<*>> = when(panel) {
-      ResettablePanel.APPEARANCE -> listOf(Keys.APPEARANCE_MODE,Keys.ACCENT,Keys.CUSTOM_RGB,Keys.DYNAMIC_ALBUM_THEME,
+      ResettablePanel.APPEARANCE -> listOf(Keys.APP_FONT,Keys.APPEARANCE_MODE,Keys.ACCENT,Keys.CUSTOM_RGB,Keys.DYNAMIC_ALBUM_THEME,
         Keys.GLASS,Keys.REDUCE_TRANSPARENCY,Keys.REDUCE_MOTION,Keys.HAPTICS,Keys.ANIMATION_QUALITY_TIER,Keys.COVER_STYLE,Keys.AUTO_ANIMATED_ARTWORK)
       ResettablePanel.LANGUAGE -> listOf(Keys.APP_LANGUAGE)
       ResettablePanel.LYRICS -> listOf(Keys.LYRIC_CONFIG_JSON, Keys.LYRICO_SAVE_STRATEGY)
@@ -434,6 +436,7 @@ class AuraPreferencesRepository(private val context: Context) {
         accentChoice = AccentChoice.entries.firstOrNull { it.name == prefs[Keys.ACCENT] }
           ?: if (prefs[Keys.DYNAMIC_ALBUM_THEME] == true) AccentChoice.ARTWORK else AccentChoice.BLUE,
         customRgb = (prefs[Keys.CUSTOM_RGB] ?: 0x007AFF) and 0xffffff,
+        appFont = prefs[Keys.APP_FONT] ?: "system",
         glassLevel = com.aura.liquidglass.glassLevel(prefs[Keys.GLASS] ?: 0.5f),
         reduceTransparency = prefs[Keys.REDUCE_TRANSPARENCY] ?: false,
         hapticsEnabled=prefs[Keys.HAPTICS] ?: true,
@@ -586,6 +589,7 @@ class AuraPreferencesRepository(private val context: Context) {
     context.auraDataStore.edit { it[Keys.ACCENT] = choice.name; it[Keys.DYNAMIC_ALBUM_THEME] = choice == AccentChoice.ARTWORK }
   }
   suspend fun setCustomRgb(rgb: Int) { context.auraDataStore.edit { it[Keys.CUSTOM_RGB] = rgb and 0xffffff } }
+  suspend fun setAppFont(id:String) { if(id.length in 1..1024) context.auraDataStore.edit { it[Keys.APP_FONT]=id } }
   suspend fun setGlassLevel(level: Float) { context.auraDataStore.edit { it[Keys.GLASS] = com.aura.liquidglass.glassLevel(level) } }
   suspend fun setReduceTransparency(value: Boolean) { context.auraDataStore.edit { it[Keys.REDUCE_TRANSPARENCY] = value } }
   suspend fun setHaptics(value:Boolean){context.auraDataStore.edit { it[Keys.HAPTICS]=value }}

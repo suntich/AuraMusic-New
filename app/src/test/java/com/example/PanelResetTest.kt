@@ -15,10 +15,11 @@ import org.robolectric.annotation.Config
 class PanelResetTest {
   @Test fun appearanceResetPreservesHistoryAndPlaybackPreferences() = runBlocking {
     val repository=AuraPreferencesRepository(ApplicationProvider.getApplicationContext<Context>())
-    repository.recordSearch("saved query");repository.setMiniSwipe(false);repository.setGlassLevel(.9f)
+    repository.recordSearch("saved query");repository.setMiniSwipe(false);repository.setGlassLevel(.9f);repository.setAppFont("family:serif")
+    assertEquals("family:serif",repository.settingsFlow.first().appFont)
     repository.setReduceTransparency(true);repository.resetPanel(ResettablePanel.APPEARANCE)
     val settings=repository.settingsFlow.first()
-    assertEquals(.5f,settings.glassLevel,0f);assertFalse(settings.reduceTransparency)
+    assertEquals("system",settings.appFont);assertEquals(.5f,settings.glassLevel,0f);assertFalse(settings.reduceTransparency)
     assertFalse(settings.swipeMiniTracks);assertTrue("saved query" in repository.searchLog.first())
   }
 }

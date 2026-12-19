@@ -182,7 +182,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
   CompositionLocalProvider(androidx.compose.ui.platform.LocalHapticFeedback provides appHaptics, LocalAuraStrings provides auraStrings, com.aura.liquidglass.LocalGlassStyle provides
     com.aura.liquidglass.GlassStyle.resolve(settings.glassLevel, highContrast || settings.reduceTransparency, settings.reduceMotion || systemMotionOff)) {
     AuraTheme(
-      appearanceMode = settings.appearanceMode, accentChoice = settings.accentChoice, customRgb = settings.customRgb,
+      appearanceMode = settings.appearanceMode, accentChoice = settings.accentChoice, customRgb = settings.customRgb, appFont = settings.appFont,
     ) {
       if (!settings.onboardingCompleted) {
         OnboardingWizardScreen(
@@ -300,6 +300,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
             // Each destination already owns its status/navigation insets.
             contentWindowInsets = WindowInsets(0,0,0,0),
             containerColor = androidx.compose.ui.graphics.Color.Transparent,
+            contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
             snackbarHost = { SnackbarHost(snackbarHostState) },
           ) { contentPadding ->
             NavHost(
@@ -404,6 +405,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   onSetCoverStyle = viewModel::setCoverStyle,
                   onSetAutoAnimatedArtwork = viewModel::setAutoAnimatedArtwork,
                   onSetGlassLevel = viewModel::setGlassLevel,
+                  onSetAppFont = viewModel::setAppFont,
                   onResetPanel = viewModel::resetSettingsPanel,
                   onSetReduceTransparency = viewModel::setReduceTransparency,
                   onHaptics=viewModel::setHaptics, onMiniSwipe=viewModel::setMiniSwipe,
