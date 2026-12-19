@@ -52,7 +52,11 @@ jobs:
           }
       - name: Verify APK uses the pinned public debug certificate
         run: |
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: fed9626f03e0e6ea239d526badd0bacfd7bc3bd4010a9ab164663ae874570fe3'
+          set -o pipefail
+          java -cp "$ANDROID_HOME/build-tools/37.0.0/lib/apksigner.jar" scripts/VerifyDebugSigner.java app/build/outputs/apk/debug/app-debug.apk 2>&1 | tee "$RUNNER_TEMP/signer.log" || {
+            head -5 "$RUNNER_TEMP/signer.log" | while read -r line; do echo "::error::$line"; done
+            exit 1
+          }
       - name: Enable KVM for launch verification
         run: sudo chmod 666 /dev/kvm
       - name: Verify actual debug APK reaches first screen twice
