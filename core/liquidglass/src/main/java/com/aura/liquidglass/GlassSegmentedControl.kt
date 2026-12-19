@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.*
 import com.kyant.backdrop.backdrops.*
 import kotlin.math.roundToInt
 
-/** A moving control layer samples the separate, real row of labels, never its own output. */
+/** A moving control layer samples the track only; foreground glyphs never enter the optical pass. */
 @Composable fun GlassSegmentedControl(labels:List<String>,selected:Int,onSelect:(Int)->Unit,modifier:Modifier=Modifier,tags:List<String> = emptyList()) {
   if(labels.isEmpty())return
   val src=rememberLayerBackdrop();val initial=selected.coerceIn(labels.indices);val reduced=LocalGlassStyle.current.reduced
@@ -33,11 +33,12 @@ import kotlin.math.roundToInt
     val cell=maxWidth/labels.size;val px=with(LocalDensity.current){cell.toPx().coerceAtLeast(1f)}
     Box(Modifier.fillMaxSize().draggable(rememberDraggableState { delta->finger=(finger+direction*delta/px).coerceIn(0f,labels.lastIndex.toFloat()) },Orientation.Horizontal,
       onDragStarted={pos->finger=((if(rtl) labels.size-pos.x/px else pos.x/px)-.5f).coerceIn(0f,labels.lastIndex.toFloat());drag=true},onDragStopped={animated.snapTo(finger);drag=false;onSelect(finger.roundToInt().coerceIn(labels.indices))})) {
-      Row(Modifier.fillMaxSize().layerBackdrop(src).background(surface).selectableGroup()) {
-        labels.forEachIndexed { i,label->Box(Modifier.weight(1f).fillMaxHeight().selectable(i==selected,role=Role.Tab,onClick={onSelect(i)}).then(tags.getOrNull(i)?.let{Modifier.testTag(it)} ?: Modifier),contentAlignment=Alignment.Center){ Text(label,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelLarge) } }
-      }
+      Box(Modifier.matchParentSize().layerBackdrop(src).background(surface))
       if(selected in labels.indices || drag) Box(Modifier.width(cell).fillMaxHeight().graphicsLayer { translationX=direction*px*(if(drag)finger else animated.value) }.padding(3.dp)
         .let { if(reduced) it.background(MaterialTheme.colorScheme.primary.copy(alpha=.15f),CircleShape) else it.liquidGlass(LiquidGlassStyle(tintColor=surface),CircleShape,backdrop=src) })
+      Row(Modifier.fillMaxSize().selectableGroup()) {
+        labels.forEachIndexed { i,label->Box(Modifier.weight(1f).fillMaxHeight().selectable(i==selected,role=Role.Tab,onClick={onSelect(i)}).then(tags.getOrNull(i)?.let{Modifier.testTag(it)} ?: Modifier),contentAlignment=Alignment.Center){ Text(label,color=MaterialTheme.colorScheme.onSurface,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelLarge) } }
+      }
     }
   }
 }

@@ -24,6 +24,22 @@ import org.junit.Test
 
 class GlassSamplingTest {
   @get:Rule val ui=createComposeRule()
+  @Test fun selectedCategoryRetainsSharpForegroundPixels(){
+    val selected=mutableIntStateOf(0)
+    ui.setContent {
+      androidx.compose.material3.MaterialTheme(colorScheme=androidx.compose.material3.lightColorScheme(onSurface=Color.Magenta)) {
+        GlassSegmentedControl(listOf("单曲","专辑","艺人"),selected.intValue,{selected.intValue=it},tags=listOf("tracks","albums","artists"))
+      }
+    }
+    for ((i,tag) in listOf("tracks","albums","artists").withIndex()) {
+      ui.runOnIdle { selected.intValue=i };ui.waitForIdle()
+      val image=ui.onNodeWithTag(tag).captureToImage().toPixelMap()
+      val ink=(0 until image.height).sumOf { y -> (0 until image.width).count { x ->
+        val p=image[x,y];p.red>.9f && p.blue>.9f && p.green<.1f
+      } }
+      assertTrue("No sharp glyph interiors on $tag",ink>4)
+    }
+  }
   @Test fun readbackChoosesContrastingInkForNewScene(){
     val light=mutableStateOf(false);val ink=mutableStateOf<Color?>(null)
     ui.setContent {
