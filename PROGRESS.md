@@ -70,3 +70,4 @@
 - 手势和播放设置改动与 P1 材质独立提交，可按提交回滚。设备验证改为直接安装两个 APK 后跑 instrumentation，以便在卸载前取截图并上传原始结果。GlassSamplingTest 用不可直接看见的记录层切换红/蓝来区分真正采样与表面纯色；BrowseDockTest 保留横拖、30 次收展和 50 次目的地点击。该测试不等价于全部导航栈/真实手感验收。封面共享元素、目录控件滑杆一致性、10000 首帧耗仍需专项验证。
 - P2.3 点按展开/收起时用 Compose SharedTransitionLayout + sharedElement 按 track ID 配对真实的 mini 和 cover hero；跟手拖动与降低动效不叠加共享动画。P1 资料库分类改为独立记录文字轨道、移动透镜采样该轨道的 GlassSegmentedControl，支持点按、拖动、Role.Tab、RTL 与大字体横向容器，并加入 gallery。未改变库过滤/排序键。
 - 设备运行 50489013850（8ea1c30）已通过真实隐藏层采样、底栏基础操作和歌词截屏；该次底栏压力测试没有创建 host，不能误报为 catalog 透镜实测。新增第二条有 host 的 API35 测试专测官方透镜。跨标签边界被动观察触点且不消费事件；应用级触觉总开关默认开、独立持久化。
+- 个人页顶部齿轮移到 LargeTitleScaffold 的同级 toolbarAction，读取真正的滚动列表而不是纯色 pageMaterial；画廊新增 toggle、slider 与可拖动分段。导航不再在根 Composable 读取每个滚动像素仅为了变换边缘高光；滞回方向触发改变后才更新。选择当前目的地不重复压栈。其余 inline 控件不可直接指向记录它们的父层。

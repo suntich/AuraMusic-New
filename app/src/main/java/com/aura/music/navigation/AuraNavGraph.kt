@@ -222,14 +222,6 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
       val searchListState = rememberLazyListState()
       val meListState = rememberLazyListState()
 
-      val activeScrollState =
-        when {
-          currentRoute.contains("LibraryRoute") -> libraryListState
-          currentRoute.contains("SearchRoute") -> searchListState
-          currentRoute.contains("MeRoute") -> meListState
-          else -> homeListState
-        }
-
       var isScrolledDown by remember(currentRoute) { mutableStateOf(false) }
       var searchFocused by remember { mutableStateOf(false) }
       val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 32.dp.toPx() }
@@ -247,13 +239,6 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
           }
         }
       }
-      val scrollOffsetPx by
-        remember(activeScrollState) {
-          derivedStateOf {
-            activeScrollState.firstVisibleItemIndex * 180f + activeScrollState.firstVisibleItemScrollOffset
-          }
-        }
-
       val showBottomDock =
         !showNowPlaying &&
           !currentRoute.contains("AccountRoute") && !currentRoute.contains("SettingsRoute") &&
@@ -628,7 +613,8 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
             LiquidMergingBottomDock(
               navItems = navItems,
               selectedNavId = selectedNavId,
-              onSelectNav = { id ->
+              onSelectNav = select@{ id ->
+                if(id==selectedNavId) return@select
                 val route: Any =
                   when (id) {
                     "library" -> LibraryRoute
@@ -649,7 +635,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
               miniPlayer = miniState,
               miniTint = if (settings.dynamicAlbumTheme) com.aura.music.ui.theme.artworkTint(meshPalette.primary, isDark) else null,
               isScrolledDown = isScrolledDown || searchFocused,
-              scrollOffsetPx = scrollOffsetPx,
+              scrollOffsetPx = if(isScrolledDown) threshold else 0f,
               isDarkTheme = isDark,
               onOpenNowPlaying = { showNowPlaying = true },
               onTogglePlayPause = viewModel::togglePlayPause,

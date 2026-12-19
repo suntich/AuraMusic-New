@@ -34,9 +34,9 @@ import kotlin.math.roundToInt
     Box(Modifier.fillMaxSize().draggable(rememberDraggableState { delta->finger=(finger+direction*delta/px).coerceIn(0f,labels.lastIndex.toFloat()) },Orientation.Horizontal,
       onDragStarted={pos->finger=((if(rtl) labels.size-pos.x/px else pos.x/px)-.5f).coerceIn(0f,labels.lastIndex.toFloat());drag=true},onDragStopped={animated.snapTo(finger);drag=false;onSelect(finger.roundToInt().coerceIn(labels.indices))})) {
       Row(Modifier.fillMaxSize().layerBackdrop(src).background(surface).selectableGroup()) {
-        labels.forEachIndexed { i,label->Box(Modifier.weight(1f).fillMaxHeight().selectable(i==initial,role=Role.Tab,onClick={onSelect(i)}).then(tags.getOrNull(i)?.let{Modifier.testTag(it)} ?: Modifier),contentAlignment=Alignment.Center){ Text(label,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelLarge) } }
+        labels.forEachIndexed { i,label->Box(Modifier.weight(1f).fillMaxHeight().selectable(i==selected,role=Role.Tab,onClick={onSelect(i)}).then(tags.getOrNull(i)?.let{Modifier.testTag(it)} ?: Modifier),contentAlignment=Alignment.Center){ Text(label,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelLarge) } }
       }
-      Box(Modifier.width(cell).fillMaxHeight().graphicsLayer { translationX=direction*px*(if(drag)finger else animated.value) }.padding(3.dp)
+      if(selected in labels.indices || drag) Box(Modifier.width(cell).fillMaxHeight().graphicsLayer { translationX=direction*px*(if(drag)finger else animated.value) }.padding(3.dp)
         .let { if(reduced) it.background(MaterialTheme.colorScheme.primary.copy(alpha=.15f),CircleShape) else it.liquidGlass(LiquidGlassStyle(tintColor=surface),CircleShape,backdrop=src) })
     }
   }
