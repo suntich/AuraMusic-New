@@ -1,0 +1,57 @@
+# P3 设置与状态保留清单
+
+对应 AuraPreferencesRepository 的持久化读取契约。旧入口 → 当前归属为功能域，不表示行级 UI 已验收；本轮未改任何存储键，也没有执行数据迁移或全库重置。
+
+| DataStore 键 | 存储类型 | 缺省读取值 | 旧→新功能域 | 迁移 |
+|---|---|---|---|---|
+| `onboarding_completed` | boolean | `false` | 引导 → 保留 | 原键 |
+| `app_language` | string | `AppLanguage.ZH_CN` | 语言 → 保留 | 原键 |
+| `appearance_mode` | string | `AppearanceMode.OBSIDIAN_DARK` | 外观 → 保留 | 原键 |
+| `folder_uris_json` | string | `emptyList()` | 媒体库 → 保留 | 原键 |
+| `artist_delimiters_json` | string | `SmartArtistSplitter.defaultDelimiters` | 媒体库 → 保留 | 原键 |
+| `artist_whitelist_json` | string | `SmartArtistSplitter.defaultWhitelist.toList()` | 媒体库 → 保留 | 原键 |
+| `lyrico_save_strategy` | string | `LyricoSaveStrategy.WRITE_TO_AUDIO_TAG` | 歌词 → 保留 | 原键 |
+| `lyrico_preferred_format` | string | `PreferredLyricFormat.TTML` | 插件 → 保留 | 原键 |
+| `lyrico_auto_cover` | boolean | `true` | 插件 → 保留 | 原键 |
+| `lyrico_min_score` | int | `45` | 插件 → 保留 | 原键 |
+| `lyrico_ui_style` | string | `LyricoUiStyle.MIUIX` | 插件 → 保留 | 原键 |
+| `transition_mode` | string | `TransitionMode.AUTO_MIX` | 播放 → 保留 | 原键 |
+| `mix_on` | boolean | `true` | AutoMix → 保留 | 原键 |
+| `mix_stretch` | int | `4` | AutoMix → 保留 | 原键 |
+| `mix_min` | int | `3` | AutoMix → 保留 | 原键 |
+| `mix_max` | int | `12` | AutoMix → 保留 | 原键 |
+| `crossfade_seconds` | int | `6` | 播放 → 保留 | 原键 |
+| `protect_same_album` | boolean | `true` | AutoMix → 保留 | 原键 |
+| `background_analysis_strategy` | string | `BackgroundAnalysisStrategy.QUEUE_PRIORITY` | AutoMix → 保留 | 原键 |
+| `halcyon_cover_style` | string | `HalcyonCoverStyle.IMMERSIVE_LARGE` | 正在播放 → 保留 | 原键 |
+| `album_artwork_choices` | string | `emptyMap()` | 专辑封面 → 保留 | 原键 |
+| `auto_animated_artwork` | boolean | `true` | 外观 → 保留 | 原键 |
+| `accent_choice` | string | `旧 dynamic_album_theme 为 true 时 ARTWORK，否则 BLUE` | 外观 → 保留 | 原键 |
+| `custom_rgb` | int | `0x007AFF` | 外观 → 保留 | 原键 |
+| `glass_level` | float | `0.5f` | 外观 → 保留 | 原键 |
+| `reduce_transparency` | boolean | `false` | 外观 → 保留 | 原键 |
+| `ui_haptics_enabled` | boolean | `true` | 外观 → 保留 | 原键 |
+| `mini_player_track_swipe` | boolean | `true` | 播放 → 保留 | 原键 |
+| `reduce_motion` | boolean | `false` | 外观 → 保留 | 原键 |
+| `dynamic_album_theme` | boolean | `false` | 外观 → 保留 | 原键 |
+| `lyric_config_json` | string | `LyricCustomizationConfig()` | 歌词定制 → 保留 | 原键 |
+| `ai_profiles_json` | string | `DefaultAiPresets.createDefaultProfiles()` | AI → 保留 | 原键 |
+| `active_ai_profile_id` | string | `AiPresetType.DEEPSEEK.id` | AI → 保留 | 原键 |
+| `translation_strategy` | string | `TranslationStrategy.AI_FIRST_FALLBACK_LOCAL` | AI → 保留 | 原键 |
+| `translation_target_lang` | string | `当前应用语言` | AI → 保留 | 原键 |
+| `audio_eq_preset` | string | `com.aura.audio.AudioEqPreset.DEFAULT` | 播放 → 保留 | 原键 |
+| `playback_audio_quality` | string | `com.aura.audio.PlaybackAudioQuality.LOSSLESS_ALAC` | 播放 → 保留 | 原键 |
+| `animation_quality_tier` | string | `AnimationQualityTier.AUTO` | 外观 → 保留 | 原键 |
+| `ai_chat_privacy_confirmed` | boolean | `false` | 评论隐私 → 保留 | 原键 |
+| `comment_debug_logging` | boolean | `false` | 评论源 → 保留 | 原键 |
+| `last_mediastore_gen` | long | `0L` | 扫描游标 → 保留 | 原键 |
+| `last_mediastore_scan_sec` | long | `0L` | 扫描游标 → 保留 | 原键 |
+| `browser_search_log` | string | `[]` | 搜索历史 → 保留 | 原键 |
+| `browser_recent_plays` | string | `[]` | 播放历史 → 保留 | 原键 |
+| `FRAME_OVERLAY` | boolean | `false` | 调试 → 保留 | 原键 |
+| `RECORD_JANK` | boolean | `false` | 调试 → 保留 | 原键 |
+| `qq_session_json` | string | `无会话` | 账号 → 保留 | 原键 |
+
+评论 Cookie、云端歌单链接使用独立存储；插件配置、歌词 JSON 子字段、队列、歌单和 SAF 授权不能通过清空 aura_prefs 重置。
+
+尚未完成逐行审计：每项入口可达性、子页面内部选项、受保护的凭据与插件配置，以及分组恢复默认的白名单。暂不提供会误删用户数据的全局重置。

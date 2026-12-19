@@ -1,0 +1,4 @@
+<resources>
+    <string name="glass_disabled_reason">透明度を下げる設定をオフにすると、ガラスの強さを調整できます。</string>
+    <string name="settings_clear_confirm">これらの項目を消去しますか？この操作は取り消せません。</string>
+</resources>

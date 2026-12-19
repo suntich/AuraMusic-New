@@ -1,0 +1,4 @@
+<resources>
+    <string name="glass_disabled_reason">Turn off Reduce transparency to adjust the glass level.</string>
+    <string name="settings_clear_confirm">Clear these items? This cannot be undone.</string>
+</resources>

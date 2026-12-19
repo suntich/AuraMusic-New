@@ -172,6 +172,7 @@ fun SettingsScreen(
   }
   var neteaseCookieInput by remember(initialNeteaseCookie) { mutableStateOf(initialNeteaseCookie) }
   var qqCookieInput by remember(initialQqCommentCookie) { mutableStateOf(initialQqCommentCookie) }
+  var pendingClear by remember { mutableStateOf<String?>(null) }
   var showDebugLogDialog by remember { mutableStateOf(false) }
 
   var panel by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
@@ -207,6 +208,7 @@ fun SettingsScreen(
     }
   Row(Modifier.fillMaxSize()) {
     if(wide) androidx.compose.foundation.lazy.LazyColumn(Modifier.width(280.dp).statusBarsPadding().padding(12.dp)) { item { directory() } }
+  androidx.compose.runtime.saveable.rememberSaveableStateHolder().SaveableStateProvider(detail.ifEmpty { "directory" }) {
   com.aura.music.ui.components.LargeTitleScaffold(
     title = pageTitle,
     state = if(detail.isEmpty()) listState else androidx.compose.foundation.lazy.rememberLazyListState(),
@@ -314,7 +316,7 @@ fun SettingsScreen(
             icon = Icons.Rounded.CleaningServices,
             isDarkTheme = isDarkTheme,
             modifier = Modifier.weight(1f),
-            onClick = onClearAnimatedCache,
+            onClick = { pendingClear="art" },
           )
         }
       }
@@ -341,12 +343,15 @@ fun SettingsScreen(
         }
         var level by remember(settings.glassLevel) { mutableStateOf(settings.glassLevel) }
         Text("${s.glassLabel} · ${(level * 100).toInt()}%")
-        com.aura.liquidglass.GlassSlider(level,{level=it;onSetGlassLevel(it)},accent,subFg.copy(alpha=.28f),Modifier.semantics { contentDescription=s.glassLabel }) { dragging,v ->
+        if(settings.reduceTransparency) {
+          androidx.compose.material3.Slider(value=level,onValueChange={},enabled=false,modifier=Modifier.semantics { contentDescription=s.glassLabel })
+          Text(androidx.compose.ui.res.stringResource(com.example.R.string.glass_disabled_reason),color=subFg)
+        } else com.aura.liquidglass.GlassSlider(level,{level=it;onSetGlassLevel(it)},accent,subFg.copy(alpha=.28f),Modifier.semantics { contentDescription=s.glassLabel }) { dragging,v ->
           level=if(dragging) v else settings.glassLevel
         }
         androidx.compose.runtime.CompositionLocalProvider(com.aura.liquidglass.LocalGlassStyle provides
           com.aura.liquidglass.GlassStyle.resolve(level,settings.reduceTransparency,settings.reduceMotion)) {
-          TextButton({ level=.5f; onSetGlassLevel(level) },modifier=Modifier.liquidGlass()) { Text("${s.glassLabel} ↺ 50%") }
+          TextButton({ level=.5f; onSetGlassLevel(level) },enabled=!settings.reduceTransparency,modifier=Modifier.liquidGlass()) { Text("${s.glassLabel} ↺ 50%") }
         }
         listOf(Triple(s.reduceTransparency, settings.reduceTransparency, onSetReduceTransparency),
           Triple(s.reduceMotion, settings.reduceMotion, onSetReduceMotion),
@@ -465,7 +470,7 @@ fun SettingsScreen(
             icon = Icons.Rounded.CleaningServices,
             isDarkTheme = isDarkTheme,
             modifier = Modifier.weight(1f).testTag("settings_clear_comment_cache_btn"),
-            onClick = onClearCommentCache,
+            onClick = { pendingClear="comments" },
           )
         }
         Row(
@@ -605,7 +610,14 @@ fun SettingsScreen(
     }
   }
 
+  } // retain per-panel scroll state
   } // responsive row
+  pendingClear?.let { target ->
+    val label=when(target){"art"->s.clearCacheBtn(animatedCacheSizeMb);"comments"->s.clearCommentCacheBtn;else->s.commentDebugViewerBtn}
+    AlertDialog(onDismissRequest={pendingClear=null},title={Text(label)},text={Text(androidx.compose.ui.res.stringResource(com.example.R.string.settings_clear_confirm))},
+      confirmButton={TextButton({pendingClear=null;when(target){"art"->onClearAnimatedCache();"comments"->onClearCommentCache();else->onClearCommentDebugLogs()}}){Text(s.clearLabel)}},
+      dismissButton={TextButton({pendingClear=null}){Text(s.close)}})
+  }
   if (showDebugLogDialog) {
     com.aura.music.ui.components.GlassDialog(
       onDismissRequest = { showDebugLogDialog = false },
@@ -633,7 +645,7 @@ fun SettingsScreen(
       },
       confirmButton = {
         TextButton(
-          onClick = onClearCommentDebugLogs,
+          onClick = { pendingClear="log" },
           modifier = Modifier.minimumInteractiveComponentSize(),
         ) {
           Text(s.clearLabel)
