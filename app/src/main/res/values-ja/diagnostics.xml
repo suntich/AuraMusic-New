@@ -1,0 +1,17 @@
+<resources>
+  <string name="diag_debug">デバッグ</string>
+  <string name="diag_experiments">実験機能（初期値はオフ）</string>
+  <string name="diag_frames">フレームレートと遅延フレームを表示</string>
+  <string name="diag_record">遅延フレームを診断ログに記録</string>
+  <string name="diag_search">ログを検索</string>
+  <string name="diag_all">すべて</string>
+  <string name="diag_empty">該当する記録はありません</string>
+  <string name="diag_export">ログを書き出す</string>
+  <string name="diag_clear">診断記録を消去</string>
+  <string name="diag_confirm">クラッシュ報告と最近のイベントを削除しますか？</string>
+  <string name="diag_failed">診断操作に失敗しました</string>
+  <string name="diag_crash">前回異常終了しました</string>
+  <string name="diag_privacy">端末・ビルド情報、匿名化スタック、最近のイベントのみを含みます。自動送信されません。</string>
+  <string name="diag_fps">%1$d FPS · 遅延 %2$d</string>
+  <string name="diag_build">バージョン %1$s · %2$s\nビルド %3$s · CI %4$s</string>
+</resources>

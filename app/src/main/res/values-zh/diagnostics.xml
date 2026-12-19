@@ -1,0 +1,17 @@
+<resources>
+  <string name="diag_debug">调试</string>
+  <string name="diag_experiments">实验功能（默认关闭）</string>
+  <string name="diag_frames">显示帧率与慢帧计数</string>
+  <string name="diag_record">记录慢帧采样到诊断日志</string>
+  <string name="diag_search">搜索日志</string>
+  <string name="diag_all">全部</string>
+  <string name="diag_empty">无匹配记录</string>
+  <string name="diag_export">导出日志</string>
+  <string name="diag_clear">清除诊断记录</string>
+  <string name="diag_confirm">同时删除上次崩溃报告和最近事件？</string>
+  <string name="diag_failed">诊断操作失败</string>
+  <string name="diag_crash">上次异常退出</string>
+  <string name="diag_privacy">导出内容仅含设备与版本、脱敏堆栈和最近事件。不会自动发送。</string>
+  <string name="diag_fps">%1$d FPS · 慢帧 %2$d</string>
+  <string name="diag_build">版本 %1$s · %2$s\n构建 %3$s · CI %4$s</string>
+</resources>

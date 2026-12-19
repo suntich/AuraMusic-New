@@ -1,0 +1,17 @@
+<resources>
+  <string name="diag_debug">Diagnostics</string>
+  <string name="diag_experiments">Experiments (off by default)</string>
+  <string name="diag_frames">Show frame rate and janky frames</string>
+  <string name="diag_record">Record jank samples in the diagnostic log</string>
+  <string name="diag_search">Search log</string>
+  <string name="diag_all">All</string>
+  <string name="diag_empty">No matching entries</string>
+  <string name="diag_export">Export log</string>
+  <string name="diag_clear">Clear diagnostics</string>
+  <string name="diag_confirm">Delete the last crash report and recent events?</string>
+  <string name="diag_failed">Diagnostic action failed</string>
+  <string name="diag_crash">Previous session crashed</string>
+  <string name="diag_privacy">The archive contains device and build details, sanitized stack frames and recent events. Nothing is sent automatically.</string>
+  <string name="diag_fps">%1$d FPS · jank %2$d</string>
+  <string name="diag_build">Version %1$s · %2$s\nBuilt %3$s · CI %4$s</string>
+</resources>

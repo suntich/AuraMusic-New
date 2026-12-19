@@ -176,7 +176,7 @@ fun SettingsScreen(
   var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
   val panels=listOf("appearance" to s.appearanceSection,"play" to s.playbackGroup,"lyrics" to s.lyricCustomTitle,
     "storage" to s.storageGroup,"plugins" to s.pluginMgrTitle,"ai" to s.aiHubTitle,"comments" to s.commentSourcesSectionTitle,
-    "language" to s.languageSectionTitle,"about" to s.aboutGroup)
+    "language" to s.languageSectionTitle,"about" to s.aboutGroup) + if(com.example.BuildConfig.DEBUG) listOf("diagnostics" to androidx.compose.ui.res.stringResource(com.example.R.string.diag_debug)) else emptyList()
   val index = mapOf(
     "appearance" to listOf(s.glassLabel,s.reduceMotion,s.reduceTransparency,s.animQualitySectionTitle,s.animatedArtworkSection)+s.accentLabels,
     "play" to listOf(s.autoMixTitle,s.sleepTimerMenu,s.audioQualitySectionTitle,s.mixRails,s.mixStretchLabel),
@@ -198,7 +198,7 @@ fun SettingsScreen(
           val hit=(listOf(label)+index[key].orEmpty()).firstOrNull { it.contains(query.trim(),ignoreCase=true) } ?: return@forEachIndexed
           val value=when(key) { "language"->settings.appLanguage.nativeName; "appearance"->settings.appearanceMode.localizedTitle(s); "play"->quality.localizedTitle(s); "plugins"->pluginCount.toString(); "ai"->settings.activeAiProfile?.name.orEmpty(); "about"->com.example.BuildConfig.VERSION_NAME; else->"" }
           androidx.compose.material3.Surface(shape=androidx.compose.foundation.shape.RoundedCornerShape(20.dp),color=MaterialTheme.colorScheme.surfaceContainer) {
-          SettingsRow(icons[i],accent,label,if(query.isBlank() || hit==label) "" else hit,fg, onClick={ when(key) { "plugins"->onOpenPluginManager(); "ai"->onOpenAiSettings(); else->panel=key } },badgeText=value)
+          SettingsRow(icons.getOrElse(i){ Icons.Rounded.Tune },accent,label,if(query.isBlank() || hit==label) "" else hit,fg, onClick={ when(key) { "plugins"->onOpenPluginManager(); "ai"->onOpenAiSettings(); else->panel=key } },badgeText=value)
           }
         }
       }
@@ -222,6 +222,8 @@ fun SettingsScreen(
     }
 
     if(!wide && panel.isEmpty()) item { directory() }
+    if(com.example.BuildConfig.DEBUG && detail=="diagnostics") item { com.aura.music.diagnostics.DiagnosticPanel() }
+    if(detail=="about") item { Text(androidx.compose.ui.res.stringResource(com.example.R.string.diag_build,com.example.BuildConfig.VERSION_NAME,com.example.BuildConfig.REVISION,com.example.BuildConfig.BUILD_UTC,com.example.BuildConfig.CI_RUN)) }
     if(detail=="about") item { Text("AuraMusic · ${com.example.BuildConfig.VERSION_NAME}\nKyant Backdrop · Apache-2.0\nAMLL · AGPL-3.0-only") }
     if(detail=="play") item {
       InsetGroupedList(isDarkTheme) {
