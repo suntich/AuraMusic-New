@@ -23,6 +23,11 @@ import java.io.File
 
 class ScrollingArtworkTest {
   @get:Rule val ui=createComposeRule()
+  @Test fun modernIcuIndexesHanInitialsKanaAndWidthVariants() {
+    val b=com.aura.music.ui.browse.SpellingBuilder()
+    assertTrue(b.spelling("晴天").matches("qingtian"));assertTrue(b.spelling("晴天").matches("qt"))
+    assertTrue(b.spelling("さくら").matches("sakura"));assertTrue(b.spelling("Ａ Ｂ").matches("ab"))
+  }
   @Test fun loadedTagCoverRemainsVisibleDuringLibraryScroll(){
     val ctx=InstrumentationRegistry.getInstrumentation().targetContext
     val file=File.createTempFile("embedded-art", ".png", ctx.cacheDir)

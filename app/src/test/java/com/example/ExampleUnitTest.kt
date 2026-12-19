@@ -13,6 +13,7 @@ import com.aura.music.qq.QqAudioQuality
 import com.aura.music.qq.QqMusicManager
 import com.aura.music.ui.i18n.stringsFor
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
