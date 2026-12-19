@@ -82,7 +82,7 @@ import kotlinx.serialization.Serializable
 @Serializable object HomeRoute
 @Serializable object LibraryRoute
 @Serializable object CloudRoute
-@Serializable data class BrowseDetailRoute(val kind: String, val key: String, val cloud: Boolean, val allSources:Boolean=false)
+@Serializable data class BrowseDetailRoute(val kind: String, val key: String, val cloud: Boolean, val allSources:Boolean=false, val ownerTab:String="home")
 @Serializable object SearchRoute
 @Serializable object AccountRoute
 @Serializable object SettingsRoute
@@ -214,7 +214,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
         }
       }
       var showQqMusicSheet by remember { mutableStateOf(false) }
-      var pendingAlbumKeyForLibrary by remember { mutableStateOf<String?>(null) }
+      var pendingAlbumKeyForLibrary by rememberSaveable { mutableStateOf<String?>(null) }
 
       var pendingCategory by rememberSaveable { mutableStateOf<String?>(null) }
       val homeListState = rememberLazyListState()
@@ -223,7 +223,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
       val meListState = rememberLazyListState()
 
       var isScrolledDown by remember(currentRoute) { mutableStateOf(false) }
-      var searchFocused by remember { mutableStateOf(false) }
+      var searchFocused by remember(currentRoute) { mutableStateOf(false) }
       val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 32.dp.toPx() }
       val direction = remember(currentRoute, threshold) {
         object : NestedScrollConnection {
@@ -250,6 +250,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
 
       val selectedNavId =
         when {
+          currentRoute.contains("BrowseDetailRoute") -> backStackEntry?.toRoute<BrowseDetailRoute>()?.ownerTab ?: "home"
           currentRoute.contains("CloudRoute") -> "cloud"
           currentRoute.contains("LibraryRoute") -> "library"
           currentRoute.contains("SearchRoute") -> "search"
@@ -312,7 +313,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
               }
               composable<CloudRoute> {
                 CloudPage(online,playLog,cloudLists,rememberLazyListState(),{navController.navigate(AccountRoute)},
-                  {kind,key->navController.navigate(BrowseDetailRoute(kind,key,true))},viewModel::playTrackList)
+                  {kind,key->navController.navigate(BrowseDetailRoute(kind,key,true,ownerTab="cloud"))},viewModel::playTrackList)
               }
               composable<BrowseDetailRoute> { entry ->
                 val arg = entry.toRoute<BrowseDetailRoute>()
@@ -322,7 +323,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                 val name = when(arg.kind) { "playlist" -> (if(arg.allSources) playlists else if(arg.cloud) cloudLists else localLists).firstOrNull { it.id==arg.key }?.name.orEmpty(); "album" -> members.firstOrNull()?.album.orEmpty(); else -> arg.key }
                 var creator by rememberSaveable { mutableStateOf(false) }
                 BrowseDetail(arg.kind,name,members,isDark,playbackState.currentTrack?.id,playbackState.isPlaying,
-                  {kind,key->navController.navigate(BrowseDetailRoute(kind,key,arg.cloud))},viewModel::playTrackList,
+                  {kind,key->navController.navigate(BrowseDetailRoute(kind,key,arg.cloud,ownerTab=arg.ownerTab))},viewModel::playTrackList,
                   {viewModel.renamePlaylist(arg.key,it)}, {viewModel.deletePlaylist(arg.key);navController.popBackStack()}, if(arg.cloud) null else ({creator=true}))
                 if(creator) com.aura.music.ui.library.AiPlaylistCreatorSheet(local,activeAiLabel,isGeneratingPlaylist,isDark,
                   {name,ids->viewModel.createPlaylist(name,ids);creator=false},{prompt,count->viewModel.generateAndSaveAiPlaylist(prompt,count){creator=false}}, {creator=false})
@@ -358,13 +359,13 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   onDeletePlaylist = viewModel::deletePlaylist,
                   onRefreshAlbumAnimatedCover = viewModel::refreshAnimatedCoverForAlbum,
                   onImportAlbumAnimatedMp4 = viewModel::importLocalAnimatedCoverForAlbum,
-                  onBrowseDetail = { kind,key->navController.navigate(BrowseDetailRoute(kind,key,false)) },
+                  onBrowseDetail = { kind,key->navController.navigate(BrowseDetailRoute(kind,key,false,ownerTab="library")) },
                 )
               }
 
               composable<SearchRoute> {
                 BrowseSearch(history,viewModel::recordSearch,local, online, searchListState,isDark,{searchFocused=it},viewModel::playTrackList,
-                  {kind,key,cloud->navController.navigate(BrowseDetailRoute(kind,key,cloud))})
+                  {kind,key,cloud->navController.navigate(BrowseDetailRoute(kind,key,cloud,ownerTab="search"))})
               }
               composable<AccountRoute> {
                 AccountPage(if(qqSession.isLoggedIn) qqSession.nickname.ifBlank { "QQ Music" } else "",{showQqMusicSheet=true},{navController.navigate(PluginManagerRoute)})
@@ -373,7 +374,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                 var creator by rememberSaveable { mutableStateOf(false) }
                 PersonalPage(meListState,if(qqSession.isLoggedIn) qqSession.nickname.ifBlank { "QQ Music" } else "",playlists,playLog,tracks,
                   {navController.navigate(SettingsRoute)}, {navController.navigate(AccountRoute)}, {creator=true},
-                  {id->navController.navigate(BrowseDetailRoute("playlist",id,cloudLists.any { it.id==id } && localLists.none { it.id==id },allSources=true))},
+                  {id->navController.navigate(BrowseDetailRoute("playlist",id,cloudLists.any { it.id==id } && localLists.none { it.id==id },allSources=true,ownerTab="me"))},
                   {id,name->viewModel.importOrPlayQqPlaylist(com.aura.music.qq.QqPlaylistSummary(id,name,0,""),false)})
                 if(creator) com.aura.music.ui.library.AiPlaylistCreatorSheet(local,activeAiLabel,isGeneratingPlaylist,isDark,
                   {name,ids->viewModel.createPlaylist(name,ids);creator=false},{prompt,count->viewModel.generateAndSaveAiPlaylist(prompt,count){creator=false}},{creator=false})
