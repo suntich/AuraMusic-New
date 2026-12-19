@@ -3,6 +3,12 @@ package com.example
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.aura.music.ui.nowplaying.playerDismissDrag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -18,6 +24,15 @@ import org.junit.Test
 /** Exercises the dock itself, not NavHost restoration or OS configuration changes. */
 class BrowseDockTest {
   @get:Rule val ui = createComposeRule()
+  @Test fun cancelledPlayerPullRollsBackEvenPastThreshold() {
+    var offset=0f;var closes=0
+    ui.setContent { Box(Modifier.size(120.dp,240.dp).testTag("drag").playerDismissDrag(Unit,{offset=it},{closes++})) }
+    val node=ui.onNodeWithTag("drag")
+    node.performTouchInput { down(Offset(width*.5f,height*.1f)); moveTo(Offset(width*.5f,height*.4f));moveTo(Offset(width*.5f,height*.85f));cancel() }
+    ui.runOnIdle { assertEquals(0,closes);assertEquals(0f,offset,0f) }
+    node.performTouchInput { swipe(Offset(width*.5f,height*.1f),Offset(width*.5f,height*.85f),400) }
+    ui.runOnIdle { assertEquals(1,closes);assertEquals(0f,offset,0f) }
+  }
   @Test fun officialLensDragsAcrossFourTabsWithSearchOutside() {
     val ids=listOf("home","library","cloud","me","search"); val current=mutableStateOf("home")
     ui.setContent { LiquidGlassHost(scene={ androidx.compose.material3.Text("Artwork and text behind tabs") }) {

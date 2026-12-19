@@ -137,6 +137,13 @@ fun AudioSignalPathSheet(
       SignalStageNode(s.signalStageDsp, signalPath.dspStage, Icons.Rounded.GraphicEq, cardTint, isDarkTheme)
       SignalConnector(fg)
       SignalStageNode(s.signalStageOutput, signalPath.outputDevice, Icons.Rounded.Headphones, cardTint, isDarkTheme)
+      // Let the platform advertise and select only routes it can actually play live audio on.
+      // The native view owns its discovery callback and releases it on detach.
+      androidx.compose.ui.viewinterop.AndroidView(
+        factory = { ctx -> android.app.MediaRouteButton(ctx).apply { setRouteTypes(android.media.MediaRouter.ROUTE_TYPE_LIVE_AUDIO) } },
+        update = { it.contentDescription = s.airPlayOutputTitle },
+        modifier = Modifier.size(48.dp).testTag("output_route_picker"),
+      )
 
       Spacer(Modifier.height(4.dp))
       InsetGroupedList(isDarkTheme = isDarkTheme, cornerRadius = 18.dp) {
