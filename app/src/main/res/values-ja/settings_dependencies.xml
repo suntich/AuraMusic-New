@@ -3,4 +3,5 @@
     <string name="settings_clear_confirm">これらの項目を消去しますか？この操作は取り消せません。</string>
     <string name="settings_reset_panel">このグループを初期設定に戻す</string>
     <string name="settings_reset_confirm">「%1$s」の設定を初期値に戻しますか？</string>
+    <string name="settings_remove_folder">このフォルダをライブラリの音楽ソースから外しますか？</string>
 </resources>

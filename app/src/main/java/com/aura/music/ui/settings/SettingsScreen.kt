@@ -179,14 +179,16 @@ fun SettingsScreen(
 
   var panel by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
   var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+  var jump by remember { mutableStateOf<Pair<String,Int>?>(null) }
+  var pendingFolderRemoval by remember { mutableStateOf<String?>(null) }
   val panels=listOf("appearance" to s.appearanceSection,"play" to s.playbackGroup,"lyrics" to s.lyricCustomTitle,
     "storage" to s.storageGroup,"plugins" to s.pluginMgrTitle,"ai" to s.aiHubTitle,"comments" to s.commentSourcesSectionTitle,
     "language" to s.languageSectionTitle,"about" to s.aboutGroup) + if(com.example.BuildConfig.DEBUG) listOf("diagnostics" to androidx.compose.ui.res.stringResource(com.example.R.string.diag_debug)) else emptyList()
   val index = mapOf(
-    "appearance" to listOf(s.glassLabel,s.reduceMotion,s.reduceTransparency,s.animQualitySectionTitle,s.animatedArtworkSection)+s.accentLabels,
+    "appearance" to listOf(s.glassLabel,s.reduceMotion,s.reduceTransparency,s.animQualitySectionTitle,s.animatedArtworkSection,s.clearCacheBtn(animatedCacheSizeMb))+s.accentLabels,
     "play" to listOf(s.autoMixTitle,s.sleepTimerMenu,s.audioQualitySectionTitle,s.mixRails,s.mixStretchLabel),
     "lyrics" to listOf(s.idleLyrics,s.lyricSourcePriority,s.lyricoSaveSection,s.showTranslationLabel,s.showTranslitLabel,"TTML","LRC"),
-    "storage" to listOf(s.musicSourceSection,s.artistRuleSection,s.clearCacheBtn(animatedCacheSizeMb)),
+    "storage" to listOf(s.musicSourceSection,s.artistRuleSection),
     "plugins" to listOf(s.preferredFormatTitle,"Lyrico","QQ"),"ai" to listOf("API","AI",settings.activeAiProfile?.name.orEmpty()),
     "comments" to listOf("Cookie","QQ"),"language" to AppLanguage.entries.map { it.nativeName },"about" to listOf("AMLL","Kyant","AGPL"))
   val wide=androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 840
@@ -200,10 +202,30 @@ fun SettingsScreen(
         val icons=listOf(Icons.Rounded.Palette, Icons.Rounded.GraphicEq, Icons.Rounded.Lyrics, Icons.Rounded.CleaningServices,
           Icons.Rounded.Extension, Icons.Rounded.Psychology, Icons.Rounded.Forum, Icons.Rounded.Language, Icons.Rounded.Tune)
         panels.forEachIndexed { i,(key,label) ->
-          val hit=(listOf(label)+index[key].orEmpty()).firstOrNull { it.contains(query.trim(),ignoreCase=true) } ?: return@forEachIndexed
+          val term=query.trim()
+          val hits=if(term.isEmpty()) listOf(label) else (listOf(label)+index[key].orEmpty()).distinct().filter { it.contains(term,ignoreCase=true) }
+          hits.forEach { hit ->
           val value=when(key) { "language"->settings.appLanguage.nativeName; "appearance"->settings.appearanceMode.localizedTitle(s); "play"->quality.localizedTitle(s); "plugins"->pluginCount.toString(); "ai"->settings.activeAiProfile?.name.orEmpty(); "about"->com.example.BuildConfig.VERSION_NAME; else->"" }
           androidx.compose.material3.Surface(shape=androidx.compose.foundation.shape.RoundedCornerShape(20.dp),color=MaterialTheme.colorScheme.surfaceContainer) {
-          SettingsRow(icons.getOrElse(i){ Icons.Rounded.Tune },accent,label,if(query.isBlank() || hit==label) "" else hit,fg, onClick={ when(key) { "plugins"->onOpenPluginManager(); "ai"->onOpenAiSettings(); else->panel=key } },badgeText=value)
+          SettingsRow(icons.getOrElse(i){ Icons.Rounded.Tune },accent,if(term.isEmpty())label else hit,if(term.isEmpty() || hit==label) "" else label,fg, onClick={
+            when {
+              key=="plugins" -> onOpenPluginManager()
+              key=="ai" -> onOpenAiSettings()
+              key=="lyrics" && hit!=label && hit!=s.lyricoSaveSection -> onOpenLyricCustomization()
+              key=="play" && hit in listOf(s.autoMixTitle,s.mixRails,s.mixStretchLabel) -> onOpenAutoMixModels()
+              else -> {
+                panel=key
+                if(term.isNotEmpty()) jump=key to when {
+                  key=="appearance" && hit==s.animQualitySectionTitle -> 3
+                  key=="appearance" && hit !in listOf(label,s.animatedArtworkSection,s.clearCacheBtn(animatedCacheSizeMb)) -> 2
+                  key=="storage" && hit==s.artistRuleSection -> 2
+                  key=="lyrics" && hit==s.lyricoSaveSection -> 2
+                  else -> 1
+                }
+              }
+            }
+          },badgeText=value,searchTerm=term)
+          }
           }
         }
       }
@@ -211,9 +233,13 @@ fun SettingsScreen(
   Row(Modifier.fillMaxSize()) {
     if(wide) androidx.compose.foundation.lazy.LazyColumn(Modifier.width(280.dp).statusBarsPadding().padding(12.dp)) { item { directory() } }
   androidx.compose.runtime.saveable.rememberSaveableStateHolder().SaveableStateProvider(detail.ifEmpty { "directory" }) {
+  val detailList=if(detail.isEmpty()) listState else androidx.compose.foundation.lazy.rememberLazyListState()
+  androidx.compose.runtime.LaunchedEffect(detail,jump) {
+    jump?.takeIf { it.first==detail }?.let { detailList.scrollToItem(it.second);jump=null }
+  }
   com.aura.music.ui.components.LargeTitleScaffold(
     title = pageTitle,
-    state = if(detail.isEmpty()) listState else androidx.compose.foundation.lazy.rememberLazyListState(),
+    state = detailList,
     modifier = Modifier.fillMaxSize().testTag("settings_lazy_column"),
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 195.dp),
     verticalArrangement = Arrangement.spacedBy(24.dp),
@@ -553,7 +579,7 @@ fun SettingsScreen(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
               )
-              IconButton(onClick = { onRemoveFolder(uriStr) }, modifier = Modifier.size(48.dp)) {
+              IconButton(onClick = { pendingFolderRemoval=uriStr }, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Rounded.Delete, contentDescription = s.deletePackBtn, tint = subFg)
               }
             }
@@ -617,6 +643,10 @@ fun SettingsScreen(
 
   } // retain per-panel scroll state
   } // responsive row
+  pendingFolderRemoval?.let { uri ->
+    AlertDialog(onDismissRequest={pendingFolderRemoval=null},title={Text(s.musicSourceSection)},text={Text(androidx.compose.ui.res.stringResource(com.example.R.string.settings_remove_folder))},
+      confirmButton={TextButton({pendingFolderRemoval=null;onRemoveFolder(uri)}){Text(s.confirm)}},dismissButton={TextButton({pendingFolderRemoval=null}){Text(s.close)}})
+  }
   resetTarget?.let { target ->
     val label=panels.first { it.first==target.id }.second
     AlertDialog(onDismissRequest={resetTarget=null},title={Text(label)},text={Text(androidx.compose.ui.res.stringResource(com.example.R.string.settings_reset_confirm,label))},
