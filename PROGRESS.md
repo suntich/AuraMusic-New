@@ -71,3 +71,4 @@
 - P2.3 点按展开/收起时用 Compose SharedTransitionLayout + sharedElement 按 track ID 配对真实的 mini 和 cover hero；跟手拖动与降低动效不叠加共享动画。P1 资料库分类改为独立记录文字轨道、移动透镜采样该轨道的 GlassSegmentedControl，支持点按、拖动、Role.Tab、RTL 与大字体横向容器，并加入 gallery。未改变库过滤/排序键。
 - 设备运行 50489013850（8ea1c30）已通过真实隐藏层采样、底栏基础操作和歌词截屏；该次底栏压力测试没有创建 host，不能误报为 catalog 透镜实测。新增第二条有 host 的 API35 测试专测官方透镜。跨标签边界被动观察触点且不消费事件；应用级触觉总开关默认开、独立持久化。
 - 个人页顶部齿轮移到 LargeTitleScaffold 的同级 toolbarAction，读取真正的滚动列表而不是纯色 pageMaterial；画廊新增 toggle、slider 与可拖动分段。导航不再在根 Composable 读取每个滚动像素仅为了变换边缘高光；滞回方向触发改变后才更新。选择当前目的地不重复压栈。其余 inline 控件不可直接指向记录它们的父层。
+- 参考上游 2.0.2 AdaptiveLuminanceGlassContent 的 onDrawBackdrop 方法，mini 只下采样当前控件背后 5×5 像素，已录制场景复用，读回限频并随组合取消；加入黑白背景翻转测试。播放进度/外观共用 GlassSlider，预览手势只在释放时提交，真实采样独立轨道。新增 10000 行窗口化渲染夹具导出 FrameMetrics p95/慢帧数量，不把模拟器帧耗当成真机零掉帧。

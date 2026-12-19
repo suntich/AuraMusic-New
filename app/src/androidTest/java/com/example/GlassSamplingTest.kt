@@ -8,6 +8,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -21,6 +24,23 @@ import org.junit.Test
 
 class GlassSamplingTest {
   @get:Rule val ui=createComposeRule()
+  @Test fun readbackChoosesContrastingInkForNewScene(){
+    val light=mutableStateOf(false);val ink=mutableStateOf<Color?>(null)
+    ui.setContent {
+      val source=rememberLayerBackdrop()
+      Box(Modifier.size(100.dp)) {
+        Box(Modifier.matchParentSize().layerBackdrop(source).background(if(light.value)Color.White else Color.Black))
+        Box(Modifier.matchParentSize().liquidGlass(style=LiquidGlassStyle(tintColor=Color.Black),backdrop=source,onSampledInk={ink.value=it}))
+      }
+    }
+    ui.waitUntil(5000){ink.value==Color.White};ui.runOnIdle{light.value=true};ui.waitUntil(5000){ink.value==Color.Black}
+  }
+  @Test fun playerSeekPreviewsMovesButCommitsOnceAtRelease(){
+    var commits=0;var previews=0;val ratio=mutableFloatStateOf(0f)
+    ui.setContent { GlassSlider(ratio.floatValue,{ratio.floatValue=it;commits++},Color.White,Color.Gray,onPreview={active,_->if(active)previews++}) }
+    ui.onNodeWithTag("gel_progress_slider").performTouchInput {swipe(Offset(width*.1f,height*.5f),Offset(width*.8f,height*.5f),500)}
+    ui.runOnIdle { assertTrue(previews>0 && commits==1 && ratio.floatValue>.7f) }
+  }
   @Test fun transparentRecordingChangesTheOpticalSurface(){
     val cold=mutableStateOf(false)
     ui.setContent {
