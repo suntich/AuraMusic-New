@@ -24,6 +24,23 @@ import org.junit.Test
 
 class GlassSamplingTest {
   @get:Rule val ui=createComposeRule()
+  @Test fun uncoloredPageHeadingsFollowAppThemeNotPlatformDefault(){
+    val dark=mutableStateOf(true)
+    ui.setContent {
+      val mode=if(dark.value)com.aura.music.data.AppearanceMode.OBSIDIAN_DARK else com.aura.music.data.AppearanceMode.FROSTED_LIGHT
+      com.aura.music.ui.theme.AuraTheme(mode){
+        Box(Modifier.background(androidx.compose.material3.MaterialTheme.colorScheme.background)){
+          androidx.compose.material3.Text("主页 资料库",Modifier.testTag("heading"),style=androidx.compose.material3.MaterialTheme.typography.displaySmall)
+        }
+      }
+    }
+    fun assertInk(light:Boolean){
+      val bitmap=ui.onNodeWithTag("heading").captureToImage();val pixels=bitmap.toPixelMap();var count=0
+      for(y in 0 until bitmap.height)for(x in 0 until bitmap.width){val c=pixels[x,y];if(if(light)c.red>.9f && c.green>.9f && c.blue>.9f else c.red<.1f && c.green<.1f && c.blue<.1f)count++}
+      assertTrue("No contrasting heading pixels",count>20)
+    }
+    assertInk(true);ui.runOnIdle{dark.value=false};assertInk(false)
+  }
   @Test fun selectedCategoryRetainsSharpForegroundPixels(){
     val selected=mutableIntStateOf(0)
     ui.setContent {

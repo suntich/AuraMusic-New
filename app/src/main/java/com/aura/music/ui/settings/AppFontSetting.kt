@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable internal fun AppFontSetting(selected:String,select:(String)->Unit){
-  var open by remember {mutableStateOf(false)}
+  var open by androidx.compose.runtime.saveable.rememberSaveable {mutableStateOf(false)}
   var failed by remember {mutableStateOf(false)}
   var busy by remember {mutableStateOf(false)}
   val ctx=LocalContext.current.applicationContext;val scope=rememberCoroutineScope();val strings=LocalAuraStrings.current

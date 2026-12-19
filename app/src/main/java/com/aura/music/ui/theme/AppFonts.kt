@@ -18,10 +18,11 @@ internal object AppFonts {
   private val named = listOf("sans-serif", "serif", "monospace", "sans-serif-condensed", "sans-serif-light", "casual", "cursive")
   private val pingNames = listOf("pingfangscbold","pingfangscsemibold","苹方简粗体","苹方简中粗体")
   private fun isPing(name:String)=name.lowercase(Locale.ROOT).filter(Char::isLetterOrDigit).let { key -> pingNames.any { it in key } }
-  fun catalog():List<InstalledFace> {
+  private val available:List<InstalledFace> by lazy {
     val generic=named.map { InstalledFace("family:$it",it) }
-    return (generic + if(Build.VERSION.SDK_INT>=29) modernFaces() else emptyList()).distinctBy {it.id}.sortedBy {it.label.lowercase(Locale.ROOT)}
+    (generic + if(Build.VERSION.SDK_INT>=29) modernFaces() else emptyList()).distinctBy {it.id}.sortedBy {it.label.lowercase(Locale.ROOT)}
   }
+  fun catalog():List<InstalledFace> = available
   @RequiresApi(29) private fun modernFaces()=android.graphics.fonts.SystemFonts.getAvailableFonts().mapNotNull { font ->
     val file=font.file ?: return@mapNotNull null
     val index=font.ttcIndex;val name=runCatching { faceName(file,index) }.getOrNull() ?: "${file.nameWithoutExtension}${if(index>0) " #$index" else ""}"
@@ -41,6 +42,9 @@ internal object AppFonts {
     id==PINGFANG_FONT -> {
       val file=imported(c);val index=pingIndex(file)
       if(index!=null) load(file,index) else catalog().firstOrNull {isPing(it.label)}?.let { load(it.file!!,it.index) }
+        ?: listOf("PingFangSC-Semibold","PingFangSC-Bold").firstNotNullOfOrNull { name ->
+          Typeface.create(name,Typeface.NORMAL).takeUnless { it==Typeface.create("sans-serif",Typeface.NORMAL) || it==Typeface.DEFAULT }
+        }
     }
     id.startsWith("family:") -> id.removePrefix("family:").takeIf { it in named }?.let { Typeface.create(it,Typeface.NORMAL) }
     else -> catalog().firstOrNull { it.id==id }?.let { load(it.file!!,it.index) }
