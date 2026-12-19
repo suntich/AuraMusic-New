@@ -8,6 +8,19 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalDensity
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlin.math.roundToInt
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,6 +52,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import com.kyant.backdrop.catalog.components.LiquidBottomTab
+import com.kyant.backdrop.catalog.components.LiquidBottomTabs
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -199,8 +217,8 @@ fun LiquidMergingBottomDock(
             Text(miniPlayer.title,Modifier.weight(1f).padding(start=4.dp),maxLines=1,overflow=TextOverflow.Ellipsis)
             IconButton(onTogglePlayPause) { Icon(if(miniPlayer.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, miniPlayer.title) }
           } else Spacer(Modifier.weight(1f))
-        } else Box(Modifier.weight(1f)) { GlassTabBar(tabs, selectedNavId, onSelectNav, false, glassStyle, tilt, scrollOffsetPx) }
-        if(search != null) IconButton({ onSelectNav(search.id) },Modifier.size(48.dp).liquidGlass(glassStyle,CircleShape).testTag(search.testTag)) {
+        } else Box(Modifier.weight(1f)) { GlassTabBar(navItems, selectedNavId, onSelectNav, false, glassStyle, tilt, scrollOffsetPx) }
+        if(compact && search != null) IconButton({ onSelectNav(search.id) },Modifier.size(48.dp).liquidGlass(glassStyle,CircleShape).testTag(search.testTag)) {
           Icon(search.icon,search.label,tint=if(selectedNavId==search.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
         }
       }
@@ -335,28 +353,52 @@ fun LiquidMergingBottomDock(
     )
   val navHorizontalPadding = navHorizontalPaddingRaw.coerceAtLeast(0.dp)
 
-  Row(
-    modifier =
-      Modifier
-        .fillMaxWidth()
-        .padding(horizontal = navHorizontalPadding)
-        .height(navHeight)
-        .liquidGlass(style = glassStyle, tilt = tilt, scrollOffset = scrollOffsetPx)
-        .padding(horizontal = 8.dp)
-        .testTag("liquid_nav_capsule"),
-    horizontalArrangement = Arrangement.SpaceEvenly,
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    navItems.forEach { item ->
-      val selected = item.id == selectedNavId
-      LiquidNavPillItem(
-        item = item,
-        selected = selected,
-        showLabel = !isScrolledDown,
-        fgColor = fgColor,
-        accentColor = accentColor,
-        onClick = { onSelectNav(item.id) },
-      )
+  if (navItems.isEmpty()) return
+  val selected = navItems.indexOfFirst { it.id == selectedNavId }.coerceAtLeast(0)
+  val reduced = LocalGlassStyle.current.reduced
+  val backdrop = LocalLiquidBackdrop.current
+  if (!reduced && backdrop != null && android.os.Build.VERSION.SDK_INT >= 33) {
+    val index by rememberUpdatedState(selected)
+    val select by rememberUpdatedState(onSelectNav)
+    LiquidBottomTabs({index},{ i -> navItems.getOrNull(i)?.let { select(it.id) } }, backdrop, navItems.size,
+      Modifier.fillMaxWidth().padding(horizontal=navHorizontalPadding).testTag("liquid_nav_capsule").onPreviewKeyEvent { event ->
+        val step=when(event.key){Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> 0}
+        if(step!=0 && event.type==KeyEventType.KeyDown){select(navItems[(index+step).coerceIn(navItems.indices)].id);true}else false
+      }) {
+      navItems.forEachIndexed { i,item -> LiquidBottomTab({select(item.id)},Modifier.testTag(item.testTag).semantics { this.selected = i==index }) {
+        Icon(item.icon,item.label,Modifier.size(22.dp),tint=fgColor)
+        if(!isScrolledDown) Text(item.label,style=MaterialTheme.typography.labelSmall,color=fgColor,maxLines=1)
+      } }
+    }; return
+  }
+  val labels = rememberLayerBackdrop()
+  BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal=navHorizontalPadding).height(navHeight),
+    contentAlignment=Alignment.CenterStart) {
+    val glass=LocalGlassStyle.current
+    val cell = maxWidth / navItems.size
+    val px = with(LocalDensity.current) { cell.toPx().coerceAtLeast(1f) }
+    var dragging by remember(navItems.size) { mutableStateOf(false) }
+    var finger by remember { mutableStateOf(0f) }
+    val index = if(dragging) finger else selected.toFloat()
+    val animated by animateFloatAsState(index, animationSpec=if(dragging || reduced) androidx.compose.animation.core.snap() else spring(.78f,420f),label="dockLens")
+    val growth by animateFloatAsState(if(dragging && !reduced) 1.09f else 1f, spring(.8f,400f),label="dockPressure")
+    val last = navItems.lastIndex.toFloat()
+    val state = rememberDraggableState { delta -> finger=(finger+delta/px).coerceIn(-1f,last+1f) }
+    Box(Modifier.fillMaxWidth().height(navHeight).draggable(state,Orientation.Horizontal,
+      onDragStarted={ pos -> finger=(pos.x/px-.5f).coerceIn(-.5f,last+.5f); dragging=true },
+      onDragStopped={ velocity -> val target=(finger+(velocity/px*.075f).coerceIn(-.75f,.75f)).roundToInt().coerceIn(navItems.indices)
+        dragging=false; onSelectNav(navItems[target].id) }).onPreviewKeyEvent { e ->
+          if(e.type!=KeyEventType.KeyDown || e.key !in listOf(Key.DirectionLeft,Key.DirectionRight)) false
+          else { onSelectNav(navItems[(selected+if(e.key==Key.DirectionRight) 1 else -1).coerceIn(navItems.indices)].id); true }
+        },contentAlignment=Alignment.CenterStart) {
+      Row(Modifier.fillMaxWidth().height(navHeight).layerBackdrop(labels).liquidGlass(style=glassStyle,tilt=tilt,scrollOffset=scrollOffsetPx)
+        .testTag("liquid_nav_capsule"),verticalAlignment=Alignment.CenterVertically) {
+        navItems.forEach { item -> LiquidNavPillItem(item,item.id==selectedNavId,!isScrolledDown,fgColor,accentColor) { onSelectNav(item.id) } }
+      }
+      val x=animated.coerceIn(0f,last)+(animated-animated.coerceIn(0f,last))*.18f
+      val lens=Modifier.offset { IntOffset((x*px).roundToInt(),0) }.width(cell).height(48.dp).padding(horizontal=3.dp)
+        .graphicsLayer { scaleX=growth.coerceIn(.96f,1.12f); scaleY=scaleX }
+      Box(lens.background(accentColor.copy(alpha=.13f),CircleShape))
     }
   }
 }
@@ -370,20 +412,13 @@ private fun RowScope.LiquidNavPillItem(
   accentColor: Color,
   onClick: () -> Unit,
 ) {
-  val bgAlpha by
-    animateFloatAsState(
-      targetValue = if (selected) 0.16f else 0f,
-      animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
-      label = "pillBg",
-    )
-
   Column(
     modifier =
       Modifier
         .weight(1f)
         .height(48.dp)
         .clip(RoundedCornerShape(24.dp))
-        .background(accentColor.copy(alpha = bgAlpha.coerceIn(0f, 1f)))
+        .semantics { this.selected = selected }
         .gelPress(onClick = onClick)
         .testTag(item.testTag),
     horizontalAlignment = Alignment.CenterHorizontally,
@@ -459,6 +494,13 @@ fun GelProgressSlider(
   modifier: Modifier = Modifier,
   onDraggingChanged: ((Boolean, Float) -> Unit)? = null,
 ) {
+  val backdrop=LocalLiquidBackdrop.current
+  if(onDraggingChanged==null && backdrop!=null && !LocalGlassStyle.current.reduced && android.os.Build.VERSION.SDK_INT>=33){
+    val current by rememberUpdatedState(progress.coerceIn(0f,1f)); val seek by rememberUpdatedState(onSeek)
+    com.kyant.backdrop.catalog.components.LiquidSlider({current},{seek(it)},0f..1f,0.001f,backdrop,modifier.semantics {
+      progressBarRangeInfo=androidx.compose.ui.semantics.ProgressBarRangeInfo(current,0f..1f);setProgress {seek(it.coerceIn(0f,1f));true}
+    }); return
+  }
   var isDragging by remember { mutableStateOf(false) }
   var dragProgress by remember { mutableStateOf(progress) }
   val displayed = (if (isDragging) dragProgress else progress).coerceIn(0f, 1f)

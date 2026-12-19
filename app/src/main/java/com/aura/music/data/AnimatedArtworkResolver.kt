@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -296,6 +297,23 @@ class AnimatedArtworkResolver(
     return null
   }
 
+  /** Read-only search: never mutates the automatic cache while the chooser is open. */
+  suspend fun candidates(album: AlbumEntity): List<Pair<String, String>> = withContext(Dispatchers.IO) {
+    val term = URLEncoder.encode("${album.albumName} ${album.albumArtist}".take(240), "UTF-8")
+    val body = httpGetText("https://itunes.apple.com/search?term=$term&entity=album&limit=4") ?: return@withContext emptyList()
+    val rows = json.parseToJsonElement(body).jsonObject["results"]?.jsonArray.orEmpty()
+    buildList {
+      for (row in rows.take(4)) {
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        val obj = row.jsonObject
+        val page = obj["collectionViewUrl"]?.jsonPrimitive?.content ?: continue
+        if (Uri.parse(page).host != "music.apple.com") continue
+        val stream = detectAnimatedVideoUrl(page, obj["collectionId"]?.jsonPrimitive?.content) ?: continue
+        if (stream.startsWith("https://")) add("${obj["collectionName"]?.jsonPrimitive?.content.orEmpty()} · ${obj["artistName"]?.jsonPrimitive?.content.orEmpty()}" to stream)
+      }
+    }
+  }
+
   private fun detectAnimatedVideoUrl(collectionViewUrl: String, collectionId: String?): String? {
     // 1. 直接抓取 Apple Music 公开网页中的 <amp-ambient-video> 或内嵌 editorialVideo JSON
     val html = httpGetText(collectionViewUrl, useBrowserUa = true)
@@ -354,7 +372,7 @@ class AnimatedArtworkResolver(
             .header("User-Agent", BROWSER_UA)
             .build()
         client.newCall(req).execute().use { resp ->
-          if (resp.isSuccessful) resp.body?.string() else null
+          if (resp.isSuccessful) resp.body?.let { boundedBytes(it, 4 * 1024 * 1024)?.toString(Charsets.UTF_8) } else null
         }
       }.getOrNull() ?: return null
 
@@ -532,7 +550,7 @@ class AnimatedArtworkResolver(
           }
           .build()
       client.newCall(req).execute().use { resp ->
-        if (resp.isSuccessful) resp.body?.string() else null
+        if (resp.isSuccessful) resp.body?.let { boundedBytes(it, 4 * 1024 * 1024)?.toString(Charsets.UTF_8) } else null
       }
     }.getOrNull()
 
@@ -540,9 +558,22 @@ class AnimatedArtworkResolver(
     runCatching {
       val req = Request.Builder().url(url).header("User-Agent", BROWSER_UA).build()
       client.newCall(req).execute().use { resp ->
-        if (resp.isSuccessful) resp.body?.bytes() else null
+        if (resp.isSuccessful) resp.body?.let { boundedBytes(it, 30 * 1024 * 1024) } else null
       }
     }.getOrNull()
+
+  private fun boundedBytes(body: okhttp3.ResponseBody, limit: Int): ByteArray? {
+    if (body.contentLength() > limit) return null
+    val input = body.byteStream()
+    val output = ByteArrayOutputStream()
+    val chunk = ByteArray(8192)
+    while (true) {
+      val count = input.read(chunk)
+      if (count < 0) return output.toByteArray()
+      if (output.size() + count > limit) return null
+      output.write(chunk, 0, count)
+    }
+  }
 
   companion object {
     private const val BROWSER_UA =

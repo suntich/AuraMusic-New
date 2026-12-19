@@ -21,10 +21,10 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
           cache: gradle
-      - name: Install Android SDK for compileSdk 36.1
-        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36.1" "build-tools;36.0.0" "platform-tools"'
+      - name: Install Android SDK for compileSdk 37.2
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" "platform-tools"'
       - name: Generate CI-only debug key
         run: keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -dname 'CN=Aura CI Debug' -keyalg RSA -keysize 2048 -validity 7
       - name: Build debug APK
@@ -33,7 +33,7 @@ jobs:
         run: |
           set -o pipefail
           ./gradlew :app:assembleDebug --stacktrace 2>&1 | tee "$RUNNER_TEMP/assemble.log" || {
-            grep '^e: ' "$RUNNER_TEMP/assemble.log" | head -20 | while IFS= read -r line; do echo "::error::$line"; done
+            grep -E '(^e: |requires |^   >|Could not resolve|Could not find|AAR metadata)'  "$RUNNER_TEMP/assemble.log" | head -20 | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           }
       - name: Enable KVM for launch verification
@@ -59,7 +59,23 @@ jobs:
           if-no-files-found: error
       - name: Run debug unit tests (all modules)
         if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
-        run: ./gradlew testDebugUnitTest --stacktrace
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew testDebugUnitTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/tests.log" || {
+            grep -E '(^e: | FAILED$|requires |^   >)' "$RUNNER_TEMP/tests.log" | head -25 | while read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+      - name: Report first test errors
+        if: failure()
+        run: |
+          python3 - <<'PYTHON'
+          import pathlib, xml.etree.ElementTree as ET
+          for report in pathlib.Path('.').glob('**/build/test-results/testDebugUnitTest/*.xml'):
+              for case in ET.parse(report).iter('testcase'):
+                  for failure in case.findall('failure')[:1]:
+                      print('::error::'+case.get('name','')+': '+failure.get('message','')[:400])
+          PYTHON
       - uses: actions/upload-artifact@v4
         if: always()
         with:

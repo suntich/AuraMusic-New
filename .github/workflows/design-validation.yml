@@ -16,6 +16,8 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
+      - name: Install Android SDK for compileSdk 37.2
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" "platform-tools"'
       - name: Create disposable debug signing key
         run: keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -dname 'CN=Aura UI Test' -keyalg RSA -keysize 2048 -validity 2
       - name: Enable KVM

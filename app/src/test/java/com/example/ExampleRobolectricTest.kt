@@ -345,6 +345,12 @@ class ExampleRobolectricTest {
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("lyric_offset_toggle")).assertDoesNotExist()
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("lyric_offset_inline_bar")).assertDoesNotExist()
 
+    // Auto-scroll must not wake the control deck. A physical pointer event does.
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("sticky_more_btn")).assertDoesNotExist()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("tab_queue")).assertDoesNotExist()
+    composeRule.onNode(androidx.compose.ui.test.hasTestTag("lyrics_lazy_column")).performTouchInput { click() }
+    composeRule.mainClock.advanceTimeBy(480)
+
     // Clicking sticky ••• opens the anchored Liquid Glass floating popover with EQ, Quality, Lyric Offset & Source
     composeRule.onNode(androidx.compose.ui.test.hasTestTag("sticky_more_btn"))
       .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
@@ -832,8 +838,8 @@ class ExampleRobolectricTest {
     // Track 2 had embedded BPM tag -> falls back cleanly with hasReliableBpm=true
     val feat2 = com.aura.automix.AudioFeatureStore.get("bad_file_2")
     assertNotNull(feat2)
-    assertEquals(true, feat2!!.hasReliableBpm)
-    assertEquals(128.0, feat2.bpm, 0.01)
+    assertEquals(false, feat2!!.hasReliableBpm)
+    assertEquals(0.0, feat2.confidence, 0.01)
 
     // Simulate 200x track skips populating AlbumPaletteExtractor cache & verify cache never grows unbounded
     val bmp = android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888)

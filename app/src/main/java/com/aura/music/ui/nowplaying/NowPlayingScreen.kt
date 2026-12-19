@@ -162,7 +162,17 @@ enum class NowPlayingTab { COVER, LYRICS, QUEUE }
 fun NowPlayingScreen(
   playbackState: PlayerPlaybackState,
   activeAlbum: AlbumEntity?,
+  artworkChoice: String? = null,
+  reducedEffects: Boolean = false,
+  findArtwork: suspend (AlbumEntity) -> List<Pair<String,String>> = { emptyList() },
+  chooseArtwork: (String,String?) -> Unit = { _,_ -> },
   activeLyrics: ParsedLyrics?,
+  lyricsLoading: Boolean = false,
+  lyricLocked: Boolean = false,
+  preview: Pair<PluginCandidateMatch, ParsedLyrics>? = null,
+  onRestoreLyrics: () -> Unit = {},
+  previewDocument:(suspend (Uri)->ParsedLyrics?)? = null,
+  saveDocument:((String,ParsedLyrics)->Unit)? = null,
   trackOffsetMs: Long,
   isCurrentTrackFavorite: Boolean,
   isTranslatingLyrics: Boolean,
@@ -243,7 +253,7 @@ fun NowPlayingScreen(
 
   var showMoreMenuSheet by remember { mutableStateOf(false) }
   var showSignalPathSheet by remember { mutableStateOf(false) }
-  var showManualSearchSheet by remember { mutableStateOf(false) }
+  var showManualSearchSheet by remember(playbackState.currentTrack?.id) { mutableStateOf(false) }
   var showSleepTimerSheet by remember { mutableStateOf(false) }
   var showAddToPlaylistSheet by remember { mutableStateOf(false) }
   var shareLines by remember { mutableStateOf<List<LyricLine>?>(null) }
@@ -279,9 +289,9 @@ fun NowPlayingScreen(
     }
 
   val lyricsLabels =
-    remember(s, activeLyrics?.sourceType) {
+    remember(s, activeLyrics?.sourceType,lyricsLoading) {
       LyricsUiLabels(
-        noLyricsTitle = s.noLyricsTitle,
+        noLyricsTitle = if(lyricsLoading) s.lyricLoading else s.noLyricsTitle,
         manualTempSearch = s.manualTempSearchBtn,
         autoMatch = s.autoMatchLyricsBtn,
         backToCurrent = s.backToCurrentLyricBtn,
@@ -295,12 +305,39 @@ fun NowPlayingScreen(
       )
     }
 
+  var chooser by remember(activeAlbum?.albumKey) { mutableStateOf(false) }
+  if (chooser && activeAlbum != null) ArtworkChooser(activeAlbum, findArtwork, reducedEffects || !playbackState.isPlaying, { choice ->
+    chooseArtwork(activeAlbum.albumKey, choice); chooser = false
+  }, { chooser = false })
+  val animatedPath = activeAlbum?.animatedCoverPath.takeIf { !reducedEffects && artworkChoice == null }
+  val animatedUrl = (artworkChoice ?: activeAlbum?.animatedCoverUrl).takeIf { !reducedEffects && it != "static" }
   val playerBackdrop = rememberLayerBackdrop()
 
+  var lastInteractionTime by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
+  var touching by remember { mutableStateOf(false) }
+  var focused by remember { mutableStateOf(false) }
+  val overlay = chooser || shareLines != null || showMoreMenuSheet || showManualSearchSheet || showSignalPathSheet || showSleepTimerSheet || showAddToPlaylistSheet
+  val idle = lyricConfig.immersiveIdleSeconds.takeIf { it in listOf(0,5,10,20) } ?: 10
+  LaunchedEffect(activeTab, idle, overlay, touching, lastInteractionTime) {
+    focused = false
+    if (activeTab == NowPlayingTab.LYRICS && idle > 0 && !overlay && !touching) {
+      kotlinx.coroutines.delay(idle * 1000L)
+      focused = true
+    }
+  }
+  ImmersiveBars(focused && lyricConfig.immersiveSystemBars)
   BoxWithConstraints(
     modifier =
       Modifier
         .fillMaxSize()
+        .pointerInput(Unit) {
+          try { awaitPointerEventScope { while (true) {
+            val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            touching = event.changes.any { it.pressed }
+            lastInteractionTime = android.os.SystemClock.elapsedRealtime()
+            focused = false
+          } } } finally { touching = false }
+        }
         .offset { IntOffset(0, animatedDragY.roundToInt()) },
   ) {
     val isWideLandscape = maxWidth >= 900.dp
@@ -317,22 +354,22 @@ fun NowPlayingScreen(
         isDarkTheme = isDarkTheme,
         isPlaying = playbackState.isPlaying,
         isVisible = true,
-        targetFps = animQuality.targetFps,
-        shaderResolutionScale = animQuality.shaderResolutionScale,
-        staticGradientFallbackOnly = animQuality.staticGradientFallbackOnly,
+        targetFps = minOf(animQuality.targetFps,lyricConfig.fluidFps),
+        flowSpeed = lyricConfig.flowSpeed,
+        shaderResolutionScale = animQuality.shaderResolutionScale * lyricConfig.renderScale.coerceIn(.5f,1f),
+        staticGradientFallbackOnly = reducedEffects || lyricConfig.staticMode || animQuality.staticGradientFallbackOnly,
         modifier = Modifier.fillMaxSize(),
       ) {
         if (isImmersiveCover) {
           ImmersiveBlurredCoverHero(
             trackId = track?.id,
             staticCoverPath = activeAlbum?.staticCoverPath ?: track?.coverPath,
-            animatedCoverPath = activeAlbum?.animatedCoverPath,
-            animatedCoverUrl = activeAlbum?.animatedCoverUrl,
-            isPlaying = playbackState.isPlaying,
+            animatedCoverPath = animatedPath.takeUnless { chooser },
+            animatedCoverUrl = animatedUrl.takeUnless { chooser },
+            isPlaying = playbackState.isPlaying && !chooser,
             isDarkTheme = isDarkTheme,
-            primaryMeshColor = meshPalette.primary,
-            secondaryMeshColor = meshPalette.secondary,
             bottomEdgeMeshColor = meshPalette.bottomEdge,
+            reduced = reducedEffects,
             modifier = Modifier.fillMaxSize().testTag("immersive_blurred_cover_hero"),
           )
         }
@@ -352,7 +389,7 @@ fun NowPlayingScreen(
                 .padding(horizontal = 28.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(28.dp),
           ) {
-            Column(
+            if (!focused) Column(
               modifier = Modifier.weight(0.46f).fillMaxHeight(),
             ) {
               TopGrabberPill(
@@ -370,7 +407,7 @@ fun NowPlayingScreen(
                 AnimatedContent(
                   targetState = if (activeTab == NowPlayingTab.QUEUE) NowPlayingTab.QUEUE else NowPlayingTab.COVER,
                   transitionSpec = {
-                    (fadeIn(tween(240)) + slideInVertically(tween(240)) { it / 18 }) togetherWith
+                    if (reducedEffects) fadeIn(tween(0)) togetherWith fadeOut(tween(0)) else (fadeIn(tween(240)) + slideInVertically(tween(240)) { it / 18 }) togetherWith
                       (fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 18 })
                   },
                   label = "wideLeftStage",
@@ -393,8 +430,8 @@ fun NowPlayingScreen(
                     FloatingRoundedCoverStage(
                       trackId = track?.id,
                       staticCoverPath = activeAlbum?.staticCoverPath ?: track?.coverPath,
-                      animatedCoverPath = activeAlbum?.animatedCoverPath,
-                      animatedCoverUrl = activeAlbum?.animatedCoverUrl,
+                      animatedCoverPath = animatedPath.takeUnless { chooser },
+                      animatedCoverUrl = animatedUrl.takeUnless { chooser },
                       isPlaying = playbackState.isPlaying,
                       primaryShadowColor = meshPalette.primary,
                       onSkipNext = {
@@ -446,7 +483,9 @@ fun NowPlayingScreen(
             Column(
               modifier = Modifier.weight(0.54f).fillMaxHeight().padding(top = 12.dp, bottom = 12.dp),
             ) {
-              AppleMusicLyricsView(
+              androidx.compose.runtime.key(track?.id) {
+                AppleMusicLyricsView(
+                  onManualSearchLyrics = { showManualSearchSheet = true },
                 lyrics = activeLyrics,
                 currentPositionMs = playbackState.positionMs,
                 trackOffsetMs = trackOffsetMs,
@@ -460,11 +499,12 @@ fun NowPlayingScreen(
                 positionProvider = positionProvider,
                 isPlaying = playbackState.isPlaying,
                 seekSerial = lyricSeekSerial,
-                enableDepthBlur = animQuality.enableDepthBlur,
+                enableDepthBlur = !reducedEffects && animQuality.enableDepthBlur,
                 qualityTierScale = animQuality.qualityTierScale,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-              )
-              LyricsFloatingOverlayActions(
+                )
+              }
+              if (!focused) LyricsFloatingOverlayActions(
                 activeLyrics = activeLyrics,
                 showTranslation = lyricConfig.showTranslation,
                 isTranslatingLyrics = isTranslatingLyrics,
@@ -498,7 +538,7 @@ fun NowPlayingScreen(
                 .padding(horizontal = 24.dp),
           ) {
             // Section 1: Fixed Top Centered Grabber Capsule
-            TopGrabberPill(
+            if (!focused) TopGrabberPill(
               isImmersive = isImmersiveCover,
               fg = fg,
               onDismiss = onDismiss,
@@ -510,7 +550,7 @@ fun NowPlayingScreen(
             )
 
             // Sticky Mini Header in Lyrics / Queue Mode (1:1 screenshot match: 48dp cover + Title/Artist + Star + •••)
-            AnimatedVisibility(visible = activeTab != NowPlayingTab.COVER && track != null) {
+            AnimatedVisibility(visible = !focused && activeTab != NowPlayingTab.COVER && track != null) {
               Row(
                 modifier =
                   Modifier
@@ -583,7 +623,7 @@ fun NowPlayingScreen(
               AnimatedContent(
                 targetState = activeTab,
                 transitionSpec = {
-                  (fadeIn(tween(240)) + slideInVertically(tween(240)) { it / 16 }) togetherWith
+                  if (reducedEffects) fadeIn(tween(0)) togetherWith fadeOut(tween(0)) else (fadeIn(tween(240)) + slideInVertically(tween(240)) { it / 16 }) togetherWith
                     (fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 16 })
                 },
                 label = "portraitCenterStage",
@@ -611,8 +651,8 @@ fun NowPlayingScreen(
                       FloatingRoundedCoverStage(
                         trackId = track?.id,
                         staticCoverPath = activeAlbum?.staticCoverPath ?: track?.coverPath,
-                        animatedCoverPath = activeAlbum?.animatedCoverPath,
-                        animatedCoverUrl = activeAlbum?.animatedCoverUrl,
+                        animatedCoverPath = animatedPath.takeUnless { chooser },
+                        animatedCoverUrl = animatedUrl.takeUnless { chooser },
                         isPlaying = playbackState.isPlaying,
                         primaryShadowColor = meshPalette.primary,
                         maxWidthFraction = 0.90f,
@@ -635,7 +675,9 @@ fun NowPlayingScreen(
 
                   NowPlayingTab.LYRICS -> {
                     Column(modifier = Modifier.fillMaxSize()) {
-                      AppleMusicLyricsView(
+                      androidx.compose.runtime.key(track?.id) {
+                        AppleMusicLyricsView(
+                          onManualSearchLyrics = { showManualSearchSheet = true },
                         lyrics = activeLyrics,
                         currentPositionMs = playbackState.positionMs,
                         trackOffsetMs = trackOffsetMs,
@@ -649,11 +691,12 @@ fun NowPlayingScreen(
                         positionProvider = positionProvider,
                         isPlaying = playbackState.isPlaying,
                         seekSerial = lyricSeekSerial,
-                        enableDepthBlur = animQuality.enableDepthBlur,
+                        enableDepthBlur = !reducedEffects && animQuality.enableDepthBlur,
                         qualityTierScale = animQuality.qualityTierScale,
                         modifier = Modifier.weight(1f).fillMaxWidth(),
-                      )
-                      LyricsFloatingOverlayActions(
+                        )
+                      }
+                      if (!focused) LyricsFloatingOverlayActions(
                         activeLyrics = activeLyrics,
                         showTranslation = lyricConfig.showTranslation,
                         isTranslatingLyrics = isTranslatingLyrics,
@@ -695,7 +738,7 @@ fun NowPlayingScreen(
             }
 
             // Section 3: Fixed Lower Control Deck (1:1 Apple Music proportions)
-            LowerControlDeck(
+            if (!focused) LowerControlDeck(
               playbackState = playbackState,
               positionProvider = positionProvider,
               isCurrentTrackFavorite = isCurrentTrackFavorite,
@@ -772,7 +815,7 @@ fun NowPlayingScreen(
               onDismiss()
               onOpenLyricCustomization()
             },
-            onRefreshAnimatedCover = { activeAlbum?.let(onRefreshAnimatedCover) },
+            onRefreshAnimatedCover = { chooser = activeAlbum != null },
             onImportAnimatedMp4 = { uri ->
               if (resolvedAlbumKey.isNotBlank()) {
                 onImportAnimatedCoverMp4(resolvedAlbumKey, uri)
@@ -839,19 +882,23 @@ fun NowPlayingScreen(
   }
 
   if (showManualSearchSheet && track != null) {
-    ManualLyricSearchSheet(
-      initialTitle = track.title,
-      initialArtist = track.artist,
-      initialAlbum = track.album,
-      plugins = plugins,
-      candidates = manualSearchResults,
-      searchError = manualSearchError,
-      isSearching = isSearchingManualLyrics,
-      isDarkTheme = isDarkTheme,
-      onSearch = onSearchLyricsManually,
-      onApplyCandidate = onApplyManualLyricCandidate,
-      onDismiss = { showManualSearchSheet = false },
-    )
+    androidx.compose.runtime.key(track.id) {
+      ManualLyricSearchSheet(
+        initialTitle = track.title,
+        initialArtist = track.artist,
+        initialAlbum = track.album,
+        plugins = plugins,
+        candidates = manualSearchResults,
+        searchError = manualSearchError,
+        isSearching = isSearchingManualLyrics,
+        isDarkTheme = isDarkTheme,
+        onSearch = onSearchLyricsManually,
+        onApplyCandidate = onApplyManualLyricCandidate,
+        previewDocument=previewDocument, saveDocument=saveDocument?.let { save -> { parsed -> save(track.id,parsed) } },
+        preview = preview, locked = lyricLocked, onRestore = onRestoreLyrics,
+        onDismiss = { showManualSearchSheet = false },
+      )
+    }
   }
 
   if (showSleepTimerSheet) {
@@ -1087,185 +1134,32 @@ private fun ImmersiveBlurredCoverHero(
   animatedCoverUrl: String?,
   isPlaying: Boolean,
   isDarkTheme: Boolean,
-  primaryMeshColor: Color,
-  secondaryMeshColor: Color,
   bottomEdgeMeshColor: Color,
+  reduced: Boolean,
   modifier: Modifier = Modifier,
 ) {
-  var detectedAspectRatio by remember(trackId, staticCoverPath, animatedCoverPath, animatedCoverUrl) {
-    mutableFloatStateOf(1f)
-  }
-  val smoothAspectRatio by animateFloatAsState(
-    targetValue = detectedAspectRatio.coerceIn(0.45f, 2.2f),
-    animationSpec = spring(dampingRatio = 0.86f, stiffness = 280f),
-    label = "immersiveAspectRatio",
-  )
-  val glowAlpha by animateFloatAsState(
-    targetValue = if (isPlaying) 0.52f else 0.28f,
-    animationSpec = tween(600),
-    label = "immersiveGlow",
-  )
-  val breatheScale by animateFloatAsState(
-    targetValue = if (isPlaying) 1.0f else 0.975f,
-    animationSpec = spring(dampingRatio = 0.78f, stiffness = 260f),
-    label = "immersiveBreatheScale",
-  )
-
-  BoxWithConstraints(modifier = modifier) {
-    val maxHeroW = minOf(maxWidth, 560.dp)
-    val maxHeroH = (maxHeight * 0.66f).coerceAtLeast(240.dp)
-    val rawNaturalH = maxHeroW / smoothAspectRatio
-    val boundedW = if (rawNaturalH > maxHeroH) (maxHeroH * smoothAspectRatio) else maxHeroW
-    val heroH = minOf(rawNaturalH, maxHeroH)
-    val meltExtendedH = (heroH + 176.dp).coerceAtMost(maxHeight * 0.90f)
-
-    // Layer 1: Atmospheric ambient radial halo + full-width bottom-edge transition wash (zero seam)
-    Box(
-      modifier =
-        Modifier
-          .fillMaxWidth()
-          .height(meltExtendedH)
-          .align(Alignment.TopCenter)
-          .drawBehind {
-            drawRect(
-              brush =
-                Brush.radialGradient(
-                  colors =
-                    listOf(
-                      primaryMeshColor.copy(alpha = glowAlpha),
-                      secondaryMeshColor.copy(alpha = glowAlpha * 0.45f),
-                      Color.Transparent,
-                    ),
-                  center = Offset(size.width * 0.5f, size.height * 0.42f),
-                  radius = size.maxDimension * 0.85f,
-                )
-            )
-            drawRect(
-              brush =
-                Brush.verticalGradient(
-                  0.00f to Color.Transparent,
-                  0.45f to Color.Transparent,
-                  0.58f to bottomEdgeMeshColor.copy(alpha = if (isDarkTheme) 0.36f else 0.24f),
-                  0.72f to bottomEdgeMeshColor.copy(alpha = if (isDarkTheme) 0.52f else 0.34f),
-                  0.86f to bottomEdgeMeshColor.copy(alpha = if (isDarkTheme) 0.26f else 0.16f),
-                  1.00f to Color.Transparent,
-                )
-            )
-            // Subtle deterministic micro-dither speckle across melt zone to suppress 8-bit gradient banding
-            val stepPx = 14f
-            val yStart = size.height * 0.48f
-            val speckleTint = if (isDarkTheme) Color.White else Color.Black
-            var y = yStart
-            var row = 0
-            while (y < size.height) {
-              var x = ((row * 7) % 14).toFloat()
-              var col = 0
-              while (x < size.width) {
-                val hash = ((row * 73856093) xor (col * 19349663)) and 0xFF
-                if (hash < 42) {
-                  drawCircle(
-                    color = speckleTint.copy(alpha = (hash / 42f) * 0.014f),
-                    radius = 1.1f,
-                    center = Offset(x, y),
-                  )
-                }
-                x += stepPx
-                col++
-              }
-              y += stepPx
-              row++
-            }
-          },
-    )
-
-    // Layer 2: Optical Blur Melt Extension blooming out from lower edge into Title / Scrubber with cubic curve
-    Box(
-      modifier =
-        Modifier
-          .width(maxHeroW)
-          .height(meltExtendedH)
-          .align(Alignment.TopCenter)
-          .graphicsLayer {
-            compositingStrategy = CompositingStrategy.Offscreen
-            alpha = if (isDarkTheme) 0.88f else 0.70f
-          }
-          .drawWithContent {
-            drawContent()
-            drawRect(
-              brush =
-                Brush.verticalGradient(
-                  0.00f to Color.Transparent,
-                  0.34f to Color.Transparent,
-                  0.44f to Color.Black.copy(alpha = 0.22f),
-                  0.54f to Color.Black.copy(alpha = 0.58f),
-                  0.64f to Color.Black.copy(alpha = 0.86f),
-                  0.74f to Color.Black.copy(alpha = 0.72f),
-                  0.83f to Color.Black.copy(alpha = 0.44f),
-                  0.91f to Color.Black.copy(alpha = 0.19f),
-                  0.96f to Color.Black.copy(alpha = 0.06f),
-                  1.00f to Color.Transparent,
-                ),
-              blendMode = BlendMode.DstIn,
-            )
-          },
-    ) {
-      TrackArtworkBox(
-        coverPath = staticCoverPath,
-        contentScale = ContentScale.Crop,
-        modifier =
-          Modifier
-            .fillMaxSize()
-            .blur(radius = 46.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded),
-      )
-      Box(
-        modifier =
-          Modifier
-            .fillMaxSize()
-            .background(
-              Brush.verticalGradient(
-                0.00f to Color.Transparent,
-                0.55f to bottomEdgeMeshColor.copy(alpha = if (isDarkTheme) 0.26f else 0.16f),
-                0.82f to bottomEdgeMeshColor.copy(alpha = if (isDarkTheme) 0.42f else 0.24f),
-                1.00f to Color.Transparent,
-              )
-            ),
-      )
-    }
-
-    // Layer 3: Full-Bleed Crisp Static / Animated Artwork + Cubic Smoothstep DstIn lower ~42% fade mask
-    Box(
-      modifier =
-        Modifier
-          .width(boundedW)
-          .aspectRatio(smoothAspectRatio)
-          .align(Alignment.TopCenter)
-          .graphicsLayer {
-            compositingStrategy = CompositingStrategy.Offscreen
-            scaleX = breatheScale
-            scaleY = breatheScale
-            transformOrigin = TransformOrigin(0.5f, 0.25f)
-          }
-          .drawWithContent {
-            drawContent()
-            drawRect(
-              brush =
-                Brush.verticalGradient(
-                  0.00f to Color.Black,
-                  0.58f to Color.Black,
-                  0.63f to Color.Black.copy(alpha = 0.96f),
-                  0.68f to Color.Black.copy(alpha = 0.88f),
-                  0.73f to Color.Black.copy(alpha = 0.74f),
-                  0.78f to Color.Black.copy(alpha = 0.56f),
-                  0.83f to Color.Black.copy(alpha = 0.37f),
-                  0.88f to Color.Black.copy(alpha = 0.21f),
-                  0.93f to Color.Black.copy(alpha = 0.09f),
-                  0.97f to Color.Black.copy(alpha = 0.025f),
-                  1.00f to Color.Transparent,
-                ),
-              blendMode = BlendMode.DstIn,
-            )
-          },
-    ) {
+  var detectedAspectRatio by remember(trackId) { mutableFloatStateOf(1f) }
+  val scale by animateFloatAsState(if (isPlaying || reduced) 1f else .88f,
+    animationSpec = spring(dampingRatio = .86f, stiffness = 400f), label = "coverScale")
+  val surface = auraPalette(isDarkTheme).background
+  val bottom = androidx.compose.ui.graphics.lerp(surface, bottomEdgeMeshColor, if (reduced) 0f else .32f)
+  BoxWithConstraints(modifier.clip(androidx.compose.ui.graphics.RectangleShape).background(if (reduced) bottom else surface.copy(alpha = .54f))) {
+    if (!reduced && android.os.Build.VERSION.SDK_INT >= 31) TrackArtworkBox(
+      coverPath = staticCoverPath, contentScale = ContentScale.Crop,
+      modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = 1.3f; scaleY = 1.3f; alpha = .42f }.blur(40.dp))
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .65f to Color.Transparent, 1f to bottom)))
+    val ratio = detectedAspectRatio.takeIf { it.isFinite() }?.coerceIn(.45f, 2.2f) ?: 1f
+    val width = minOf(maxWidth, 560.dp, maxHeight * .68f * ratio).coerceAtLeast(1.dp)
+    Box(Modifier.align(Alignment.TopCenter).width(width).aspectRatio(ratio).graphicsLayer {
+      compositingStrategy = CompositingStrategy.Offscreen
+      scaleX = scale.coerceIn(.85f, 1f); scaleY = scaleX
+    }.drawWithContent {
+      drawContent()
+      drawRect(Brush.verticalGradient(0f to Color.Transparent, .045f to Color.Black, .65f to Color.Black,
+        .82f to Color.Black.copy(alpha=.54f), 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+      drawRect(Brush.horizontalGradient(0f to Color.Transparent, .06f to Color.Black, .94f to Color.Black,
+        1f to Color.Transparent), blendMode = BlendMode.DstIn)
+    }) {
       AnimatedAlbumArtwork(
         staticCoverPath = staticCoverPath,
         animatedCoverPath = animatedCoverPath,
@@ -1277,7 +1171,7 @@ private fun ImmersiveBlurredCoverHero(
       )
     }
 
-    // Layer 4: Subtle top status-bar & grabber contrast protection scrim
+    // Status bar contrast protection
     Box(
       modifier =
         Modifier

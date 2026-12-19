@@ -1,0 +1,63 @@
+name: Player release and lint validation
+on:
+  push:
+    paths: ["app/**", "core/liquidglass/**", "core/lyrics-ttml/**", "gradle/libs.versions.toml", ".github/workflows/player-validation.yml"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [':app:assembleRelease', ':app:lintDebug']
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify pinned upstream glass sources
+        working-directory: core/liquidglass/src/main/java/com/kyant/backdrop/catalog
+        run: sha256sum -c UPSTREAM.sha256
+      - uses: actions/setup-java@v5
+        with: {distribution: temurin, java-version: '21', cache: gradle}
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0"'
+      - name: Validate (ephemeral signing key; no publication)
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/validation.jks
+          STORE_PASSWORD: validation
+          KEY_PASSWORD: validation
+        run: |
+          keytool -genkeypair -keystore "$KEYSTORE_PATH" -storepass validation -keypass validation -alias upload -dname CN=Validation -keyalg RSA -validity 2
+          set -o pipefail
+          ./gradlew ${{ matrix.task }} --console=plain 2>&1 | tee "$RUNNER_TEMP/validation.log" || {
+            if [ -f app/build/reports/lint-results-debug.xml ]; then
+              python3 -c 'import xml.etree.ElementTree as x; print("\n".join("::error::"+i.get("message","")+" @ "+str(i.find("location").attrib) for i in x.parse("app/build/reports/lint-results-debug.xml").iter("issue") if i.get("severity")=="Error"))'
+            fi
+            tail -55 "$RUNNER_TEMP/validation.log" | while IFS= read -r line; do echo "::notice::$line"; done
+            grep -E '(^e:|requires |[Ee]rror:|What went wrong|^   >)' "$RUNNER_TEMP/validation.log" | head -30 | while read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+  gestures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: {distribution: temurin, java-version: '21', cache: gradle}
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0"'
+      - run: keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -dname CN=Test -keyalg RSA -validity 2
+      - run: ./gradlew :app:assembleDebugAndroidTest :app:assembleDebug
+      - run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          script: bash scripts/check-player-ui.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: player-ui-evidence
+          path: |
+            player-ui-evidence/
+            app/build/reports/androidTests/

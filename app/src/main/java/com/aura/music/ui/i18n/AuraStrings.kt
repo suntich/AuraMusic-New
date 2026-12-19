@@ -309,6 +309,34 @@ class AuraStrings(
   val onboardingNext: String,
   val onboardingFinish: String,
 ) {
+  val autoLyrics get() = when(lang) { AppLanguage.EN -> "Automatically find and apply lyrics"; AppLanguage.JA -> "歌詞を自動検索して適用"; else -> "自动搜索并应用歌词" }
+  val lyricLoading get() = when(lang) { AppLanguage.EN -> "Loading lyrics…"; AppLanguage.JA -> "歌詞を読み込み中…"; else -> "正在加载歌词…" }
+  val lyricSaveError get() = when(lang) { AppLanguage.EN -> "Could not save lyric selection"; AppLanguage.JA -> "歌詞の選択を保存できませんでした"; else -> "歌词选择保存失败" }
+  val mixOn get() = when(lang) { AppLanguage.EN -> "Enable transitions"; AppLanguage.JA -> "曲間ミックスを有効にする"; else -> "曲间混音总开关" }
+  val mixStretchLabel get() = when(lang) { AppLanguage.EN -> "Maximum stretch"; AppLanguage.JA -> "最大伸縮率"; else -> "最大变速幅度" }
+  val mixRails get() = when(lang) { AppLanguage.EN -> "Smart overlap range"; AppLanguage.JA -> "ミックス時間範囲"; else -> "智能重叠时长范围" }
+  val mixClear get() = when(lang) { AppLanguage.EN -> "Clear beat analysis cache"; AppLanguage.JA -> "解析キャッシュを消去"; else -> "清除节拍分析缓存" }
+  fun mixReason(reason:String) = when (reason) {
+    "Uncertain grid or stretch limit" -> when(lang) { AppLanguage.EN -> reason; AppLanguage.JA -> "拍の信頼度または伸縮率の制限"; else -> "节拍证据不足或超过变速上限" }
+    "Insufficient beat evidence" -> when(lang) { AppLanguage.EN -> reason; AppLanguage.JA -> "拍の根拠不足"; else -> "缺少可用节拍" }
+    "Power budget" -> when(lang) { AppLanguage.EN -> reason; AppLanguage.JA -> "省電力"; else -> "低电量或省电模式" }
+    "Render unavailable" -> when(lang) { AppLanguage.EN -> reason; AppLanguage.JA -> "事前レンダリングなし"; else -> "未能预渲染" }
+    else -> reason
+  }
+  val nextMix get() = when(lang) { AppLanguage.EN -> "Next transition"; AppLanguage.JA -> "次の曲間ミックス"; else -> "下一次混音计划" }
+  val openLyricFile get() = when(lang) { AppLanguage.EN -> "Open TTML or LRC file"; AppLanguage.JA -> "TTML・LRC ファイルを開く"; else -> "打开 TTML 或 LRC 文件" }
+  val lyricOptics get() = when(lang) {
+    AppLanguage.EN -> listOf("Word fade width","Focus position","Spring scroll","Hide passed lines","Interlude dots","Background FPS","Render scale","Flow speed","Static background")
+    AppLanguage.JA -> listOf("文字の光幅","注目行の位置","ばねスクロール","過去の行を隠す","間奏ドット","背景FPS","描画倍率","流速","静止背景")
+    else -> listOf("逐字扫光宽度","焦点位置","弹簧滚动","隐藏已唱行","间奏圆点","背景帧率上限","渲染比例","流体速度","静态背景")
+  }
+  val idleLyrics get() = when(lang) { AppLanguage.EN -> "Hide lyric controls after inactivity"; AppLanguage.JA -> "操作がないとき歌詞の操作部を隠す"; else -> "歌词页闲置后隐藏控件" }
+  val idleBars get() = when(lang) { AppLanguage.EN -> "Also hide system bars"; AppLanguage.JA -> "システムバーも隠す"; else -> "同时隐藏系统栏" }
+  val staticArt get() = when(lang) { AppLanguage.EN -> "Static artwork"; AppLanguage.JA -> "静止画"; else -> "仅静态封面" }
+  val autoArt get() = when(lang) { AppLanguage.EN -> "Automatic artwork"; AppLanguage.JA -> "自動選択"; else -> "自动选择封面" }
+  val noArt get() = when(lang) { AppLanguage.EN -> "No animated matches"; AppLanguage.JA -> "候補がありません"; else -> "没有匹配的动态封面" }
+  val previewLyrics get() = when(lang) { AppLanguage.EN -> "Preview lyrics"; AppLanguage.JA -> "歌詞をプレビュー"; else -> "预览歌词" }
+  val restoreLyrics get() = when(lang) { AppLanguage.EN -> "Restore automatic lyrics"; AppLanguage.JA -> "自動選択に戻す"; else -> "恢复自动选词" }
   val nextAction: String get() = navigation.nextAction
   val appendAction: String get() = navigation.appendAction
   val accentLabels: List<String> get() = navigation.accentLabels
@@ -1207,9 +1235,9 @@ private val ZhStrings =
     sameAlbumGaplessTitle = "同专辑连续曲目保持 Gapless",
     sameAlbumGaplessDesc = "播放同一张专辑时不插入 Crossfade，保留原始连曲体验",
     bgStrategySection = "后台音频分析调度策略",
-    libraryAnalysisSection = "全库 BPM / Camelot 调性分析",
+    libraryAnalysisSection = "队列 BPM / Camelot 调性分析",
     analyzingBtn = "后台分析运行中...",
-    analyzeNowBtn = "立即分析全部曲库",
+    analyzeNowBtn = "分析当前队列",
     verifyingSha = "正在校验 SHA-256 签名...",
     pauseDownloadBtn = "暂停下载",
     lyricSourcePriority = "歌词来源优先级顺序",
@@ -1241,7 +1269,7 @@ private val ZhStrings =
     audioPathTabLabel = "无损信号通路",
     queueTabLabel = "待播清单",
     losslessBadge = "Lossless",
-    manualLyricSearchMenu = "手动搜词与词源选择",
+    manualLyricSearchMenu = "选择歌词",
     lyricOffsetMenu = "歌词时间轴微调",
     lyricCustomizationMenu = "AMLL 歌词排版与动效",
     aiTranslateMenu = "AI 翻译引擎与离线包",
@@ -1256,7 +1284,7 @@ private val ZhStrings =
     sleepOffLabel = "未开启定时",
     lyricCardTitle = "AMLL 歌词分享卡片",
     noLyricsTitle = "暂无匹配歌词",
-    manualTempSearchBtn = "手动临时搜词",
+    manualTempSearchBtn = "选择歌词",
     autoMatchLyricsBtn = "自动重新匹配",
     backToCurrentLyricBtn = "回到当前歌词",
     shareLyricCardBtn = "生成歌词卡片",
@@ -1471,9 +1499,9 @@ private val EnStrings =
     sameAlbumGaplessTitle = "Protect Same-Album Gapless",
     sameAlbumGaplessDesc = "Keep gapless transitions for consecutive tracks on the same album",
     bgStrategySection = "Background Analysis Strategy",
-    libraryAnalysisSection = "Library BPM / Camelot Analysis",
+    libraryAnalysisSection = "Queue BPM / Camelot Analysis",
     analyzingBtn = "Analyzing in background...",
-    analyzeNowBtn = "Analyze All Tracks Now",
+    analyzeNowBtn = "Analyze Current Queue",
     verifyingSha = "Verifying SHA-256 signature...",
     pauseDownloadBtn = "Pause Download",
     lyricSourcePriority = "Lyric Source Priority",
@@ -1735,9 +1763,9 @@ private val JaStrings =
     sameAlbumGaplessTitle = "同一アルバムをギャップレス維持",
     sameAlbumGaplessDesc = "同じアルバムの連続再生時はクロスフェードを挟みません",
     bgStrategySection = "バックグラウンド解析戦略",
-    libraryAnalysisSection = "ライブラリ BPM / Camelot 解析",
+    libraryAnalysisSection = "キュー BPM / Camelot 解析",
     analyzingBtn = "解析中...",
-    analyzeNowBtn = "今すぐ全曲を解析",
+    analyzeNowBtn = "再生キューを解析",
     verifyingSha = "SHA-256 署名を検証中...",
     pauseDownloadBtn = "一時停止",
     lyricSourcePriority = "歌詞ソースの優先順位",
@@ -2110,13 +2138,13 @@ fun BackgroundAnalysisStrategy.localizedTitle(s: AuraStrings): String =
     AppLanguage.EN ->
       when (this) {
         BackgroundAnalysisStrategy.QUEUE_PRIORITY -> "Queue Priority On-Demand"
-        BackgroundAnalysisStrategy.CHARGING_ONLY -> "Full Library While Charging"
+        BackgroundAnalysisStrategy.CHARGING_ONLY -> "Queue While Charging"
         BackgroundAnalysisStrategy.MANUAL_ONLY -> "Manual Trigger Only"
       }
     AppLanguage.JA ->
       when (this) {
         BackgroundAnalysisStrategy.QUEUE_PRIORITY -> "再生キュー優先オンデマンド"
-        BackgroundAnalysisStrategy.CHARGING_ONLY -> "充電中のみ全曲バックグラウンド解析"
+        BackgroundAnalysisStrategy.CHARGING_ONLY -> "充電中のみキューを解析"
         BackgroundAnalysisStrategy.MANUAL_ONLY -> "手動実行のみ"
       }
   }
@@ -2127,13 +2155,13 @@ fun BackgroundAnalysisStrategy.localizedSub(s: AuraStrings): String =
     AppLanguage.EN ->
       when (this) {
         BackgroundAnalysisStrategy.QUEUE_PRIORITY -> "Analyzes only active and next 2 queued tracks to eliminate lag & battery drain"
-        BackgroundAnalysisStrategy.CHARGING_ONLY -> "Defers heavy ONNX/BPM extraction across the full library until plugged in"
+        BackgroundAnalysisStrategy.CHARGING_ONLY -> "Analyzes the current track and next two while plugged in"
         BackgroundAnalysisStrategy.MANUAL_ONLY -> "Runs analysis only when you explicitly tap Analyze Now"
       }
     AppLanguage.JA ->
       when (this) {
         BackgroundAnalysisStrategy.QUEUE_PRIORITY -> "再生中と次の2曲のみを解析し負荷と発熱を抑えます"
-        BackgroundAnalysisStrategy.CHARGING_ONLY -> "電源接続時のみ全ライブラリのONNX解析を実行します"
+        BackgroundAnalysisStrategy.CHARGING_ONLY -> "電源接続時のみ現在の曲と次の2曲を解析します"
         BackgroundAnalysisStrategy.MANUAL_ONLY -> "「今すぐ解析」を押した時のみ解析します"
       }
   }

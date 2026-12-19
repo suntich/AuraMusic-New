@@ -863,6 +863,11 @@ fun ManualLyricSearchSheet(
   isDarkTheme: Boolean,
   onSearch: (title: String, artist: String, album: String, onlyPluginId: String?) -> Unit,
   onApplyCandidate: (PluginCandidateMatch, persistToLibrary: Boolean) -> Unit,
+  preview: Pair<PluginCandidateMatch, com.aura.lyrics.model.ParsedLyrics>? = null,
+  previewDocument:(suspend (Uri)->com.aura.lyrics.model.ParsedLyrics?)?=null,
+  saveDocument:((com.aura.lyrics.model.ParsedLyrics)->Unit)?=null,
+  locked: Boolean = false,
+  onRestore: () -> Unit = {},
   onDismiss: () -> Unit,
 ) {
   val s = LocalAuraStrings.current
@@ -872,10 +877,18 @@ fun ManualLyricSearchSheet(
   val subFg = fg.copy(alpha = 0.65f)
   val accent = MaterialTheme.colorScheme.primary
 
+  var document by remember { mutableStateOf<Uri?>(null) }
+  var localLyrics by remember(document) { mutableStateOf<com.aura.lyrics.model.ParsedLyrics?>(null) }
+  var unavailable by remember(document) { mutableStateOf(false) }
+  val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if(uri!=null) document=uri }
+  androidx.compose.runtime.LaunchedEffect(document) { document?.let { uri -> localLyrics=previewDocument?.invoke(uri); unavailable=localLyrics==null } }
   var titleQuery by remember(initialTitle) { mutableStateOf(initialTitle) }
   var artistQuery by remember(initialArtist) { mutableStateOf(initialArtist) }
   var selectedPluginId by remember { mutableStateOf<String?>(null) }
 
+  androidx.compose.runtime.LaunchedEffect(initialTitle,initialArtist,selectedPluginId) {
+    onSearch(titleQuery,artistQuery,initialAlbum,selectedPluginId)
+  }
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     containerColor = sheetBg,
@@ -893,10 +906,17 @@ fun ManualLyricSearchSheet(
         Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
           Text(s.manualLyricSearchMenu, color = fg, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-          Text("AMLL TTML · YRC · QRC · LRCLIB", color = subFg, fontSize = 11.sp)
+          if(locked) androidx.compose.material3.TextButton(onClick=onRestore) { Text(s.restoreLyrics) }
         }
       }
 
+      if(previewDocument!=null && saveDocument!=null) {
+        Row { androidx.compose.material3.TextButton({ picker.launch(arrayOf("*/*")) }) { Text(s.openLyricFile) }
+          localLyrics?.let { parsed -> androidx.compose.material3.TextButton({ saveDocument(parsed); onDismiss() }) { Text(s.save) } }
+        }
+        if(unavailable) Text(s.noLyricsTitle,color=subFg)
+        localLyrics?.let { parsed -> Text(parsed.lines.take(3).joinToString("\n"){it.text}, maxLines=3,color=fg) }
+      }
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
           value = titleQuery,
@@ -1038,16 +1058,15 @@ fun ManualLyricSearchSheet(
 
               Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LiquidGlassPillButton(
-                  text = s.tempApplyBtn,
+                  text = s.previewLyrics,
                   icon = Icons.Rounded.AutoAwesome,
                   isDarkTheme = isDarkTheme,
                   modifier = Modifier.weight(1f),
                   onClick = {
                     onApplyCandidate(cand, false)
-                    onDismiss()
                   },
                 )
-                LiquidGlassPillButton(
+                if(preview?.first == cand) LiquidGlassPillButton(
                   text = s.save,
                   icon = Icons.Rounded.Save,
                   isDarkTheme = isDarkTheme,
@@ -1059,6 +1078,7 @@ fun ManualLyricSearchSheet(
                   },
                 )
               }
+              if(preview?.first == cand) Text(preview.second.lines.take(5).joinToString("\n") { it.text }, maxLines=5, color=fg)
             }
           }
         }

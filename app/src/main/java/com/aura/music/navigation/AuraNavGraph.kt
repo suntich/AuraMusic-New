@@ -10,6 +10,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -73,8 +76,10 @@ import kotlinx.serialization.Serializable
 @Serializable object HomeRoute
 @Serializable object LibraryRoute
 @Serializable object CloudRoute
-@Serializable data class BrowseDetailRoute(val kind: String, val key: String, val cloud: Boolean)
+@Serializable data class BrowseDetailRoute(val kind: String, val key: String, val cloud: Boolean, val allSources:Boolean=false)
 @Serializable object SearchRoute
+@Serializable object AccountRoute
+@Serializable object SettingsRoute
 @Serializable object MeRoute
 @Serializable object AiSettingsRoute
 @Serializable object LyricCustomizationRoute
@@ -100,7 +105,10 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
   val playlistTrackCounts = remember(localCounts) { localCounts.associate { it.playlistId to it.count } }
   val activePlaylistTracks by viewModel.activePlaylistTracks.collectAsStateWithLifecycle()
   val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
-  val activeLyrics by viewModel.activeLyrics.collectAsStateWithLifecycle()
+  val lyricSession by viewModel.lyricState.collectAsStateWithLifecycle()
+  val lyricPreview by viewModel.lyricPreview.collectAsStateWithLifecycle()
+  val sameSong = lyricSession.request.trackId == playbackState.currentTrack?.id
+  val activeLyrics = lyricSession.lyrics.takeIf { sameSong }
   val meshPalette by viewModel.meshPalette.collectAsStateWithLifecycle()
   val plugins by viewModel.plugins.collectAsStateWithLifecycle()
   val modelStatuses by viewModel.modelStatuses.collectAsStateWithLifecycle()
@@ -147,9 +155,10 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
   }
 
   val systemMotionOff = android.os.Build.VERSION.SDK_INT >= 26 && !android.animation.ValueAnimator.areAnimatorsEnabled()
-  val reduceNavigationMotion = settings.reduceMotion || settings.reduceTransparency || systemMotionOff
+  val highContrast = com.aura.liquidglass.rememberHighContrastText()
+  val reduceNavigationMotion = highContrast || settings.reduceMotion || settings.reduceTransparency || systemMotionOff
   CompositionLocalProvider(LocalAuraStrings provides auraStrings, com.aura.liquidglass.LocalGlassStyle provides
-    com.aura.liquidglass.GlassStyle.resolve(settings.glassLevel, settings.reduceTransparency, settings.reduceMotion || systemMotionOff)) {
+    com.aura.liquidglass.GlassStyle.resolve(settings.glassLevel, highContrast || settings.reduceTransparency, settings.reduceMotion || systemMotionOff)) {
     AuraTheme(
       appearanceMode = settings.appearanceMode, accentChoice = settings.accentChoice, customRgb = settings.customRgb,
     ) {
@@ -223,6 +232,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
 
       val showBottomDock =
         !showNowPlaying &&
+          !currentRoute.contains("AccountRoute") && !currentRoute.contains("SettingsRoute") &&
           !currentRoute.contains("AiSettingsRoute") &&
           !currentRoute.contains("LyricCustomizationRoute") &&
           !currentRoute.contains("PluginManagerRoute") &&
@@ -267,10 +277,15 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
       val appBackdrop = rememberLayerBackdrop()
       Box(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxSize().layerBackdrop(appBackdrop)) {
+          val pageMaterial = rememberLayerBackdrop()
+          Box(Modifier.fillMaxSize().layerBackdrop(pageMaterial).background(androidx.compose.material3.MaterialTheme.colorScheme.background))
+          CompositionLocalProvider(LocalLiquidBackdrop provides pageMaterial) {
           Scaffold(
-            containerColor = androidx.compose.material3.MaterialTheme.colorScheme.background,
+            // Each destination already owns its status/navigation insets.
+            contentWindowInsets = WindowInsets(0,0,0,0),
+            containerColor = androidx.compose.ui.graphics.Color.Transparent,
             snackbarHost = { SnackbarHost(snackbarHostState) },
-          ) { _ ->
+          ) { contentPadding ->
             NavHost(
               navController = navController,
               startDestination = HomeRoute,
@@ -278,7 +293,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
               exitTransition = { if (reduceNavigationMotion) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.slideOutHorizontally { -(it * 0.3f).toInt() } },
               popEnterTransition = { if (reduceNavigationMotion) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.slideInHorizontally { -(it * 0.3f).toInt() } },
               popExitTransition = { if (reduceNavigationMotion) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.slideOutHorizontally { it } },
-              modifier = Modifier.fillMaxSize().nestedScroll(direction),
+              modifier = Modifier.fillMaxSize().padding(contentPadding).nestedScroll(direction),
             ) {
               composable<HomeRoute> {
                 BrowseHome(local, playLog, localLists, playbackState.currentTrack?.title,playbackState.currentTrack?.coverPath,isDark,homeListState,
@@ -287,15 +302,15 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   {kind,key->navController.navigate(BrowseDetailRoute(kind,key,false))})
               }
               composable<CloudRoute> {
-                CloudPage(online,playLog,cloudLists,rememberLazyListState(),{navController.navigate(PluginManagerRoute)},
+                CloudPage(online,playLog,cloudLists,rememberLazyListState(),{navController.navigate(AccountRoute)},
                   {kind,key->navController.navigate(BrowseDetailRoute(kind,key,true))},viewModel::playTrackList)
               }
               composable<BrowseDetailRoute> { entry ->
                 val arg = entry.toRoute<BrowseDetailRoute>()
                 val collection = if(arg.cloud) online else local
-                val members = if(arg.kind == "playlist") remember(arg) { viewModel.browseMembers(arg.key, if(arg.cloud) "ONLINE" else "LOCAL") }.collectAsStateWithLifecycle(initialValue=emptyList()).value
+                val members = if(arg.kind == "playlist") remember(arg) { if(arg.allSources) viewModel.allPlaylistMembers(arg.key) else viewModel.browseMembers(arg.key, if(arg.cloud) "ONLINE" else "LOCAL") }.collectAsStateWithLifecycle(initialValue=emptyList()).value
                   else remember(arg,collection) { collection.filter { if(arg.kind == "album") it.albumKey==arg.key else it.artist==arg.key } }
-                val name = when(arg.kind) { "playlist" -> (if(arg.cloud) cloudLists else localLists).firstOrNull { it.id==arg.key }?.name.orEmpty(); "album" -> members.firstOrNull()?.album.orEmpty(); else -> arg.key }
+                val name = when(arg.kind) { "playlist" -> (if(arg.allSources) playlists else if(arg.cloud) cloudLists else localLists).firstOrNull { it.id==arg.key }?.name.orEmpty(); "album" -> members.firstOrNull()?.album.orEmpty(); else -> arg.key }
                 var creator by rememberSaveable { mutableStateOf(false) }
                 BrowseDetail(arg.kind,name,members,isDark,playbackState.currentTrack?.id,playbackState.isPlaying,
                   {kind,key->navController.navigate(BrowseDetailRoute(kind,key,arg.cloud))},viewModel::playTrackList,
@@ -342,8 +357,21 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                 BrowseSearch(history,viewModel::recordSearch,local, online, searchListState,isDark,{searchFocused=it},viewModel::playTrackList,
                   {kind,key,cloud->navController.navigate(BrowseDetailRoute(kind,key,cloud))})
               }
+              composable<AccountRoute> {
+                AccountPage(if(qqSession.isLoggedIn) qqSession.nickname.ifBlank { "QQ Music" } else "",{showQqMusicSheet=true},{navController.navigate(PluginManagerRoute)})
+              }
               composable<MeRoute> {
+                var creator by rememberSaveable { mutableStateOf(false) }
+                PersonalPage(meListState,if(qqSession.isLoggedIn) qqSession.nickname.ifBlank { "QQ Music" } else "",playlists,playLog,tracks,
+                  {navController.navigate(SettingsRoute)}, {navController.navigate(AccountRoute)}, {creator=true},
+                  {id->navController.navigate(BrowseDetailRoute("playlist",id,cloudLists.any { it.id==id } && localLists.none { it.id==id },allSources=true))},
+                  {id,name->viewModel.importOrPlayQqPlaylist(com.aura.music.qq.QqPlaylistSummary(id,name,0,""),false)})
+                if(creator) com.aura.music.ui.library.AiPlaylistCreatorSheet(local,activeAiLabel,isGeneratingPlaylist,isDark,
+                  {name,ids->viewModel.createPlaylist(name,ids);creator=false},{prompt,count->viewModel.generateAndSaveAiPlaylist(prompt,count){creator=false}},{creator=false})
+              }
+              composable<SettingsRoute> {
                 SettingsScreen(
+                  lastLyricDiagnostic=viewModel.lyricRepository.lastParseDiagnostic.collectAsStateWithLifecycle().value,
                   quality=playbackState.audioQuality, onQuality=viewModel::setPlaybackAudioQuality, onTransition=viewModel::setTransitionMode,
                   onTimer={ if(it==0)viewModel.cancelSleepTimer() else viewModel.startSleepTimerMinutes(it) },
                   settings = settings,
@@ -354,7 +382,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   cachedAnimatedAlbumsCount = albums.count { !it.animatedCoverPath.isNullOrBlank() },
                   animatedCacheSizeMb = viewModel.getAnimatedCacheSizeMb(),
                   isDarkTheme = isDark,
-                  listState = meListState,
+                  listState = rememberLazyListState(),
                   onSetLanguage = viewModel::setAppLanguage,
                   onSetAppearance = viewModel::setAppearanceMode,
                   onSetCoverStyle = viewModel::setCoverStyle,
@@ -446,6 +474,8 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
               composable<AutoMixModelRoute> {
                 AutoMixModelScreen(
                   settings = settings,
+                  nextPlan = playbackState.nextMixPlan,
+                  setLimits = viewModel::setMixLimits, clearCache = viewModel::clearMixCache,
                   modelStatuses = modelStatuses,
                   analyzedFeatures = audioFeatures,
                   isAnalyzing = isAnalyzing,
@@ -539,7 +569,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   onClearChatHistory = { viewModel.clearSongChatHistory(args.trackId) },
                   onOpenAiSettings = { navController.navigate(AiSettingsRoute) },
                   onOpenCommentCookieSettings = {
-                    navController.navigate(MeRoute) {
+                    navController.navigate(SettingsRoute) {
                       popUpTo(HomeRoute) { saveState = true }
                       launchSingleTop = true
                       restoreState = true
@@ -549,6 +579,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                 )
               }
             }
+          }
           }
         }
 
@@ -619,7 +650,16 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
           NowPlayingScreen(
             playbackState = playbackState,
             activeAlbum = activeAlbum,
+            reducedEffects = reduceNavigationMotion,
+            artworkChoice = settings.artworkChoices[activeAlbum?.albumKey],
+            findArtwork = viewModel::artworkCandidates,
+            chooseArtwork = viewModel::chooseArtwork,
             activeLyrics = activeLyrics,
+            lyricsLoading = !sameSong || lyricSession.loading,
+            lyricLocked = sameSong && lyricSession.locked,
+            preview = lyricPreview.takeIf {sameSong},
+            onRestoreLyrics = viewModel::restoreAutomaticLyrics,
+            previewDocument=viewModel::previewLyricDocument, saveDocument=viewModel::lockSelectedLyrics,
             trackOffsetMs = activeEntity?.lyricOffsetMs ?: 0L,
             isCurrentTrackFavorite = activeEntity?.isFavorite ?: false,
             isTranslatingLyrics = isTranslatingLyrics,

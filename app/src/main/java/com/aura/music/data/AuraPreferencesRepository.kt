@@ -183,10 +183,15 @@ data class AuraSettingsState(
   val lyricoMinMatchScore: Int = 45,
   val lyricoUiStyle: LyricoUiStyle = LyricoUiStyle.MIUIX,
   val transitionMode: TransitionMode = TransitionMode.AUTO_MIX,
+  val mixEnabled:Boolean = true,
+  val mixStretch:Int = 4,
+  val mixMin:Int = 3,
+  val mixMax:Int = 12,
   val crossfadeSeconds: Int = 6,
   val protectSameAlbumGapless: Boolean = true,
   val backgroundAnalysisStrategy: BackgroundAnalysisStrategy = BackgroundAnalysisStrategy.QUEUE_PRIORITY,
   val coverStyle: HalcyonCoverStyle = HalcyonCoverStyle.IMMERSIVE_LARGE,
+  val artworkChoices: Map<String,String> = emptyMap(),
   val autoAnimatedArtwork: Boolean = true,
   val accentChoice: AccentChoice = AccentChoice.BLUE,
   val customRgb: Int = 0x007AFF,
@@ -242,10 +247,15 @@ class AuraPreferencesRepository(private val context: Context) {
     val LYRICO_MIN_SCORE = intPreferencesKey("lyrico_min_score")
     val LYRICO_UI_STYLE = stringPreferencesKey("lyrico_ui_style")
     val TRANSITION_MODE = stringPreferencesKey("transition_mode")
+    val MIX_ENABLED=booleanPreferencesKey("mix_on")
+    val MIX_STRETCH=intPreferencesKey("mix_stretch")
+    val MIX_MIN=intPreferencesKey("mix_min")
+    val MIX_MAX=intPreferencesKey("mix_max")
     val CROSSFADE_SECONDS = intPreferencesKey("crossfade_seconds")
     val PROTECT_SAME_ALBUM = booleanPreferencesKey("protect_same_album")
     val ANALYSIS_STRATEGY = stringPreferencesKey("background_analysis_strategy")
     val COVER_STYLE = stringPreferencesKey("halcyon_cover_style")
+    val ARTWORK_CHOICES = stringPreferencesKey("album_artwork_choices")
     val AUTO_ANIMATED_ARTWORK = booleanPreferencesKey("auto_animated_artwork")
     val ACCENT = stringPreferencesKey("accent_choice")
     val CUSTOM_RGB = intPreferencesKey("custom_rgb")
@@ -391,10 +401,15 @@ class AuraPreferencesRepository(private val context: Context) {
         lyricoMinMatchScore = prefs[Keys.LYRICO_MIN_SCORE] ?: 45,
         lyricoUiStyle = lyricoUiStyle,
         transitionMode = transitionMode,
+        mixEnabled=prefs[Keys.MIX_ENABLED] ?: true,
+        mixStretch=(prefs[Keys.MIX_STRETCH] ?: 4).coerceIn(0,4),
+        mixMin=(prefs[Keys.MIX_MIN] ?: 3).coerceIn(3,12),
+        mixMax=(prefs[Keys.MIX_MAX] ?: 12).coerceIn(3,12),
         crossfadeSeconds = prefs[Keys.CROSSFADE_SECONDS] ?: 6,
         protectSameAlbumGapless = prefs[Keys.PROTECT_SAME_ALBUM] ?: true,
         backgroundAnalysisStrategy = analysisStrategy,
         coverStyle = coverStyle,
+        artworkChoices = decodeChoices(prefs[Keys.ARTWORK_CHOICES]),
         autoAnimatedArtwork = prefs[Keys.AUTO_ANIMATED_ARTWORK] ?: true,
         accentChoice = AccentChoice.entries.firstOrNull { it.name == prefs[Keys.ACCENT] }
           ?: if (prefs[Keys.DYNAMIC_ALBUM_THEME] == true) AccentChoice.ARTWORK else AccentChoice.BLUE,
@@ -501,6 +516,10 @@ class AuraPreferencesRepository(private val context: Context) {
     context.auraDataStore.edit { it[Keys.PLAYBACK_AUDIO_QUALITY] = quality.name }
   }
 
+  suspend fun setMixLimits(enabled:Boolean,stretch:Int,min:Int,max:Int) {
+    context.auraDataStore.edit { it[Keys.MIX_ENABLED]=enabled; it[Keys.MIX_STRETCH]=stretch.coerceIn(0,4)
+      it[Keys.MIX_MIN]=min.coerceIn(3,12); it[Keys.MIX_MAX]=max.coerceIn(min.coerceIn(3,12),12) }
+  }
   suspend fun setTransitionSettings(mode: TransitionMode, crossfadeSeconds: Int, protectSameAlbum: Boolean) {
     context.auraDataStore.edit { prefs ->
       prefs[Keys.TRANSITION_MODE] = mode.name
@@ -520,6 +539,19 @@ class AuraPreferencesRepository(private val context: Context) {
   suspend fun updateLyricConfig(config: LyricCustomizationConfig) {
     context.auraDataStore.edit { prefs ->
       prefs[Keys.LYRIC_CONFIG_JSON] = json.encodeToString(config)
+    }
+  }
+
+  private fun decodeChoices(raw: String?): Map<String,String> = runCatching {
+    kotlinx.serialization.json.Json.decodeFromString<Map<String,String>>(raw ?: "{}")
+  }.getOrDefault(emptyMap())
+
+  suspend fun chooseArtwork(albumKey: String, choice: String?) {
+    require(choice == null || choice == "static" || (choice.startsWith("https://") && choice.length <= 8192))
+    context.auraDataStore.edit { prefs ->
+      val choices = decodeChoices(prefs[Keys.ARTWORK_CHOICES]).toMutableMap()
+      if (choice == null) choices.remove(albumKey) else choices[albumKey] = choice
+      prefs[Keys.ARTWORK_CHOICES] = kotlinx.serialization.json.Json.encodeToString(choices.toMap())
     }
   }
 

@@ -33,7 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
+import com.aura.liquidglass.OpticalSwitch as Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -77,6 +77,9 @@ fun AutoMixModelScreen(
   onRunAnalysis: () -> Unit,
   onSetBackgroundStrategy: (BackgroundAnalysisStrategy) -> Unit,
   onUpdateTransitionSettings: (TransitionMode, Int, Boolean) -> Unit,
+  nextPlan: com.aura.audio.AutoMixPlan? = null,
+  setLimits:(Boolean,Int,Int,Int)->Unit = { _,_,_,_ -> },
+  clearCache:()->Unit = {},
   onBack: () -> Unit,
 ) {
   val s = LocalAuraStrings.current
@@ -137,6 +140,16 @@ fun AutoMixModelScreen(
             }
           }
 
+          Row(verticalAlignment=Alignment.CenterVertically) {
+            Text(s.mixOn,modifier=Modifier.weight(1f)); Switch(settings.mixEnabled,{ setLimits(it,settings.mixStretch,settings.mixMin,settings.mixMax) })
+          }
+          Text("${s.mixStretchLabel}: ±${settings.mixStretch}%")
+          Slider(settings.mixStretch.toFloat(),{ setLimits(settings.mixEnabled,it.roundToInt(),settings.mixMin,settings.mixMax) },valueRange=0f..4f,steps=3)
+          Text("${s.mixRails}: ${settings.mixMin}–${settings.mixMax} s")
+          Slider(settings.mixMin.toFloat(),{ setLimits(settings.mixEnabled,settings.mixStretch,it.roundToInt().coerceAtMost(settings.mixMax),settings.mixMax) },valueRange=3f..12f,steps=8)
+          Slider(settings.mixMax.toFloat(),{ setLimits(settings.mixEnabled,settings.mixStretch,settings.mixMin,it.roundToInt().coerceAtLeast(settings.mixMin)) },valueRange=3f..12f,steps=8)
+          Text("${s.nextMix}: " + (nextPlan?.let { "${it.statusLabel} · Δ ${it.deltaPercent?.let { d -> "%.1f%%".format(d) } ?: "—"} · C ${"%.2f".format(it.confidence)}" + (it.downgradeReason?.let { why -> " · ${s.mixReason(why)}" } ?: "") } ?: "—"))
+          androidx.compose.material3.TextButton(onClick=clearCache) { Text(s.mixClear) }
           Text(s.crossfadeDurationLabel(settings.crossfadeSeconds), color = fg, fontSize = 13.sp)
           Slider(
             value = settings.crossfadeSeconds.toFloat(),

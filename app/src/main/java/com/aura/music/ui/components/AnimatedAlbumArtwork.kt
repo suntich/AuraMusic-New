@@ -164,8 +164,24 @@ fun AnimatedAlbumArtwork(
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
 
+  val power = remember(context) { context.getSystemService(android.os.PowerManager::class.java) }
+  var saving by remember(power) { mutableStateOf(power?.isPowerSaveMode == true) }
+  var resumed by remember(lifecycleOwner) { mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+  DisposableEffect(context, lifecycleOwner) {
+    val receiver = object : android.content.BroadcastReceiver() {
+      override fun onReceive(ctx: android.content.Context?, intent: android.content.Intent?) { saving = power?.isPowerSaveMode == true }
+    }
+    val registered = runCatching {
+      androidx.core.content.ContextCompat.registerReceiver(context, receiver, android.content.IntentFilter(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+    }.isSuccess
+    val observer = LifecycleEventObserver { owner, _ -> resumed = owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer); if (registered) runCatching { context.unregisterReceiver(receiver) } }
+  }
+  val permitted = isPlaying && resumed && !saving && !com.aura.liquidglass.LocalGlassStyle.current.reduced
   val mediaSourceUri =
-    remember(animatedCoverPath, animatedCoverUrl) {
+    remember(animatedCoverPath, animatedCoverUrl, permitted) {
+      if (!permitted) return@remember null
       val localOk =
         !animatedCoverPath.isNullOrBlank() &&
           File(animatedCoverPath).let { it.exists() && it.length() > 16_384L }
@@ -180,8 +196,8 @@ fun AnimatedAlbumArtwork(
   var decoderFailed by remember(mediaSourceUri) { mutableStateOf(false) }
 
   val exoPlayer =
-    remember(mediaSourceUri, preserveAspectRatio) {
-      if (mediaSourceUri == null) null
+    remember(mediaSourceUri, preserveAspectRatio, decoderFailed) {
+      if (mediaSourceUri == null || decoderFailed) null
       else {
         runCatching {
           val trackSelector =
@@ -245,18 +261,8 @@ fun AnimatedAlbumArtwork(
           decoderFailed = true
         }
       }
-    val lifecycleObserver =
-      LifecycleEventObserver { _, event ->
-        when (event) {
-          Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> runCatching { exoPlayer.pause() }
-          Lifecycle.Event.ON_RESUME -> if (isPlaying && !decoderFailed) runCatching { exoPlayer.play() }
-          else -> Unit
-        }
-      }
     exoPlayer.addListener(listener)
-    lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
     onDispose {
-      lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
       exoPlayer.removeListener(listener)
       runCatching { exoPlayer.release() }
     }

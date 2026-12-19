@@ -70,7 +70,7 @@ private val pagePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp,
   val recent = remember(tracks,playLog) { val byId=tracks.associateBy { it.id }; playLog.distinct().mapNotNull(byId::get) }
   val favorites = remember(tracks) { tracks.filter { it.isFavorite } }
   LargeTitleScaffold(s.cloudTab,state,Modifier.fillMaxSize(),pagePadding) {
-    item { Heading(s.cloudTab) }; item { SectionHeader(s.manageSources,sources); EmptyState(s.noSource,s.manageSources); PillButton(s.manageSources,sources) }
+    item { Heading(s.cloudTab) }; item { SectionHeader(s.manageSources,sources); Text("QQ Music  ·  网易云音乐  ·  酷狗概念版  ·  Apple Music", style=MaterialTheme.typography.bodyMedium); PillButton(s.manageSources,sources) }
     item { Text(s.myFavorites,style = MaterialTheme.typography.headlineMedium) }; itemsIndexed(favorites,key={_,t->"fav:${t.id}"},contentType={_,_->"song"}) { i,t -> TrackLine(t,{play(favorites,i)}) }
     item { Text(s.catPlaylists,style = MaterialTheme.typography.headlineMedium) }; items(playlists,key={"pl:${it.id}"}) { p -> SectionHeader(p.name,{detail("playlist",p.id)}) }
     item { Text(s.recentPlayed,style = MaterialTheme.typography.headlineMedium) }

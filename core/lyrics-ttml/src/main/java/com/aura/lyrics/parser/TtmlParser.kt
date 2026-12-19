@@ -1,414 +1,113 @@
 package com.aura.lyrics.parser
 
-import android.util.Xml
-import com.aura.lyrics.model.LyricAgent
-import com.aura.lyrics.model.LyricLine
-import com.aura.lyrics.model.LyricSourceType
-import com.aura.lyrics.model.LyricSyllable
-import com.aura.lyrics.model.ParsedLyrics
-import org.xml.sax.Attributes
-import org.xml.sax.InputSource
-import org.xml.sax.helpers.DefaultHandler
-import org.xmlpull.v1.XmlPullParser
+import com.aura.lyrics.model.*
 import java.io.StringReader
-import javax.xml.parsers.SAXParserFactory
+import javax.xml.parsers.DocumentBuilderFactory
+import org.w3c.dom.Element
+import org.w3c.dom.Node
+import org.xml.sax.InputSource
 import kotlin.math.roundToLong
 
-/**
- * Full-featured TTML / Apple Music XML (and TDML-compatible) lyric parser:
- * - <p begin end ttm:agent>
- * - <span begin end ttm:role="x-bg" | "x-translation" | "x-roman">
- * - Nested syllable spans inside <p> and inside <span ttm:role="x-bg">
- * - <ttm:agent xml:id="..." type="..."> duet left/right agent mapping
- */
+/** Native TTML adapter. Keep original XML for export; never route word timing through LRC. */
 object TtmlParser {
-
-  fun looksLikeTtml(raw: String): Boolean {
-    val trimmed = raw.trimStart()
-    return trimmed.startsWith("<tt", ignoreCase = true) ||
-      trimmed.startsWith("<?xml", ignoreCase = true) ||
-      (trimmed.contains("<p ", ignoreCase = true) && trimmed.contains("begin=", ignoreCase = true))
+  fun looksLikeTtml(raw:String):Boolean {
+    val prefix=raw.take(4096).trimStart('\uFEFF',' ','\r','\n','\t')
+    return prefix.startsWith("<?xml",true) || Regex("<(?:[\\w.-]+:)?tt(?:\\s|>)",RegexOption.IGNORE_CASE).containsMatchIn(prefix)
   }
-
-  fun parse(rawXml: String, sourceType: LyricSourceType = LyricSourceType.SIDECAR_TTML): ParsedLyrics {
-    val lines = mutableListOf<LyricLine>()
-    val agentOrder = mutableListOf<String>()
-    var tickRate = 1.0
-
-    var inP = false
-    var pStartMs = 0L
-    var pEndMs = 0L
-    var pAgentId = ""
-    var pKey = ""
-
-    val pTextBuilder = StringBuilder()
-    val pSyllables = mutableListOf<LyricSyllable>()
-    val pBackingSyllables = mutableListOf<LyricSyllable>()
-    val pBackingText = StringBuilder()
-    val pTranslation = StringBuilder()
-    val pTranslit = StringBuilder()
-
-    var spanDepth = 0
-    var currentSpanRole = ""
-    var bgHadNestedSpans = false
-    var currentSpanStart = -1L
-    var currentSpanEnd = -1L
-    val spanTextBuilder = StringBuilder()
-    val pendingRootGap = StringBuilder()
-    val pendingBgGap = StringBuilder()
-
-    fun isLatinJoinBoundary(prevText: String, nextText: String): Boolean {
-      val prevChar = prevText.lastOrNull() ?: return false
-      val nextChar = nextText.firstOrNull() ?: return false
-      val prevLatin =
-        (prevChar.isLetterOrDigit() && prevChar.code < 0x02B0) ||
-          prevChar in listOf(',', '.', '!', '?', ')', '\'', '"', '’', '‘', '”', ';', ':', '—', '–')
-      val nextLatin =
-        (nextChar.isLetterOrDigit() && nextChar.code < 0x02B0) ||
-          nextChar in listOf('(', '\'', '"', '’', '‘', '“')
-      return prevLatin && nextLatin
-    }
-
-    fun resolveGapSpace(gap: String, prevText: String, nextText: String): String {
-      if (gap.isEmpty()) return ""
-      val hasNewline = gap.indexOf('\n') >= 0 || gap.indexOf('\r') >= 0
-      return if (!hasNewline) {
-        " "
-      } else if (isLatinJoinBoundary(prevText, nextText)) {
-        " "
-      } else {
-        ""
-      }
-    }
-
-    fun attachSpaceToPrevious(
-      list: MutableList<LyricSyllable>,
-      textBuilder: StringBuilder,
-      space: String,
-      nextChunk: String,
-    ) {
-      if (space.isEmpty() || textBuilder.endsWith(" ") || nextChunk.startsWith(" ")) return
-      textBuilder.append(space)
-      if (list.isNotEmpty()) {
-        val last = list[list.lastIndex]
-        list[list.lastIndex] = last.copy(text = last.text + space)
-      }
-    }
-
-    fun onStartTag(rawTag: String, getAttr: (String) -> String?) {
-      val tag = rawTag.substringAfterLast(':').lowercase()
-      when (tag) {
-        "tt" -> {
-          val tr = getAttr("tickRate")?.toDoubleOrNull()
-          if (tr != null && tr > 0) tickRate = tr
-        }
-        "agent" -> {
-          val id = getAttr("id") ?: getAttr("xml:id")
-          if (!id.isNullOrBlank() && !agentOrder.contains(id)) {
-            agentOrder.add(id)
-          }
-        }
-        "p" -> {
-          inP = true
-          pStartMs = parseTime(getAttr("begin"), tickRate) ?: 0L
-          pEndMs = parseTime(getAttr("end"), tickRate) ?: (pStartMs + 4000L)
-          pAgentId = getAttr("agent") ?: getAttr("ttm:agent") ?: ""
-          pKey = getAttr("key") ?: getAttr("itunes:key") ?: "L${lines.size}"
-          pTextBuilder.clear()
-          pSyllables.clear()
-          pBackingSyllables.clear()
-          pBackingText.clear()
-          pTranslation.clear()
-          pTranslit.clear()
-          pendingRootGap.clear()
-          pendingBgGap.clear()
-          spanDepth = 0
-          currentSpanRole = ""
-          bgHadNestedSpans = false
-        }
-        "span" -> if (inP) {
-          spanDepth++
-          val role = (getAttr("role") ?: getAttr("ttm:role") ?: "").lowercase()
-          if (spanDepth == 1) {
-            currentSpanRole = role
-            bgHadNestedSpans = false
-            currentSpanStart = parseTime(getAttr("begin"), tickRate) ?: pStartMs
-            currentSpanEnd = parseTime(getAttr("end"), tickRate) ?: pEndMs
-            spanTextBuilder.clear()
-            pendingBgGap.clear()
-          } else if (currentSpanRole == "x-bg") {
-            bgHadNestedSpans = true
-            if (spanTextBuilder.isNotEmpty() && spanTextBuilder.toString().isBlank()) {
-              pendingBgGap.append(spanTextBuilder.toString())
-            }
-            currentSpanStart = parseTime(getAttr("begin"), tickRate) ?: currentSpanStart
-            currentSpanEnd = parseTime(getAttr("end"), tickRate) ?: currentSpanEnd
-            spanTextBuilder.clear()
-          }
-        }
-      }
-    }
-
-    fun onText(txt: String) {
-      if (!inP) return
-      if (spanDepth == 0) {
-        if (txt.isBlank()) {
-          if (pSyllables.isNotEmpty() || pTextBuilder.isNotEmpty()) {
-            pendingRootGap.append(txt)
-          }
-        } else {
-          val normalized = unescapeEntities(txt.replace(Regex("\\s+"), " "))
-          val gap = pendingRootGap.toString()
-          pendingRootGap.clear()
-          val space =
-            if (gap.isNotEmpty() && pTextBuilder.isNotEmpty()) {
-              resolveGapSpace(gap, pTextBuilder.toString(), normalized.trimStart())
-            } else ""
-          attachSpaceToPrevious(pSyllables, pTextBuilder, space, normalized)
-          pTextBuilder.append(normalized)
-          pSyllables.add(
-            LyricSyllable(
-              text = normalized,
-              startMs = pStartMs,
-              endMs = pEndMs.coerceAtLeast(pStartMs + 60L),
-              isBackground = false,
-            )
-          )
-        }
-      } else {
-        spanTextBuilder.append(txt)
-      }
-    }
-
-    fun onEndTag(rawTag: String) {
-      val tag = rawTag.substringAfterLast(':').lowercase()
-      when (tag) {
-        "span" -> if (inP && spanDepth > 0) {
-          val chunk = unescapeEntities(spanTextBuilder.toString())
-          spanTextBuilder.clear()
-          when {
-            currentSpanRole == "x-translation" || currentSpanRole == "translation" -> {
-              pTranslation.append(chunk)
-            }
-            currentSpanRole == "x-roman" || currentSpanRole == "x-translit" || currentSpanRole == "transliteration" -> {
-              pTranslit.append(chunk)
-            }
-            currentSpanRole == "x-bg" -> {
-              val isOuterCloseNoise = spanDepth == 1 && bgHadNestedSpans && chunk.isBlank()
-              val normalizedChunk =
-                if (chunk.indexOf('\n') >= 0 || chunk.indexOf('\r') >= 0) {
-                  if (chunk.isBlank()) "" else chunk.replace(Regex("\\s+"), " ")
-                } else chunk
-              if (!isOuterCloseNoise && normalizedChunk.isNotEmpty()) {
-                val gap = pendingBgGap.toString()
-                pendingBgGap.clear()
-                val space =
-                  if (gap.isNotEmpty() && pBackingText.isNotEmpty()) {
-                    resolveGapSpace(gap, pBackingText.toString(), normalizedChunk)
-                  } else ""
-                attachSpaceToPrevious(pBackingSyllables, pBackingText, space, normalizedChunk)
-                pBackingText.append(normalizedChunk)
-                pBackingSyllables.add(
-                  LyricSyllable(
-                    text = normalizedChunk,
-                    startMs = currentSpanStart.coerceAtLeast(0L),
-                    endMs = currentSpanEnd.coerceAtLeast(currentSpanStart + 60L),
-                    isBackground = true,
-                  )
-                )
-              }
-            }
-            else -> {
-              val normalizedChunk =
-                if (chunk.indexOf('\n') >= 0 || chunk.indexOf('\r') >= 0) {
-                  if (chunk.isBlank()) "" else chunk.replace(Regex("\\s+"), " ")
-                } else chunk
-              if (normalizedChunk.isNotEmpty()) {
-                val gap = pendingRootGap.toString()
-                pendingRootGap.clear()
-                val space =
-                  if (gap.isNotEmpty() && pTextBuilder.isNotEmpty()) {
-                    resolveGapSpace(gap, pTextBuilder.toString(), normalizedChunk)
-                  } else ""
-                attachSpaceToPrevious(pSyllables, pTextBuilder, space, normalizedChunk)
-                pTextBuilder.append(normalizedChunk)
-                pSyllables.add(
-                  LyricSyllable(
-                    text = normalizedChunk,
-                    startMs = currentSpanStart.coerceAtLeast(0L),
-                    endMs = currentSpanEnd.coerceAtLeast(currentSpanStart + 60L),
-                    isBackground = false,
-                  )
-                )
-              }
-            }
-          }
-          spanDepth--
-          if (spanDepth == 0) {
-            currentSpanRole = ""
-            bgHadNestedSpans = false
-            pendingBgGap.clear()
-          }
-        }
-
-        "p" -> if (inP) {
-          inP = false
-          pendingRootGap.clear()
-          pendingBgGap.clear()
-          val fullText = pTextBuilder.toString().trim()
-          if (fullText.isNotEmpty() || pBackingText.isNotBlank()) {
-            val agent =
-              when {
-                pAgentId.isEmpty() -> LyricAgent.MAIN
-                agentOrder.indexOf(pAgentId) >= 1 || pAgentId.contains("2") || pAgentId.contains("v2") ->
-                  LyricAgent.DUET_OPPOSITE
-                else -> LyricAgent.MAIN
-              }
-            val finalSyllables =
-              if (pSyllables.isNotEmpty()) {
-                pSyllables.toList()
-              } else if (fullText.isNotEmpty()) {
-                listOf(LyricSyllable(fullText, pStartMs, pEndMs))
-              } else {
-                emptyList()
-              }
-            lines.add(
-              LyricLine(
-                id = "$pKey-${lines.size}",
-                startMs = pStartMs,
-                endMs = pEndMs.coerceAtLeast(pStartMs + 200L),
-                text = fullText,
-                syllables = finalSyllables,
-                translation = pTranslation.toString().trim().takeIf { it.isNotEmpty() },
-                transliteration = pTranslit.toString().trim().takeIf { it.isNotEmpty() },
-                agent = agent,
-                backingVocals = pBackingSyllables.toList(),
-                backingText = pBackingText.toString().trim().takeIf { it.isNotEmpty() },
-              )
-            )
-          }
-        }
-      }
-    }
-
-    val pullParser = runCatching { Xml.newPullParser() }.getOrNull()
-    if (pullParser != null) {
-      runCatching {
-        pullParser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
-        pullParser.setInput(StringReader(rawXml))
-        var event = pullParser.eventType
-        while (event != XmlPullParser.END_DOCUMENT) {
-          when (event) {
-            XmlPullParser.START_TAG -> onStartTag(pullParser.name) { name -> attr(pullParser, name) }
-            XmlPullParser.TEXT -> onText(pullParser.text ?: "")
-            XmlPullParser.END_TAG -> onEndTag(pullParser.name)
-          }
-          event = pullParser.next()
-        }
-      }
-    } else {
-      runCatching {
-        val factory = SAXParserFactory.newInstance().apply { isNamespaceAware = false }
-        val saxParser = factory.newSAXParser()
-        saxParser.parse(
-          InputSource(StringReader(rawXml)),
-          object : DefaultHandler() {
-            override fun startElement(uri: String?, localName: String?, qName: String, attributes: Attributes) {
-              val tagName = qName.ifEmpty { localName.orEmpty() }
-              onStartTag(tagName) { name -> saxAttr(attributes, name) }
-            }
-
-            override fun characters(ch: CharArray, start: Int, length: Int) {
-              if (length > 0) onText(String(ch, start, length))
-            }
-
-            override fun endElement(uri: String?, localName: String?, qName: String) {
-              val tagName = qName.ifEmpty { localName.orEmpty() }
-              onEndTag(tagName)
-            }
-          },
-        )
-      }
-    }
-
-    val sorted = lines.sortedBy { it.startMs }
-    return ParsedLyrics(
-      lines = sorted,
-      sourceType = sourceType,
-      rawFormat = "TTML",
-      rawContent = rawXml,
-    )
-  }
-
-  private fun saxAttr(attributes: Attributes, name: String): String? {
-    for (i in 0 until attributes.length) {
-      val attrName = attributes.getQName(i).ifEmpty { attributes.getLocalName(i) }
-      if (attrName.equals(name, ignoreCase = true) || attrName.substringAfterLast(':').equals(name, ignoreCase = true)) {
-        return attributes.getValue(i)
-      }
-    }
+  private val Node.tag get()=nodeName.substringAfter(':')
+  private fun Element.attr(name:String):String? {
+    for(i in 0 until attributes.length) { val a=attributes.item(i); if(a.tag==name) return a.nodeValue }
     return null
   }
-
-  private fun attr(parser: XmlPullParser, name: String): String? {
-    for (i in 0 until parser.attributeCount) {
-      val attrName = parser.getAttributeName(i)
-      if (attrName.equals(name, ignoreCase = true) || attrName.substringAfterLast(':').equals(name, ignoreCase = true)) {
-        return parser.getAttributeValue(i)
-      }
-    }
-    return null
+  private fun Node.nodes()=generateSequence(firstChild) { it.nextSibling }
+  private fun Element.descendants():Sequence<Element> = sequence {
+    for(e in nodes().filterIsInstance<Element>()) { yield(e); yieldAll(e.descendants()) }
   }
-
-  /**
-   * Parses TTML time expressions:
-   * - `01:23.456`, `00:01:23.456`, `12.345s`, `1234ms`, `480t`
-   */
-  fun parseTime(raw: String?, tickRate: Double = 1.0): Long? {
-    if (raw.isNullOrBlank()) return null
-    val s = raw.trim()
-    return when {
-      s.endsWith("ms", ignoreCase = true) -> s.dropLast(2).toDoubleOrNull()?.roundToLong()
-      s.endsWith("s", ignoreCase = true) -> s.dropLast(1).toDoubleOrNull()?.times(1000.0)?.roundToLong()
-      s.endsWith("m", ignoreCase = true) -> s.dropLast(1).toDoubleOrNull()?.times(60_000.0)?.roundToLong()
-      s.endsWith("t", ignoreCase = true) -> {
-        val ticks = s.dropLast(1).toDoubleOrNull() ?: return null
-        ((ticks / tickRate) * 1000.0).roundToLong()
-      }
-      s.contains(":") -> {
-        val parts = s.split(":")
-        when (parts.size) {
-          2 -> {
-            val min = parts[0].toDoubleOrNull() ?: 0.0
-            val sec = parts[1].toDoubleOrNull() ?: 0.0
-            ((min * 60.0 + sec) * 1000.0).roundToLong()
+  private fun Element.inherited(name:String):String?=generateSequence(this) { it.parentNode as? Element }.firstNotNullOfOrNull { it.attr(name) }
+  fun parseTime(raw:String?, tickRate:Double=1.0):Long? {
+    val s=raw?.trim()?.lowercase() ?: return null
+    val ms=when {
+      ':' in s -> { val parts=s.split(':'); if(parts.size !in 2..3) return null
+        parts.fold(0.0) { acc,p -> acc*60+(p.toDoubleOrNull() ?: return null) }*1000 }
+      else -> { val unit=listOf("ms","s","m","h","t").firstOrNull { s.endsWith(it) }.orEmpty()
+        (s.removeSuffix(unit).toDoubleOrNull() ?: return null)*when(unit) {"ms"->1.0;"h"->3600000.0;"m"->60000.0;"t"->1000/tickRate;else->1000.0} }
+    }; return ms.takeIf { it.isFinite() && it>=0 }?.coerceAtMost(604800000.0)?.roundToLong()
+  }
+  fun parse(rawXml:String,sourceType:LyricSourceType=LyricSourceType.SIDECAR_TTML):ParsedLyrics {
+    fun failed(reason:String)=ParsedLyrics(emptyList(),sourceType,"TTML",rawXml.take(2_000_000),parseError=reason)
+    if(rawXml.length>2_000_000 || rawXml.count { it=='<' }>64_000) return failed("TTML size limit")
+    if(rawXml.contains("<!DOCTYPE",true) || rawXml.contains("<!ENTITY",true)) return failed("Unsupported XML declaration")
+    return try {
+      val parser=DocumentBuilderFactory.newInstance().apply { isNamespaceAware=false; isExpandEntityReferences=false }.newDocumentBuilder()
+      parser.setEntityResolver { _,_ -> InputSource(StringReader("")) }
+      val root=parser.parse(InputSource(StringReader(rawXml.removePrefix("\uFEFF")))).documentElement
+      require(root.tag=="tt")
+      // Validate depth iteratively before visiting descendants or requesting textContent.
+      val pending=ArrayDeque<Pair<Element,Int>>(); pending.add(root to 1)
+      while(pending.isNotEmpty()) { val (node,d)=pending.removeLast(); require(d<=48); node.nodes().filterIsInstance<Element>().forEach { pending.add(it to d+1) } }
+      val rate=root.attr("tickRate")?.toDoubleOrNull()?.takeIf { it.isFinite() && it>0 } ?: 1.0
+      val timing=root.attr("timing"); val meta=mutableMapOf<String,MutableList<String>>()
+      val head=root.nodes().filterIsInstance<Element>().firstOrNull { it.tag=="head" }
+      head?.descendants()?.forEach { e ->
+        val key=e.attr("key") ?: e.tag.takeIf { it in listOf("title","songwriter","name","artist") }
+        val value=e.attr("value") ?: e.textContent
+        if(key!=null && value.isNotBlank()) meta.getOrPut(key){mutableListOf()}.add(value)
+      }; root.attr("lang")?.let { meta.getOrPut("language"){mutableListOf()}.add(it) }
+      val body=root.nodes().filterIsInstance<Element>().firstOrNull { it.tag=="body" } ?: return failed("Missing TTML body")
+      val related=head?.descendants()?.filter { it.tag=="text" && it.attr("for")!=null }?.groupBy { it.attr("for") }.orEmpty()
+      val singers=head?.descendants()?.filter { it.tag=="agent" }?.mapNotNull { it.attr("id") }?.toList().orEmpty()
+      val lines=body.descendants().filter { it.tag=="p" }.mapIndexedNotNull { number,p ->
+        val start=parseTime(p.attr("begin"),rate) ?: 0L; val end=(parseTime(p.attr("end"),rate) ?: (start+4000)).coerceAtLeast(start)
+        val words=mutableListOf<LyricSyllable>(); val bg=mutableListOf<LyricSyllable>()
+        val trans=linkedMapOf<String,String>(); val roman=linkedMapOf<String,String>(); val phonetics=mutableMapOf<Long,String>()
+        var timed=false
+        fun walk(parent:Element,into:MutableList<LyricSyllable>,lo:Long,hi:Long) {
+          var gap=""
+          fun append(w:LyricSyllable) {
+            if(w.text.isEmpty()) return
+            val prev=into.lastOrNull(); if(prev!=null && gap.isNotEmpty() && !prev.text.last().isWhitespace() && !w.text.first().isWhitespace()) {
+              val space=if(gap.any { it=='\n'||it=='\r' }) {
+                if(prev.text.last().code<0x3000 && w.text.first().code<0x3000) " " else ""
+              } else gap
+              into[into.lastIndex]=prev.copy(text=prev.text+space)
+            }; gap=""; into+=w
           }
-          3 -> {
-            val hr = parts[0].toDoubleOrNull() ?: 0.0
-            val min = parts[1].toDoubleOrNull() ?: 0.0
-            val sec = parts[2].toDoubleOrNull() ?: 0.0
-            ((hr * 3600.0 + min * 60.0 + sec) * 1000.0).roundToLong()
+          for(node in parent.nodes()) {
+            if(node !is Element) {
+              if(node.nodeType==Node.TEXT_NODE || node.nodeType==Node.CDATA_SECTION_NODE) {
+                val text=node.nodeValue.orEmpty(); if(text.isBlank()) gap+=text else append(LyricSyllable(text,lo,hi,into===bg))
+              }; continue
+            }
+            val b=parseTime(node.attr("begin"),rate) ?: lo; val e=(parseTime(node.attr("end"),rate) ?: hi).coerceAtLeast(b)
+            when(node.attr("role")) {
+              "x-translation","x-roman" -> { val lang=node.inherited("lang").orEmpty(); val isRoman=node.attr("role")=="x-roman"
+                (if(isRoman) roman else trans)[lang]=node.textContent.trim()
+                if(isRoman) node.descendants().forEach { el -> parseTime(el.attr("begin"),rate)?.let { phonetics[it]=el.textContent } }
+              }
+              "x-bg" -> walk(node,bg,b,e)
+              else -> if(node.attr("ruby")=="container") {
+                val ruby=node.descendants().filter { it.attr("ruby")=="text" }.map { RubyWord(it.textContent,parseTime(it.attr("begin"),rate) ?: b,parseTime(it.attr("end"),rate) ?: e) }.toList()
+                val base=node.descendants().firstOrNull { it.attr("ruby")=="base" }?.textContent.orEmpty()
+                append(LyricSyllable(base,ruby.firstOrNull()?.startMs ?: b,ruby.lastOrNull()?.endMs ?: e,into===bg,ruby=ruby,obscene=node.attr("obscene")?.toBooleanStrictOrNull())); timed=timed || ruby.isNotEmpty()
+              } else if(node.nodes().any { it is Element }) walk(node,into,b,e) else {
+                append(LyricSyllable(node.textContent,b,e,into===bg,romanWord=node.attr("romanWord"),obscene=node.attr("obscene")?.toBooleanStrictOrNull())); timed=timed || node.attr("begin")!=null
+              }
+            }
           }
-          else -> null
         }
-      }
-      else -> s.toDoubleOrNull()?.times(1000.0)?.roundToLong()
-    }
-  }
-
-  private fun unescapeEntities(raw: String): String {
-    if (!raw.contains('&')) return raw
-    return raw
-      .replace("&apos;", "'")
-      .replace("&#39;", "'")
-      .replace("&#x27;", "'")
-      .replace("&#x27;", "'", ignoreCase = true)
-      .replace("&quot;", "\"")
-      .replace("&#34;", "\"")
-      .replace("&lt;", "<")
-      .replace("&gt;", ">")
-      .replace("&nbsp;", " ")
-      .replace("&#160;", " ")
-      .replace("&amp;", "&")
+        for(entry in related[p.attr("key")].orEmpty()) {
+          val kind=generateSequence(entry.parentNode as? Element) { it.parentNode as? Element }.firstOrNull { it.tag in listOf("translation","transliteration") }?.tag ?: continue
+          val target=if(kind=="translation") trans else roman
+          target[entry.inherited("lang").orEmpty()]=entry.textContent.trim()
+          if(kind=="transliteration") entry.descendants().forEach { span -> parseTime(span.attr("begin"),rate)?.let { phonetics[it]=span.textContent } }
+        }
+        walk(p,words,start,end)
+        val text=words.joinToString(""){it.text}.trim(); if(text.isEmpty() && bg.isEmpty()) return@mapIndexedNotNull null
+        val agent=p.inherited("agent"); val isWord=timing.equals("Word",true) || (timing==null && timed)
+        LyricLine(p.attr("key") ?: "L$number",start,end,text,words.map { it.copy(romanWord=phonetics[it.startMs] ?: it.romanWord) },trans.values.firstOrNull(),roman.values.firstOrNull(),
+          if(agent=="v2" || (agent!=null && agent!="v1" && singers.indexOf(agent)>0)) LyricAgent.DUET_OPPOSITE else LyricAgent.MAIN,bg,bg.joinToString(""){it.text}.trim().ifEmpty { null },isWord,agent,trans,roman)
+      }.sortedBy { it.startMs }.toList()
+      ParsedLyrics(lines,sourceType,"TTML",rawXml,metadata=meta,timingMode=timing)
+    } catch(e:Exception) { failed("TTML: ${e.javaClass.simpleName}") }
   }
 }

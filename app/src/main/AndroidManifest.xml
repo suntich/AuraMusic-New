@@ -12,6 +12,12 @@
     <!-- Strictly opt-in when the user manually enables Desktop Floating Lyrics -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <queries>
+        <package android:name="com.netease.cloudmusic" />
+        <package android:name="com.kugou.android.lite" />
+        <package android:name="com.apple.android.music" />
+    </queries>
+
     <application
         android:name="com.aura.music.AuraMusicApp"
         android:allowBackup="true"

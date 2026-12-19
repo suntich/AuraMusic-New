@@ -284,6 +284,7 @@ fun MeshGradientBackground(
   targetFps: Int = 30,
   shaderResolutionScale: Float = 0.62f,
   staticGradientFallbackOnly: Boolean = false,
+  flowSpeed:Float = 1f,
   content: @Composable BoxScope.() -> Unit = {},
 ) {
   val context = LocalContext.current
@@ -336,7 +337,7 @@ fun MeshGradientBackground(
   val frameIntervalNs = (1_000_000_000L / safeFps.toLong()).coerceAtLeast(16_000_000L)
 
   var fluidTime by remember { mutableFloatStateOf(0f) }
-  LaunchedEffect(shouldAnimate, frameIntervalNs) {
+  LaunchedEffect(shouldAnimate, frameIntervalNs, flowSpeed) {
     var lastTickNanos = 0L
     if (shouldAnimate) {
       while (true) {
@@ -345,7 +346,7 @@ fun MeshGradientBackground(
             lastTickNanos = frameNanos
           } else if (frameNanos - lastTickNanos >= frameIntervalNs) {
             val dtSec = ((frameNanos - lastTickNanos) / 1_000_000_000f).coerceIn(0f, 0.08f)
-            fluidTime += dtSec * 0.72f * motionSpeed
+            fluidTime += dtSec * 0.72f * motionSpeed * flowSpeed.coerceIn(.25f,2f)
             lastTickNanos = frameNanos
           }
         }

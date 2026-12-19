@@ -1,6 +1,6 @@
 package com.aura.music.comments
 
-import android.util.Base64
+import kotlin.io.encoding.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -311,8 +311,7 @@ class NeteaseCommentProvider(
     }
 
     private fun androidBase64(bytes: ByteArray): String =
-      runCatching { Base64.encodeToString(bytes, Base64.NO_WRAP) }
-        .getOrElse { java.util.Base64.getEncoder().encodeToString(bytes) }
+      Base64.Default.encode(bytes)
 
     private fun rsaEncryptNoPadding(text: String, pubExpHex: String, modulusHex: String): String {
       val raw = text.toByteArray(Charsets.UTF_8)

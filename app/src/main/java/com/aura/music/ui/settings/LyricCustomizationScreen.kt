@@ -34,7 +34,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
+import com.aura.liquidglass.OpticalSwitch as Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -110,7 +110,33 @@ fun LyricCustomizationScreen(
       contentPadding = PaddingValues(18.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+      item {
+        Column {
+          Text(s.idleLyrics, style = MaterialTheme.typography.titleMedium)
+          Row { listOf(0, 5, 10, 20).forEach { seconds ->
+            androidx.compose.material3.TextButton(onClick = { onUpdateConfig(config.copy(immersiveIdleSeconds = seconds)) }) {
+              Text((if (seconds == config.immersiveIdleSeconds) "✓ " else "") + if(seconds == 0) "—" else "${seconds}s")
+            }
+          } }
+          SwitchRow(s.idleBars, config.immersiveSystemBars) { onUpdateConfig(config.copy(immersiveSystemBars = it)) }
+        }
+      }
+      item {
+        Column {
+          val names=s.lyricOptics
+          SliderRow("${names[0]} · %.2f".format(config.wordFadeWidth),config.wordFadeWidth,.2f..1.4f) { onUpdateConfig(config.copy(wordFadeWidth=it)) }
+          SliderRow("${names[1]} · %.2f".format(config.alignPosition),config.alignPosition,.2f.. .6f) { onUpdateConfig(config.copy(alignPosition=it)) }
+          SwitchRow(names[2],config.springScroll) { onUpdateConfig(config.copy(springScroll=it)) }
+          SwitchRow(names[3],config.hidePassedLines) { onUpdateConfig(config.copy(hidePassedLines=it)) }
+          SwitchRow(names[4],config.showInterludes) { onUpdateConfig(config.copy(showInterludes=it)) }
+          SliderRow("${names[5]} · ${config.fluidFps}",config.fluidFps.toFloat(),10f..60f) { onUpdateConfig(config.copy(fluidFps=it.roundToInt())) }
+          SliderRow("${names[6]} · %.2f".format(config.renderScale),config.renderScale,.5f..1f) { onUpdateConfig(config.copy(renderScale=it)) }
+          SliderRow("${names[7]} · %.2f".format(config.flowSpeed),config.flowSpeed,.25f..2f) { onUpdateConfig(config.copy(flowSpeed=it)) }
+          SwitchRow(names[8],config.staticMode) { onUpdateConfig(config.copy(staticMode=it)) }
+        }
+      }
       // 1. Source Priority Ordering
+      item { SwitchRow(s.autoLyrics, config.autoSearchAndApply) { onUpdateConfig(config.copy(autoSearchAndApply = it)) } }
       item {
         GlassSettingsSection(title = s.lyricSourcePriority, icon = Icons.Rounded.Lyrics, cardTint = cardTint, isDarkTheme = isDarkTheme) {
           Text(s.lyricSourcePriorityHint, color = subFg, fontSize = 12.sp)
