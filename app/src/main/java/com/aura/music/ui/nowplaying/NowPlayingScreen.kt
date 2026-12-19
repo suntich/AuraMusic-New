@@ -397,11 +397,7 @@ fun NowPlayingScreen(
                 isImmersive = false,
                 fg = fg,
                 onDismiss = onDismiss,
-                onDragDelta = { dragOffsetY = (dragOffsetY + it).coerceAtLeast(0f) },
-                onDragFinish = {
-                  if (dragOffsetY > 180f) onDismiss()
-                  dragOffsetY = 0f
-                },
+                onDragDistance = { dragOffsetY = it },
               )
 
               Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -429,6 +425,7 @@ fun NowPlayingScreen(
                     )
                   } else {
                     FloatingRoundedCoverStage(
+                      onDismiss = onDismiss,
                       trackId = track?.id,
                       staticCoverPath = activeAlbum?.staticCoverPath ?: track?.coverPath,
                       animatedCoverPath = animatedPath.takeUnless { chooser },
@@ -443,11 +440,7 @@ fun NowPlayingScreen(
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSkipPrevious()
                       },
-                      onDragDelta = { dragOffsetY = (dragOffsetY + it).coerceAtLeast(0f) },
-                      onDragFinish = {
-                        if (dragOffsetY > 200f) onDismiss()
-                        dragOffsetY = 0f
-                      },
+                      onDragDistance = { dragOffsetY = it },
                     )
                   }
                 }
@@ -543,11 +536,7 @@ fun NowPlayingScreen(
               isImmersive = isImmersiveCover,
               fg = fg,
               onDismiss = onDismiss,
-              onDragDelta = { dragOffsetY = (dragOffsetY + it).coerceAtLeast(0f) },
-              onDragFinish = {
-                if (dragOffsetY > 180f) onDismiss()
-                dragOffsetY = 0f
-              },
+              onDragDistance = { dragOffsetY = it },
             )
 
             // Sticky Mini Header in Lyrics / Queue Mode (1:1 screenshot match: 48dp cover + Title/Artist + Star + •••)
@@ -633,6 +622,7 @@ fun NowPlayingScreen(
                   NowPlayingTab.COVER -> {
                     if (isImmersiveCover) {
                       ImmersiveCoverGestureZone(
+                        onDismiss = onDismiss,
                         trackId = track?.id,
                         onSkipNext = {
                           haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -642,14 +632,11 @@ fun NowPlayingScreen(
                           haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                           onSkipPrevious()
                         },
-                        onDragDelta = { dragOffsetY = (dragOffsetY + it).coerceAtLeast(0f) },
-                        onDragFinish = {
-                          if (dragOffsetY > 200f) onDismiss()
-                          dragOffsetY = 0f
-                        },
+                        onDragDistance = { dragOffsetY = it },
                       )
                     } else {
                       FloatingRoundedCoverStage(
+                        onDismiss = onDismiss,
                         trackId = track?.id,
                         staticCoverPath = activeAlbum?.staticCoverPath ?: track?.coverPath,
                         animatedCoverPath = animatedPath.takeUnless { chooser },
@@ -665,11 +652,7 @@ fun NowPlayingScreen(
                           haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                           onSkipPrevious()
                         },
-                        onDragDelta = { dragOffsetY = (dragOffsetY + it).coerceAtLeast(0f) },
-                        onDragFinish = {
-                          if (dragOffsetY > 200f) onDismiss()
-                          dragOffsetY = 0f
-                        },
+                        onDragDistance = { dragOffsetY = it },
                       )
                     }
                   }
@@ -1050,24 +1033,18 @@ private fun LiquidGlassSquircleButton(
 
 @Composable
 private fun ImmersiveCoverGestureZone(
+  onDismiss: () -> Unit,
   trackId: String?,
   onSkipNext: () -> Unit,
   onSkipPrevious: () -> Unit,
-  onDragDelta: (Float) -> Unit,
-  onDragFinish: () -> Unit,
+  onDragDistance: (Float) -> Unit,
 ) {
   var swipeAccumX by remember { mutableFloatStateOf(0f) }
   Box(
     modifier =
       Modifier
         .fillMaxSize()
-        .pointerInput(trackId) {
-          detectVerticalDragGestures(
-            onDragEnd = onDragFinish,
-            onDragCancel = onDragFinish,
-            onVerticalDrag = { _, dragAmount -> onDragDelta(dragAmount) },
-          )
-        }
+        .playerDismissDrag(trackId, onDragDistance, onDismiss)
         .pointerInput(trackId) {
           detectHorizontalDragGestures(
             onDragStart = { swipeAccumX = 0f },
@@ -1087,21 +1064,14 @@ private fun TopGrabberPill(
   isImmersive: Boolean,
   fg: Color,
   onDismiss: () -> Unit,
-  onDragDelta: (Float) -> Unit,
-  onDragFinish: () -> Unit,
+  onDragDistance: (Float) -> Unit,
 ) {
   Box(
     modifier =
       Modifier
         .fillMaxWidth()
         .height(30.dp)
-        .pointerInput(Unit) {
-          detectVerticalDragGestures(
-            onDragEnd = onDragFinish,
-            onDragCancel = onDragFinish,
-            onVerticalDrag = { _, dragAmount -> onDragDelta(dragAmount) },
-          )
-        }
+        .playerDismissDrag(Unit, onDragDistance, onDismiss)
         .clickable(
           interactionSource = remember { MutableInteractionSource() },
           indication = null,
@@ -1198,6 +1168,7 @@ private fun ImmersiveBlurredCoverHero(
  */
 @Composable
 private fun FloatingRoundedCoverStage(
+  onDismiss: () -> Unit,
   trackId: String?,
   staticCoverPath: String?,
   animatedCoverPath: String?,
@@ -1207,8 +1178,7 @@ private fun FloatingRoundedCoverStage(
   maxWidthFraction: Float = 0.88f,
   onSkipNext: () -> Unit,
   onSkipPrevious: () -> Unit,
-  onDragDelta: (Float) -> Unit,
-  onDragFinish: () -> Unit,
+  onDragDistance: (Float) -> Unit,
 ) {
   var swipeAccumX by remember { mutableFloatStateOf(0f) }
   var detectedAspectRatio by remember(trackId, staticCoverPath, animatedCoverPath, animatedCoverUrl) {
@@ -1224,13 +1194,7 @@ private fun FloatingRoundedCoverStage(
     modifier =
       Modifier
         .fillMaxSize()
-        .pointerInput(trackId) {
-          detectVerticalDragGestures(
-            onDragEnd = onDragFinish,
-            onDragCancel = onDragFinish,
-            onVerticalDrag = { _, dragAmount -> onDragDelta(dragAmount) },
-          )
-        }
+        .playerDismissDrag(trackId, onDragDistance, onDismiss)
         .pointerInput(trackId) {
           detectHorizontalDragGestures(
             onDragStart = { swipeAccumX = 0f },
