@@ -9,6 +9,12 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
+val revision = providers.environmentVariable("GITHUB_SHA").orElse(providers.exec {
+  commandLine("git", "rev-parse", "--short=10", "HEAD")
+}.standardOutput.asText).get().trim().take(10)
+val builtAt = java.time.Instant.now().toString()
+val runNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").getOrElse("local")
+
 android {
   namespace = "com.example"
   compileSdk { version = release(37) { minorApiLevel = 2 } }
@@ -17,6 +23,9 @@ android {
     applicationId = "com.aistudio.auramusic.xkmqzp"
     minSdk = 24
     targetSdk = 36
+    buildConfigField("String", "REVISION", "\"$revision\"")
+    buildConfigField("String", "BUILD_UTC", "\"$builtAt\"")
+    buildConfigField("String", "CI_RUN", "\"$runNumber\"")
     versionCode = 4
     versionName = "1.1-beta"
 

@@ -134,6 +134,7 @@ import java.net.URL
 class AuraMusicApp : Application(), ImageLoaderFactory {
   override fun onCreate() {
     super.onCreate()
+    com.aura.music.diagnostics.Diagnostics.install(this)
     runCatching { AudioFeatureStore.init(this) }
   }
 
