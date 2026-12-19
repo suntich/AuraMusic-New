@@ -85,7 +85,12 @@ private val pagePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp,
   var cloud by rememberSaveable { mutableStateOf(false) }; var query by rememberSaveable { mutableStateOf("") }
   var category by rememberSaveable { mutableIntStateOf(0) }
   val all = if (cloud) online else local
-  val matches = remember(query,all) { if (query.isBlank()) emptyList() else all.filter { it.title.contains(query,true)||it.artist.contains(query,true)||it.splitArtistsPipe.contains(query,true)||it.album.contains(query,true) } }
+  val spellings=rememberPhonetics(all)
+  val key=remember(query){foldSearch(query)}
+  val matches = remember(key,all,spellings) { if(key.isEmpty()) emptyList() else all.filter { t ->
+    fun hit(text:String)=spellings[text]?.matches(key) ?: text.contains(query,true)
+    hit(t.title)||hit(t.artist)||hit(t.album)||hit(t.splitArtistsPipe)
+  } }
   val albumHits = remember(matches) { matches.distinctBy {it.albumKey} }
   val artistHits = remember(matches) { matches.flatMap { it.artistNames() }.distinct() }
   fun record() { if (query.isNotBlank()) saveSearch(query) }

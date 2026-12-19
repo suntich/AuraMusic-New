@@ -235,12 +235,16 @@ fun LibraryScreen(
 
   val distinctTracks = remember(tracks) { tracks.filter { it.sourceType == "LOCAL" }.distinctBy { it.id } }
 
-  val sourceDisplayTracks by remember(distinctTracks, sourceTab, sortOption) {
+  val spellings=com.aura.music.ui.browse.rememberPhonetics(distinctTracks)
+  val queryKey=remember(searchQuery){com.aura.music.ui.browse.foldSearch(searchQuery)}
+  fun spelling(text:String)=spellings[text]?.roman ?: text.lowercase()
+  fun matches(text:String)=spellings[text]?.matches(queryKey) ?: text.contains(searchQuery,true)
+  val sourceDisplayTracks by remember(distinctTracks, sourceTab, sortOption,spellings) {
     derivedStateOf {
       TrackDedupHelper.filterAndSort(
         tracks = distinctTracks,
         sourceTab = sourceTab,
-        sortOption = sortOption,
+        sortOption = sortOption,sortKey=::spelling,
       )
     }
   }
@@ -249,14 +253,14 @@ fun LibraryScreen(
     derivedStateOf { sourceDisplayTracks.map { it.track.albumKey }.toHashSet() }
   }
 
-  val filteredAlbums by remember(albums, searchQuery, sourceTab, sourceAlbumKeys) {
+  val filteredAlbums by remember(albums, searchQuery, sourceTab, sourceAlbumKeys,spellings) {
     derivedStateOf {
       albums.filter { alb ->
         val matchesSource = sourceTab == LibrarySourceTab.ALL || alb.albumKey in sourceAlbumKeys
         val matchesQuery =
           searchQuery.isBlank() ||
-            alb.albumName.contains(searchQuery, true) ||
-            alb.albumArtist.contains(searchQuery, true)
+            matches(alb.albumName) ||
+            matches(alb.albumArtist)
         matchesSource && matchesQuery
       }
     }
@@ -273,6 +277,7 @@ fun LibraryScreen(
     }
 
   val filteredDisplayTracks by remember(
+    spellings,
     sourceDisplayTracks,
     activePlaylistTracks,
     sourceTab,
@@ -289,7 +294,7 @@ fun LibraryScreen(
           TrackDedupHelper.filterAndSort(
             tracks = activePlaylistTracks.distinctBy { it.id },
             sourceTab = sourceTab,
-            sortOption = sortOption,
+            sortOption = sortOption,sortKey=::spelling,
           )
         } else {
           sourceDisplayTracks
@@ -300,9 +305,9 @@ fun LibraryScreen(
           val track = item.track
           val matchesQuery =
             searchQuery.isBlank() ||
-              track.title.contains(searchQuery, true) ||
-              track.artist.contains(searchQuery, true) ||
-              track.album.contains(searchQuery, true)
+              matches(track.title) ||
+              matches(track.artist) || matches(track.splitArtistsPipe) ||
+              matches(track.album)
           val matchesCategory =
             when {
               selectedCategory == LibraryCategory.ALBUMS && selectedAlbumKey != null ->
@@ -374,7 +379,7 @@ fun LibraryScreen(
       selectedPlaylistId != null ||
       searchQuery.isNotBlank()
 
-  val fastIndexMap by remember(filteredDisplayTracks, sortOption) {
+  val fastIndexMap by remember(filteredDisplayTracks, sortOption,spellings) {
     derivedStateOf {
       if (sortOption !in setOf(LibrarySortOption.TITLE_ASC, LibrarySortOption.ARTIST_ASC, LibrarySortOption.ALBUM_ASC)) {
         emptyMap()
@@ -388,7 +393,7 @@ fun LibraryScreen(
               LibrarySortOption.ALBUM_ASC -> item.track.album
               else -> item.track.title
             }
-          val initial = TrackDedupHelper.indexInitialFor(keyStr)
+          val initial = TrackDedupHelper.indexInitialFor(spelling(keyStr))
           if (initial !in map) {
             map[initial] = idx
           }
