@@ -112,6 +112,7 @@ fun SettingsScreen(
   onSetReduceTransparency: (Boolean) -> Unit,
   onSetReduceMotion: (Boolean) -> Unit,
   onMiniSwipe:(Boolean)->Unit,
+  onHaptics:(Boolean)->Unit,
   onSetAccent: (com.aura.music.data.AccentChoice) -> Unit,
   onSetCustomRgb: (Int) -> Unit,
   onSetSaveStrategy: (LyricoSaveStrategy) -> Unit,
@@ -347,7 +348,8 @@ fun SettingsScreen(
           TextButton({ level=.5f; onSetGlassLevel(level) },modifier=Modifier.liquidGlass()) { Text("${s.glassLabel} ↺ 50%") }
         }
         listOf(Triple(s.reduceTransparency, settings.reduceTransparency, onSetReduceTransparency),
-          Triple(s.reduceMotion, settings.reduceMotion, onSetReduceMotion)).forEach { (label, checked, change) ->
+          Triple(s.reduceMotion, settings.reduceMotion, onSetReduceMotion),
+          Triple(androidx.compose.ui.res.stringResource(com.example.R.string.ui_touch_feedback),settings.hapticsEnabled,onHaptics)).forEach { (label, checked, change) ->
           Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, modifier = Modifier.weight(1f))
             Switch(checked, change, modifier = Modifier.semantics { contentDescription = label })

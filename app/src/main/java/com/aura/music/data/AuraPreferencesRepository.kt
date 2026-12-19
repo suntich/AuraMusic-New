@@ -199,6 +199,7 @@ data class AuraSettingsState(
   val reduceTransparency: Boolean = false,
   val reduceMotion: Boolean = false,
   val swipeMiniTracks: Boolean = true,
+  val hapticsEnabled:Boolean = true,
   val dynamicAlbumTheme: Boolean = false,
   val lyricConfig: LyricCustomizationConfig = LyricCustomizationConfig(),
   val aiProfiles: List<AiProviderProfile> = DefaultAiPresets.createDefaultProfiles(),
@@ -262,6 +263,7 @@ class AuraPreferencesRepository(private val context: Context) {
     val CUSTOM_RGB = intPreferencesKey("custom_rgb")
     val GLASS = androidx.datastore.preferences.core.floatPreferencesKey("glass_level")
     val REDUCE_TRANSPARENCY = booleanPreferencesKey("reduce_transparency")
+    val HAPTICS = booleanPreferencesKey("ui_haptics_enabled")
     val MINI_SWIPE = booleanPreferencesKey("mini_player_track_swipe")
     val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
     val DYNAMIC_ALBUM_THEME = booleanPreferencesKey("dynamic_album_theme")
@@ -418,6 +420,7 @@ class AuraPreferencesRepository(private val context: Context) {
         customRgb = (prefs[Keys.CUSTOM_RGB] ?: 0x007AFF) and 0xffffff,
         glassLevel = com.aura.liquidglass.glassLevel(prefs[Keys.GLASS] ?: 0.5f),
         reduceTransparency = prefs[Keys.REDUCE_TRANSPARENCY] ?: false,
+        hapticsEnabled=prefs[Keys.HAPTICS] ?: true,
         swipeMiniTracks = prefs[Keys.MINI_SWIPE] ?: true,
         reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false,
         dynamicAlbumTheme = prefs[Keys.DYNAMIC_ALBUM_THEME] ?: false,
@@ -568,6 +571,7 @@ class AuraPreferencesRepository(private val context: Context) {
   suspend fun setCustomRgb(rgb: Int) { context.auraDataStore.edit { it[Keys.CUSTOM_RGB] = rgb and 0xffffff } }
   suspend fun setGlassLevel(level: Float) { context.auraDataStore.edit { it[Keys.GLASS] = com.aura.liquidglass.glassLevel(level) } }
   suspend fun setReduceTransparency(value: Boolean) { context.auraDataStore.edit { it[Keys.REDUCE_TRANSPARENCY] = value } }
+  suspend fun setHaptics(value:Boolean){context.auraDataStore.edit { it[Keys.HAPTICS]=value }}
   suspend fun setMiniSwipe(value:Boolean) { context.auraDataStore.edit { it[Keys.MINI_SWIPE]=value } }
   suspend fun setReduceMotion(value: Boolean) { context.auraDataStore.edit { it[Keys.REDUCE_MOTION] = value } }
 

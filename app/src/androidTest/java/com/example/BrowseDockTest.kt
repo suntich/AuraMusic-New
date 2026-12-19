@@ -18,6 +18,15 @@ import org.junit.Test
 /** Exercises the dock itself, not NavHost restoration or OS configuration changes. */
 class BrowseDockTest {
   @get:Rule val ui = createComposeRule()
+  @Test fun officialLensDragsAcrossFourTabsWithSearchOutside() {
+    val ids=listOf("home","library","cloud","me","search"); val current=mutableStateOf("home")
+    ui.setContent { LiquidGlassHost(scene={ androidx.compose.material3.Text("Artwork and text behind tabs") }) {
+      LiquidMergingBottomDock(ids.map { DockNavItem(it,it,Icons.Rounded.Home,"nav_$it") },current.value,{current.value=it},null,false,0f,true,{},{},{})
+    } }
+    ui.onNodeWithTag("liquid_nav_capsule").performTouchInput { swipe(Offset(width*.12f,height*.5f),Offset(width*.92f,height*.5f),700) }
+    ui.waitForIdle();ui.runOnIdle {assertEquals("me",current.value)}
+    ui.onNodeWithTag("nav_search").performClick();ui.runOnIdle {assertEquals("search",current.value)}
+  }
   @Test fun compactThirtyTimesAndSelectFiftyDestinations() {
     val ids = listOf("home","library","cloud","me","search")
     val compact = mutableStateOf(false)

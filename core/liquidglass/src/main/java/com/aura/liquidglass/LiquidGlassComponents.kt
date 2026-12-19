@@ -373,7 +373,7 @@ fun LiquidMergingBottomDock(
     val index by rememberUpdatedState(selected)
     val select by rememberUpdatedState(onSelectNav)
     LiquidBottomTabs({index},{ i -> navItems.getOrNull(i)?.let { select(it.id) } }, backdrop, navItems.size,
-      Modifier.fillMaxWidth().padding(horizontal=navHorizontalPadding).testTag("liquid_nav_capsule").onPreviewKeyEvent { event ->
+      Modifier.fillMaxWidth().padding(horizontal=navHorizontalPadding).tabFeedback(navItems.size,selected).testTag("liquid_nav_capsule").onPreviewKeyEvent { event ->
         val step=when(event.key){Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> 0}
         if(step!=0 && event.type==KeyEventType.KeyDown){select(navItems[(index+step).coerceIn(navItems.indices)].id);true}else false
       }) {

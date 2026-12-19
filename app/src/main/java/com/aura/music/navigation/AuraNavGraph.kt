@@ -19,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -162,7 +163,13 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
   val systemMotionOff = android.os.Build.VERSION.SDK_INT >= 26 && !android.animation.ValueAnimator.areAnimatorsEnabled()
   val highContrast = com.aura.liquidglass.rememberHighContrastText()
   val reduceNavigationMotion = highContrast || settings.reduceMotion || settings.reduceTransparency || systemMotionOff
-  CompositionLocalProvider(LocalAuraStrings provides auraStrings, com.aura.liquidglass.LocalGlassStyle provides
+  val platformHaptics=androidx.compose.ui.platform.LocalHapticFeedback.current
+  val appHaptics=remember(platformHaptics,settings.hapticsEnabled){ object:androidx.compose.ui.hapticfeedback.HapticFeedback {
+    override fun performHapticFeedback(hapticFeedbackType:androidx.compose.ui.hapticfeedback.HapticFeedbackType){
+      if(settings.hapticsEnabled) platformHaptics.performHapticFeedback(hapticFeedbackType)
+    }
+  } }
+  CompositionLocalProvider(androidx.compose.ui.platform.LocalHapticFeedback provides appHaptics, LocalAuraStrings provides auraStrings, com.aura.liquidglass.LocalGlassStyle provides
     com.aura.liquidglass.GlassStyle.resolve(settings.glassLevel, highContrast || settings.reduceTransparency, settings.reduceMotion || systemMotionOff)) {
     AuraTheme(
       appearanceMode = settings.appearanceMode, accentChoice = settings.accentChoice, customRgb = settings.customRgb,
@@ -406,7 +413,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   onSetAutoAnimatedArtwork = viewModel::setAutoAnimatedArtwork,
                   onSetGlassLevel = viewModel::setGlassLevel,
                   onSetReduceTransparency = viewModel::setReduceTransparency,
-                  onMiniSwipe=viewModel::setMiniSwipe,
+                  onHaptics=viewModel::setHaptics, onMiniSwipe=viewModel::setMiniSwipe,
                   onSetReduceMotion = viewModel::setReduceMotion,
                   onSetAccent = viewModel::setAccent,
                   onSetCustomRgb = viewModel::setCustomRgb,
