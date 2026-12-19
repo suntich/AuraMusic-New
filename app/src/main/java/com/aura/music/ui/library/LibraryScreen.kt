@@ -176,10 +176,6 @@ fun LibraryScreen(
 
   val activeListState = listState
 
-  val isScrollInProgress by remember(activeListState) {
-    derivedStateOf { activeListState.isScrollInProgress }
-  }
-
   LaunchedEffect(tracks.isNotEmpty()) {
     val elapsed = (System.currentTimeMillis() - renderStartMs).coerceAtLeast(0L)
     Log.d("LibraryPerf", "LibraryScreen first render (${tracks.size} tracks) ready in ${elapsed}ms")
@@ -597,7 +593,6 @@ fun LibraryScreen(
                     TrackArtworkBox(
                       coverPath = album.staticCoverPath,
                       targetSizePx = 384,
-                      pauseLoad = isScrollInProgress,
                       modifier = Modifier.fillMaxSize(),
                     )
                     if (hasCachedMotion || hasStream) {
@@ -1033,7 +1028,6 @@ fun LibraryScreen(
                 TrackArtworkBox(
                   coverPath = track.coverPath,
                   targetSizePx = 384,
-                  pauseLoad = isScrollInProgress,
                   modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(20.dp)),
                 )
                 Spacer(Modifier.height(6.dp))
@@ -1115,7 +1109,6 @@ fun LibraryScreen(
             TrackArtworkBox(
               coverPath = track.coverPath,
               targetSizePx = 192,
-              pauseLoad = isScrollInProgress,
               modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
             )
             Spacer(Modifier.width(12.dp))

@@ -218,8 +218,8 @@ fun LiquidMergingBottomDock(
         if (compact) {
           val current = tabs.firstOrNull { it.id == selectedNavId } ?: tabs.firstOrNull()
           if(current != null) IconButton({ manualExpand = true }, Modifier.size(48.dp).liquidGlass(glassStyle, CircleShape).testTag(current.testTag)) { Icon(current.icon,current.label) }
-          if(miniPlayer != null) Row(Modifier.weight(1f).height(48.dp).then(gestures).liquidGlass(glassStyle.copy(tintColor=miniTint ?: tintColor)).gelPress(onClick=onOpenNowPlaying),verticalAlignment=Alignment.CenterVertically) {
-            Box(Modifier.padding(start=4.dp).size(40.dp).clip(RoundedCornerShape(8.dp))) { artworkContent() }
+          if(miniPlayer != null) Row(Modifier.weight(1f).height(48.dp).then(gestures).liquidGlass(glassStyle.copy(tintColor=miniTint ?: tintColor),CircleShape).gelPress(onClick=onOpenNowPlaying),verticalAlignment=Alignment.CenterVertically) {
+            Box(Modifier.padding(start=4.dp).size(40.dp).clip(CircleShape)) { artworkContent() }
             Text(miniPlayer.title,Modifier.weight(1f).padding(start=4.dp),maxLines=1,overflow=TextOverflow.Ellipsis)
             IconButton(onTogglePlayPause) { Icon(if(miniPlayer.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, miniPlayer.title) }
           } else Spacer(Modifier.weight(1f))
