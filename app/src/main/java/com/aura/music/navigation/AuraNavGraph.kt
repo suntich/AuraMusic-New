@@ -315,7 +315,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                 BrowseHome(local, playLog, localLists, playbackState.currentTrack?.title,playbackState.currentTrack?.coverPath,isDark,homeListState,
                   { showNowPlaying = true },viewModel::playTrackList,{navController.openTopLevel(LibraryRoute)}, {navController.openTopLevel(MeRoute)},
                   {category->pendingCategory=category; navController.openTopLevel(LibraryRoute)},
-                  {kind,key->navController.navigate(BrowseDetailRoute(kind,key,false))})
+                  {kind,key->navController.navigate(BrowseDetailRoute(kind,key,false))},features=audioFeatures)
               }
               composable<CloudRoute> {
                 CloudPage(online,playLog,cloudLists,rememberLazyListState(),{navController.navigate(AccountRoute)},

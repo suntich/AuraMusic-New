@@ -1,0 +1,6 @@
+<resources>
+    <string name="daily_mix_title">为你推荐</string>
+    <string name="daily_mix_frequent">常听混音</string>
+    <string name="daily_mix_rediscover">重新发现</string>
+    <string name="daily_mix_similar">相似风格</string>
+</resources>

@@ -45,8 +45,12 @@ private val pagePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp,
 
 @Composable fun BrowseHome(tracks: List<TrackEntity>, playLog:List<String>, playlists: List<PlaylistEntity>, nowTitle: String?, cover: String?, dark: Boolean,
   state: LazyListState, openPlayer: () -> Unit, playerStart: (List<TrackEntity>, Int) -> Unit, local: () -> Unit,
-  me: () -> Unit, showCategory:(String)->Unit, detail: (String, String) -> Unit) {
+  me: () -> Unit, showCategory:(String)->Unit, detail: (String, String) -> Unit, features:Map<String,com.aura.automix.TrackAudioFeatures> = emptyMap()) {
   val s = LocalAuraStrings.current
+  val day=java.util.concurrent.TimeUnit.MILLISECONDS.toDays(System.currentTimeMillis())
+  val mixes by produceState<DailyMix?>(null,tracks,playLog,features,day){
+    value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default){dailyMix(tracks,playLog,features,day)}
+  }
   val artists = remember(tracks,playLog) {
     val byId=tracks.associateBy { it.id }; val heard=playLog.mapNotNull(byId::get)
     heard.flatMap { t -> t.artistNames().map { it to t } }.groupBy { it.first }.values.sortedByDescending { it.size }.take(16).map { it.first() }
@@ -56,6 +60,13 @@ private val pagePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp,
     item { SectionHeader(s.resumeMusic, { if (nowTitle != null) openPlayer() else local() }); AlbumCard(nowTitle ?: s.localTab, "", {
       if (nowTitle != null) openPlayer() else local()
     }, Modifier.fillMaxWidth()) { TrackArtworkBox(cover, Modifier.fillMaxSize()) } }
+    mixes?.takeIf { it.rediscover.isNotEmpty() }?.let { mix -> item(key="local_daily_mix") {
+      Text(androidx.compose.ui.res.stringResource(com.example.R.string.daily_mix_title),style=MaterialTheme.typography.headlineSmall)
+      val cards=listOf(com.example.R.string.daily_mix_frequent to mix.frequent,com.example.R.string.daily_mix_rediscover to mix.rediscover,com.example.R.string.daily_mix_similar to mix.similar).filter{it.second.isNotEmpty()}
+      LazyRow(horizontalArrangement=Arrangement.spacedBy(12.dp)) {items(cards,key={it.first}){(label,queue)->
+        AlbumCard(androidx.compose.ui.res.stringResource(label),queue.first().artist,{playerStart(queue,0)},Modifier.width(160.dp)){TrackArtworkBox(queue.first().coverPath,Modifier.fillMaxSize())}
+      }}
+    } }
     item { SectionHeader(s.recentAdded,{showCategory("ALL")}); LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       itemsIndexed(tracks.take(20), key = { _, t -> t.id }, contentType = { _, _ -> "recent" }) { i,t -> AlbumCard(t.title,t.artist,{ playerStart(tracks,i) },Modifier.width(160.dp)) { TrackArtworkBox(t.coverPath, Modifier.fillMaxSize()) } }
     } }

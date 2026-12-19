@@ -1,0 +1,6 @@
+<resources>
+    <string name="daily_mix_title">あなたにおすすめ</string>
+    <string name="daily_mix_frequent">よく聴く曲</string>
+    <string name="daily_mix_rediscover">再発見</string>
+    <string name="daily_mix_similar">似ている曲</string>
+</resources>
