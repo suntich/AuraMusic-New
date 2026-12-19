@@ -37,8 +37,10 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
               CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale),
                 LocalLiquidBackdrop provides layer, LocalWindowBackdrop provides layer, LocalGlassStyle provides GlassStyle.resolve(level, false, false)) {
                 Surface(color = MaterialTheme.colorScheme.background) {
+                  Box {
+                  Box(Modifier.matchParentSize().layerBackdrop(layer).background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(MaterialTheme.colorScheme.surfaceContainer,MaterialTheme.colorScheme.primaryContainer))))
                   Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    InsetGroupedList(dark, Modifier.layerBackdrop(layer)) {
+                    InsetGroupedList(dark, Modifier) {
                       Text(s.gallery, Modifier.padding(12.dp), style = MaterialTheme.typography.displaySmall)
                       Text("${s.glassLabel}: $level · ${(scale * 100).toInt()}%", Modifier.padding(12.dp))
                     }
@@ -70,6 +72,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
                     if (notice) Snackbar(action = { TextButton({ notice = false }) { Text(s.close) } }) { Text(s.done) }
                     if (sheet) GlassSheet({ sheet = false }, dark) { Text(s.gallery, Modifier.fillMaxWidth().height(320.dp)) }
                     if (confirm) ConfirmationDialog(s.confirm, s.gallery, { confirm = false }, { confirm = false })
+                  }
                   }
                 }
               }
