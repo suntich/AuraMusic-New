@@ -123,7 +123,7 @@ fun SettingsScreen(
   onRescanLibrary: (Boolean) -> Unit,
   onBatchDetectAnimatedCovers: () -> Unit,
   onClearAnimatedCache: () -> Unit,
-  onUpdateArtistRules: (List<String>, List<String>) -> Unit,
+  onUpdateArtistRules: (List<String>, List<String>, Map<String,String>) -> Unit,
   onOpenAiSettings: () -> Unit,
   onOpenLyricCustomization: () -> Unit,
   onOpenPluginManager: () -> Unit,
@@ -166,8 +166,10 @@ fun SettingsScreen(
     }
 
   var delimitersInput by remember(settings.artistDelimiters) {
-    mutableStateOf(settings.artistDelimiters.joinToString(", "))
+    mutableStateOf(settings.artistDelimiters.joinToString("\n"))
   }
+  var aliasInput by remember(settings.artistAliases) { mutableStateOf(settings.artistAliases.entries.joinToString("\n") { "${it.key}=${it.value}" }) }
+  val aliases=remember(aliasInput){com.aura.music.data.parseArtistAliases(aliasInput)}
   var whitelistInput by remember(settings.artistWhitelist) {
     mutableStateOf(settings.artistWhitelist.joinToString("\n"))
   }
@@ -611,9 +613,9 @@ fun SettingsScreen(
         OutlinedTextField(
           value = delimitersInput,
           onValueChange = { delimitersInput = it },
-          label = { Text(s.delimitersFieldLabel) },
+          label = { Text(androidx.compose.ui.res.stringResource(com.example.R.string.artist_delimiters_lines)) },
           modifier = Modifier.fillMaxWidth(),
-          singleLine = true,
+          maxLines = 5,
         )
         OutlinedTextField(
           value = whitelistInput,
@@ -623,15 +625,18 @@ fun SettingsScreen(
           minLines = 3,
           maxLines = 5,
         )
+        OutlinedTextField(value=aliasInput,onValueChange={aliasInput=it},isError=aliases==null,
+          label={Text(androidx.compose.ui.res.stringResource(com.example.R.string.artist_alias_rule))},modifier=Modifier.fillMaxWidth(),maxLines=6)
+        if(aliases==null) Text(androidx.compose.ui.res.stringResource(com.example.R.string.artist_alias_invalid),color=MaterialTheme.colorScheme.error)
         LiquidGlassPillButton(
           text = s.saveApplyRulesBtn,
           isDarkTheme = isDarkTheme,
           highlighted = true,
           modifier = Modifier.fillMaxWidth(),
           onClick = {
-            val delims = delimitersInput.split(",").map { it.trimEnd() }.filter { it.isNotEmpty() }
+            val delims = delimitersInput.lines().filter { it.isNotEmpty() }.distinct()
             val wl = whitelistInput.lines().map { it.trim() }.filter { it.isNotEmpty() }
-            onUpdateArtistRules(delims, wl)
+            aliases?.let { onUpdateArtistRules(delims, wl, it) }
           },
         )
       }

@@ -59,6 +59,7 @@ import com.aura.liquidglass.MiniPlayerDockState
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.aura.music.AuraMusicViewModel
+import com.aura.music.data.artistNames
 import com.aura.music.ui.comments.SongCommentsChatScreen
 import com.aura.music.ui.components.TrackArtworkBox
 import com.aura.music.ui.home.HomeScreen
@@ -324,7 +325,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                 val arg = entry.toRoute<BrowseDetailRoute>()
                 val collection = if(arg.cloud) online else local
                 val members = if(arg.kind == "playlist") remember(arg) { if(arg.allSources) viewModel.allPlaylistMembers(arg.key) else viewModel.browseMembers(arg.key, if(arg.cloud) "ONLINE" else "LOCAL") }.collectAsStateWithLifecycle(initialValue=emptyList()).value
-                  else remember(arg,collection) { collection.filter { if(arg.kind == "album") it.albumKey==arg.key else it.artist==arg.key } }
+                  else remember(arg,collection) { collection.filter { if(arg.kind == "album") it.albumKey==arg.key else it.artist==arg.key || arg.key in it.artistNames() } }
                 val name = when(arg.kind) { "playlist" -> (if(arg.allSources) playlists else if(arg.cloud) cloudLists else localLists).firstOrNull { it.id==arg.key }?.name.orEmpty(); "album" -> members.firstOrNull()?.album.orEmpty(); else -> arg.key }
                 var creator by rememberSaveable { mutableStateOf(false) }
                 BrowseDetail(arg.kind,name,members,isDark,playbackState.currentTrack?.id,playbackState.isPlaying,

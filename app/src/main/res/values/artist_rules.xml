@@ -1,0 +1,5 @@
+<resources>
+    <string name="artist_delimiters_lines">Delimiters (one per line, spaces preserved)</string>
+    <string name="artist_alias_rule">Artist aliases (one alias=name per line)</string>
+    <string name="artist_alias_invalid">Use a unique alias and a final artist name; chains are not allowed.</string>
+</resources>

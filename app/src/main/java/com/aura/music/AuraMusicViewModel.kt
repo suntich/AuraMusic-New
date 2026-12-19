@@ -1,5 +1,6 @@
 package com.aura.music
 
+import androidx.room.withTransaction
 import android.Manifest
 import android.app.Application
 import android.content.Intent
@@ -885,7 +886,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
         val stats =
           scanner.scanMediaStoreIncremental(
             delimiters = cfg.artistDelimiters,
-            whitelist = cfg.artistWhitelist.toSet(),
+            whitelist = cfg.artistWhitelist.toSet(), aliases = cfg.artistAliases,
             lastKnownGeneration = cfg.lastMediaStoreGen,
             lastScanTimestampSec = cfg.lastMediaStoreScanSec,
             forceFullScan = forceFull,
@@ -956,7 +957,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
           val stats =
             scanner.scanMediaStoreIncremental(
               delimiters = cfg.artistDelimiters,
-              whitelist = cfg.artistWhitelist.toSet(),
+              whitelist = cfg.artistWhitelist.toSet(), aliases = cfg.artistAliases,
               lastKnownGeneration = cfg.lastMediaStoreGen,
               lastScanTimestampSec = cfg.lastMediaStoreScanSec,
               forceFullScan = true,
@@ -971,7 +972,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
             scanner.scanFolder(
               treeUri = Uri.parse(uriStr),
               delimiters = cfg.artistDelimiters,
-              whitelist = cfg.artistWhitelist.toSet(),
+              whitelist = cfg.artistWhitelist.toSet(), aliases = cfg.artistAliases,
             ) { n, name ->
               _scanDetail.value = "#$n: $name"
             }
@@ -994,7 +995,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
       scanner.scanFolder(
         treeUri = uri,
         delimiters = cfg.artistDelimiters,
-        whitelist = cfg.artistWhitelist.toSet(),
+        whitelist = cfg.artistWhitelist.toSet(), aliases = cfg.artistAliases,
       ) { n, name ->
         _scanDetail.value = "#$n: $name"
       }
@@ -1629,15 +1630,18 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     showMessage(msg("已启动当前队列的节拍与和声分析", "Started background BPM & Camelot analysis", "バックグラウンド解析を開始しました"))
   }
 
-  fun updateArtistRules(delimiters: List<String>, whitelist: List<String>) {
+  fun updateArtistRules(delimiters: List<String>, whitelist: List<String>, aliases: Map<String,String>) {
     viewModelScope.launch(safeHandler) {
-      prefsRepo.updateArtistRules(delimiters, whitelist)
-      val updated =
-        tracks.value.map { t ->
-          val split = SmartArtistSplitter.split(t.artist, delimiters, whitelist.toSet())
-          t.copy(splitArtistsPipe = "|${split.joinToString("|")}|")
+      prefsRepo.updateArtistRules(delimiters, whitelist, aliases)
+      kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val protectedNames=whitelist.toSet()
+        db.withTransaction {
+          trackDao.getAllSnapshot().forEach { t ->
+            val names=SmartArtistSplitter.split(t.artist,delimiters,protectedNames,aliases).joinToString("|","|","|")
+            if(names!=t.splitArtistsPipe) trackDao.updateArtistIndex(t.id,t.artist,names)
+          }
         }
-      if (updated.isNotEmpty()) trackDao.upsertAll(updated)
+      }
       showMessage(msg("已更新智能艺人分割规则", "Updated artist splitting rules", "アーティスト分割ルールを更新しました"))
     }
   }

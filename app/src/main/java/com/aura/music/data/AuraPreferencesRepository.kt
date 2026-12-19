@@ -176,6 +176,7 @@ data class AuraSettingsState(
   val appearanceMode: AppearanceMode = AppearanceMode.OBSIDIAN_DARK,
   val musicFolderUris: List<String> = emptyList(),
   val artistDelimiters: List<String> = SmartArtistSplitter.defaultDelimiters,
+  val artistAliases: Map<String,String> = emptyMap(),
   val artistWhitelist: List<String> = SmartArtistSplitter.defaultWhitelist.toList(),
   val lyricoSaveStrategy: LyricoSaveStrategy = LyricoSaveStrategy.WRITE_TO_AUDIO_TAG,
   val lyricoPreferredFormat: PreferredLyricFormat = PreferredLyricFormat.TTML,
@@ -244,6 +245,7 @@ class AuraPreferencesRepository(private val context: Context) {
     val APPEARANCE_MODE = stringPreferencesKey("appearance_mode")
     val FOLDER_URIS_JSON = stringPreferencesKey("folder_uris_json")
     val ARTIST_DELIMITERS_JSON = stringPreferencesKey("artist_delimiters_json")
+    val ARTIST_ALIASES_JSON = stringPreferencesKey("artist_aliases_json")
     val ARTIST_WHITELIST_JSON = stringPreferencesKey("artist_whitelist_json")
     val LYRICO_SAVE_STRATEGY = stringPreferencesKey("lyrico_save_strategy")
     val LYRICO_PREFERRED_FORMAT = stringPreferencesKey("lyrico_preferred_format")
@@ -412,6 +414,7 @@ class AuraPreferencesRepository(private val context: Context) {
         musicFolderUris = folders,
         artistDelimiters = delims,
         artistWhitelist = whitelist,
+        artistAliases = prefs[Keys.ARTIST_ALIASES_JSON]?.let { runCatching { json.decodeFromString<Map<String,String>>(it) }.getOrNull() }.orEmpty(),
         lyricoSaveStrategy = saveStrategy,
         lyricoPreferredFormat = preferredFormat,
         lyricoAutoFetchCover = prefs[Keys.LYRICO_AUTO_COVER] ?: true,
@@ -501,8 +504,9 @@ class AuraPreferencesRepository(private val context: Context) {
     }
   }
 
-  suspend fun updateArtistRules(delimiters: List<String>, whitelist: List<String>) {
+  suspend fun updateArtistRules(delimiters: List<String>, whitelist: List<String>, aliases: Map<String,String>) {
     context.auraDataStore.edit { prefs ->
+      prefs[Keys.ARTIST_ALIASES_JSON] = json.encodeToString(aliases)
       prefs[Keys.ARTIST_DELIMITERS_JSON] = json.encodeToString(delimiters)
       prefs[Keys.ARTIST_WHITELIST_JSON] = json.encodeToString(whitelist)
     }

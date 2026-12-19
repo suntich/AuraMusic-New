@@ -217,6 +217,9 @@ interface TrackDao {
   @Query("DELETE FROM tracks WHERE id IN (:ids)")
   suspend fun deleteByIds(ids: List<String>)
 
+  @Query("UPDATE tracks SET splitArtistsPipe = :names WHERE id = :id AND artist = :original")
+  suspend fun updateArtistIndex(id:String, original:String, names:String)
+
   @Query("UPDATE tracks SET lyricOffsetMs = :offsetMs WHERE id = :trackId")
   suspend fun updateLyricOffset(trackId: String, offsetMs: Long)
 

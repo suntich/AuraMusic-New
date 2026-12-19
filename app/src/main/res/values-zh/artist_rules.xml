@@ -1,0 +1,5 @@
+<resources>
+    <string name="artist_delimiters_lines">分隔符（每行一个，保留空格）</string>
+    <string name="artist_alias_rule">艺人别名（每行填写 别名=统一名称）</string>
+    <string name="artist_alias_invalid">请使用唯一别名和最终艺人名，不支持链式映射。</string>
+</resources>
