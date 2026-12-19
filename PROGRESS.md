@@ -37,3 +37,10 @@
 - 基线：PR #1、#2 已合并。`git merge-base --is-ancestor ad69089 origin/main` 成功；`origin/main` 本次核对为 `9630500`。历史设计、曲库分离、歌词与 Lyrico 改动已进入主线，不等于通过本总纲验收。
 - 已逐张查看 `public/assets/aistudio/` 的八个 JPG：一张音符图；12-14 三张依次为《情蛊》歌词、封面、队列；12-16 四张依次为 Karma 歌词间奏、封面、队列、沉浸歌词。未据图片推断系统版本、精确 dp 或动画时序。
 - 缺主页、资料库、云端、搜索、我的、设置、标签栏展开/收起与迷你播放器、半高弹窗、艺人/专辑/歌单详情、横屏等设计基准。停在补图门槛；未改业务、令牌、签名或 CI，未启动本轮回归或生成 APK。P0.3 共存方案尚待选择。
+
+## P0 进行中：0.1 依赖评估、0.2 Debug 门禁
+- 重读 PLAN 的角色、行为准则、阶段流程、完成定义、参考资料、全局规则、P0 与总验收；重读 PROGRESS 的 M1/M2/M3 限制和第 0 步。新增六图见 `docs/design/ios27-reference-index.md`。下阶段开始前再重读，不因补图跳到 P1。
+- 方案 A：保留已落地的 Kotlin 2.4.21、AGP 9.5.3、Gradle 9.9.3、Compose BOM 2026.02.00、Backdrop 2.0.2、shapes 1.2.1、compileSdk 37.2。GitHub latest release 为非预发布 2.0.2，tag e09a0cb；Maven Central 的 Backdrop POM 声明 Kotlin stdlib 2.4.21 和 Compose Multiplatform foundation 1.13.0。BOM 不等于最终解析的各构件版本。来源：https://github.com/Kyant0/AndroidLiquidGlass/releases/tag/2.0.2 、https://central.sonatype.com/artifact/io.github.kyant0/backdrop 。
+- 不选 B（1.0.6）：需要回移 catalog API 和验证替代着色器，现有 CI 没有依赖升级阻塞。风险是后续更改 BOM/SDK 引起 AAR 或行为回归；保持锁定版本，若新改动失败先还原该改动，不关 lint 或移除折射。基线 ad69089：Debug 工作流 50404453314 success；50404453217 release/lint success、gestures failure；不是本次运行。
+- 现状：debug-apk 原有 JDK21、SDK、APK 与测试报告上传，但独立 push 的 lint 仅在另一个 workflow 匹配部分路径时运行。debug-apk 增加独立 lint job 和报告上传，不依赖模拟器是否启动。额外 CI 耗时可通过缓存缓解，回滚仅需还原该 job。未改变 release 签名或业务代码。
+- 停在 0.3 决策：旧 CI 每次生成不同证书，新固定证书不能覆盖已有异签 APK；保留包名也不能保证旧数据沿用。确认是否使用 .debug 后再改包名与签名。0.4–0.6、关于页标识与阶段回归未验收。
