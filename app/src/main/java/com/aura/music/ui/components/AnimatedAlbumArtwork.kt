@@ -58,7 +58,7 @@ fun TrackArtworkBox(
     }
   when {
     isRemoteUrl -> {
-      val placeholderPainter = painterResource(R.drawable.img_default_album_art_1797180667532)
+      val placeholderPainter = painterResource(R.drawable.album_art_thumbnail)
       AsyncImage(
         model =
           remember(coverPath, boundedSize) {
@@ -84,7 +84,7 @@ fun TrackArtworkBox(
       )
     }
     !coverPath.isNullOrBlank() -> {
-      val placeholderPainter = painterResource(R.drawable.img_default_album_art_1797180667532)
+      val placeholderPainter = painterResource(R.drawable.album_art_thumbnail)
       AsyncImage(
         model =
           remember(coverPath, boundedSize) {
@@ -113,7 +113,7 @@ fun TrackArtworkBox(
         onAspectRatioDetected?.invoke(1f)
       }
       Image(
-        painter = painterResource(R.drawable.img_default_album_art_1797180667532),
+        painter = painterResource(R.drawable.album_art_thumbnail),
         contentDescription = "Album Artwork",
         contentScale = contentScale,
         modifier = modifier,

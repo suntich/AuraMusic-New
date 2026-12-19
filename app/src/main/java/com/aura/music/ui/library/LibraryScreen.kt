@@ -1114,7 +1114,7 @@ fun LibraryScreen(
             TrackArtworkBox(
               coverPath = track.coverPath,
               targetSizePx = 192,
-              modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
+              modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).testTag("library_cover_${track.id}"),
             )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
