@@ -36,15 +36,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.RenderEffect as ComposeRenderEffect
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -65,7 +61,6 @@ import com.aura.liquidglass.liquidGlass
 import com.aura.lyrics.model.LyricAgent
 import com.aura.lyrics.model.LyricLine
 import com.aura.lyrics.parser.AmllLyricOptimizer
-import com.aura.lyrics.parser.LyricWrapUnit
 import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.pow
@@ -125,15 +120,10 @@ internal fun InterludeBreathingDots(
 private data class AlignedSyllableSlice(
   val startMs: Long,
   val endMs: Long,
-  val isEmphasized: Boolean,
-  val visualLeft: Float,
-  val visualRight: Float,
-  val clipLeft: Float,
-  val clipRight: Float,
-  val lineTop: Float,
-  val lineBottom: Float,
-  val lineHeight: Float,
-  val sliceLayout: TextLayoutResult?,
+  val x: Float,
+  val baselineOffset: Float,
+  val layout: TextLayoutResult,
+
 )
 
 private data class MeasuredWrappedRow(
@@ -146,18 +136,6 @@ private data class MeasuredKaraokeParagraph(
   val totalHeightPx: Float,
   val rows: List<MeasuredWrappedRow>,
 )
-
-private fun isSustainedEmphasisUnit(unit: LyricWrapUnit): Boolean {
-  val trimmed = unit.text.trim()
-  if (trimmed.isEmpty()) return false
-  val dur = unit.endMs - unit.startMs
-  if (dur < 1000L) return false
-  return if (unit.isCjkUnit) {
-    trimmed.length in 1..4
-  } else {
-    trimmed.length in 2..9
-  }
-}
 
 private fun buildKaraokeRows(
   line: LyricLine,
@@ -219,66 +197,21 @@ private fun buildKaraokeRows(
     val slices = mutableListOf<AlignedSyllableSlice>()
 
     if (rowLayout.lineCount > 0 && rowText.isNotEmpty()) {
-      val lineTop = rowLayout.getLineTop(0)
-      val lineBottom = rowLayout.getLineBottom(0)
-      val lineLeftEdge = rowLayout.getLineLeft(0)
-      val lineRightEdge = rowLayout.getLineRight(0)
-
-      var charCursor = 0
-      wRow.units.forEachIndexed { uIdx, unit ->
-        val rawLen = unit.text.length
-        // account for trimStart on rowText if leading spaces were stripped
-        val segStart = charCursor.coerceIn(0, rowText.length)
-        val matchedEnd =
-          if (uIdx == 0 && !rowText.startsWith(unit.text) && unit.text.isBlank()) {
-            segStart
-          } else {
-            (segStart + rawLen).coerceIn(segStart, rowText.length)
-          }
-        charCursor = matchedEnd
-
-        if (matchedEnd > segStart) {
-          val x1 =
-            if (segStart <= 0) lineLeftEdge
-            else rowLayout.getHorizontalPosition(segStart, usePrimaryDirection = true)
-          val x2 =
-            if (matchedEnd >= rowText.length) lineRightEdge
-            else rowLayout.getHorizontalPosition(matchedEnd, usePrimaryDirection = true)
-          val visLeft = minOf(x1, x2).coerceAtLeast(lineLeftEdge - 2f)
-          val visRight = maxOf(x1, x2).coerceAtMost(lineRightEdge + 4f)
-          val clipLeft = if (slices.isEmpty()) visLeft - 10f else visLeft
-          val clipRight = if (matchedEnd >= rowText.length) visRight + 14f else visRight
-
-          val segText = rowText.substring(segStart, matchedEnd)
-          val segLayout =
-            if (segText.isNotBlank()) {
-              runCatching {
-                textMeasurer.measure(
-                  text = segText,
-                  style = boldStyle.copy(textAlign = TextAlign.Start),
-                  softWrap = false,
-                )
-              }.getOrNull()
-            } else {
-              null
-            }
-
-          slices.add(
-            AlignedSyllableSlice(
-              startMs = unit.startMs.coerceAtLeast(0L),
-              endMs = unit.endMs.coerceAtLeast(unit.startMs + 1L),
-              isEmphasized = isSustainedEmphasisUnit(unit),
-              visualLeft = visLeft,
-              visualRight = maxOf(visRight, visLeft + 1f),
-              clipLeft = clipLeft,
-              clipRight = maxOf(clipRight, clipLeft + 2f),
-              lineTop = lineTop,
-              lineBottom = lineBottom,
-              lineHeight = (lineBottom - lineTop).coerceAtLeast(14f),
-              sliceLayout = segLayout,
-            )
-          )
+      var cursor = 0
+      var i = 0
+      while (i < wRow.units.size) {
+        val unit = wRow.units[i++]
+        val start = cursor
+        cursor += unit.text.length
+        // Reassemble wrapping fragments belonging to the same timed vocal on this row.
+        while (i < wRow.units.size && wRow.units[i].startMs == unit.startMs && wRow.units[i].endMs == unit.endMs) {
+          cursor += wRow.units[i++].text.length
         }
+        val token = rowText.substring(start, cursor)
+        if (token.isBlank()) continue
+        val layout = textMeasurer.measure(text = token, style = boldStyle.copy(textAlign = TextAlign.Start), softWrap = false)
+        val x = minOf(rowLayout.getHorizontalPosition(start,true), rowLayout.getHorizontalPosition(cursor,true))
+        slices.add(AlignedSyllableSlice(unit.startMs, unit.endMs, x, rowLayout.firstBaseline - layout.firstBaseline, layout))
       }
     }
 
@@ -295,8 +228,8 @@ private fun buildKaraokeRows(
 /**
  * 120fps AMLL + Shiny `LyricInk` + Halcyon GPU-accelerated syllable karaoke renderer:
  * - Zero composition/layout inside frame ticks (`AmllLyricOptimizer.dpWrapLyricUnits` runs only on line/width change).
- * - Optical gradient sweep with `saveLayer` + `BlendMode.DstIn` feathered width = 0.5x–1.0x line height & easeOutQuad curve.
- * - Completed syllables remain bright until the line ends; active sustained words (>=1000ms) get pop scale + radial Shadow glow.
+ * - Word-local gradient, baseline-aligned to the wrapped row.
+ * - Completed syllables remain bright until the line ends; only currently sounding words get a local scale and matching shadow.
  */
 @Composable
 internal fun SyllableProgressLine(
@@ -309,7 +242,7 @@ internal fun SyllableProgressLine(
   val textMeasurer = rememberTextMeasurer()
   val density = LocalDensity.current
   val boldStyle = remember(textStyle) { textStyle.copy(fontWeight = FontWeight.Bold) }
-  val layerPaint = remember { Paint() }
+
   val topPadPx = with(density) { 8.dp.toPx() }.coerceAtLeast(2f)
   val liftAmplitudePx = with(density) { max(textStyle.fontSize.toPx() * 0.06f, 4.5f) }
 
@@ -339,98 +272,28 @@ internal fun SyllableProgressLine(
               return@translate
             }
 
-            // Pass 1: Unclipped organic radial Shadow glow + sustained word emphasis bloom
-            for (slice in row.slices) {
-              val spanMs = (slice.endMs - slice.startMs).coerceAtLeast(1L).toFloat()
-              val rawFrac = ((posMs - slice.startMs).toFloat() / spanMs).coerceIn(0f, 1f)
-              if (rawFrac <= 0f) continue
-
-              val activeWave = if (rawFrac < 1f) sin(rawFrac * PI).toFloat() else 0f
-              val liftPx = -liftAmplitudePx * activeWave
-              val glowAlpha =
-                when {
-                  rawFrac < 1f -> (0.26f + (if (slice.isEmphasized) 0.42f else 0.32f) * activeWave).coerceIn(0f, 0.72f)
-                  slice.isEmphasized && posMs >= slice.endMs && posMs - slice.endMs < 380L ->
-                    (1f - (posMs - slice.endMs) / 380f).coerceIn(0f, 1f) * 0.48f
-                  else -> 0f
-                }
-
-              if (glowAlpha > 0.02f && slice.sliceLayout != null) {
-                val radiusGlow = if (slice.isEmphasized) 28f else 20f
-                drawText(
-                  textLayoutResult = slice.sliceLayout,
-                  topLeft = Offset(slice.visualLeft, slice.lineTop + liftPx),
-                  color = baseFg.copy(alpha = glowAlpha),
-                  shadow = Shadow(color = baseFg.copy(alpha = 0.90f), blurRadius = radiusGlow),
-                )
+            // Paint the sounding word last so an adjacent inactive glyph cannot cut off its halo.
+            for (pass in 0..1) for (slice in row.slices) {
+              val sounding = posMs >= slice.startMs && posMs < slice.endMs
+              if (sounding != (pass == 1)) continue
+              val glyph = slice.layout
+              val origin = Offset(slice.x, slice.baselineOffset)
+              if (!sounding) {
+                drawText(glyph, color = if (posMs >= slice.endMs) baseFg else dimFg, topLeft = origin)
+                continue
               }
-            }
-
-            // Pass 2: Feathered optical gradient sweep (easeOutQuad, feather 0.72x line height) + Halcyon lift
-            for (slice in row.slices) {
-              val spanMs = (slice.endMs - slice.startMs).coerceAtLeast(1L).toFloat()
-              val rawFrac = ((posMs - slice.startMs).toFloat() / spanMs).coerceIn(0f, 1f)
-              val easedFrac = 1f - (1f - rawFrac) * (1f - rawFrac)
-              val activeWave = if (rawFrac > 0f && rawFrac < 1f) sin(rawFrac * PI).toFloat() else 0f
-              val emphasisBoostPx = if (slice.isEmphasized && rawFrac in 0.02f..0.98f) liftAmplitudePx * 0.45f * activeWave else 0f
-              val liftPx = -(liftAmplitudePx * activeWave + emphasisBoostPx)
-
-              val clipTop = (slice.lineTop + liftPx - 6f).coerceAtLeast(-topPadPx)
-              val clipBottom = (slice.lineBottom + liftPx + 6f).coerceAtMost(size.height)
-
-              clipRect(
-                left = slice.clipLeft,
-                top = clipTop,
-                right = slice.clipRight,
-                bottom = clipBottom,
-              ) {
-                translate(left = 0f, top = liftPx) {
-                  when {
-                    rawFrac <= 0f -> {
-                      drawText(textLayoutResult = row.layoutResult, color = dimFg)
-                    }
-
-                    rawFrac >= 1f -> {
-                      drawText(textLayoutResult = row.layoutResult, color = baseFg)
-                    }
-
-                    else -> {
-                      drawText(textLayoutResult = row.layoutResult, color = dimFg)
-
-                      val sliceWidth = (slice.visualRight - slice.visualLeft).coerceAtLeast(2f)
-                      val feather = (slice.lineHeight * fadeWidth.coerceIn(.2f,1.4f)).coerceIn(10f, 36f)
-                      val sweepX = slice.visualLeft + sliceWidth * easedFrac
-                      val gradStart = (sweepX - feather * 0.55f).coerceAtLeast(slice.clipLeft)
-                      val gradEnd = (sweepX + feather * 0.45f).coerceAtLeast(gradStart + 2f)
-
-                      val layerRect =
-                        Rect(
-                          left = slice.clipLeft,
-                          top = slice.lineTop - 6f,
-                          right = slice.clipRight,
-                          bottom = slice.lineBottom + 6f,
-                        )
-                      drawContext.canvas.saveLayer(layerRect, layerPaint)
-                      drawText(textLayoutResult = row.layoutResult, color = baseFg)
-                      drawRect(
-                        brush =
-                          Brush.horizontalGradient(
-                            0.0f to Color.Black,
-                            1.0f to Color.Transparent,
-                            startX = gradStart,
-                            endX = gradEnd,
-                          ),
-                        topLeft = Offset(slice.clipLeft, slice.lineTop - 6f),
-                        size =
-                          Size(
-                            (slice.clipRight - slice.clipLeft).coerceAtLeast(1f),
-                            (slice.lineBottom - slice.lineTop + 12f).coerceAtLeast(1f),
-                          ),
-                        blendMode = BlendMode.DstIn,
-                      )
-                      drawContext.canvas.restore()
-                    }
-                  }
+              val fraction = ((posMs - slice.startMs).toFloat() / (slice.endMs - slice.startMs).coerceAtLeast(1L)).coerceIn(0f, 1f)
+              val wave = sin(fraction * PI).toFloat()
+              val width = glyph.size.width.toFloat().coerceAtLeast(1f)
+              val height = glyph.size.height.toFloat().coerceAtLeast(1f)
+              val feather = height * fadeWidth.coerceIn(.2f, 1.4f)
+              val edge = (width + feather) * fraction
+              translate(slice.x, slice.baselineOffset - liftAmplitudePx * wave) {
+                scale(1f + .075f * wave, pivot = Offset(width * .5f, glyph.firstBaseline)) {
+                  // One shaped glyph run and one transform for both ink and glow: no
+                  // rectangular per-character clip or separately positioned shadow copy.
+                  drawText(glyph, brush = Brush.horizontalGradient(listOf(baseFg, dimFg), edge - feather, edge),
+                    shadow = Shadow(baseFg.copy(alpha = .72f * wave), Offset.Zero, (height * .17f).coerceAtLeast(1f)))
                 }
               }
             }

@@ -81,6 +81,7 @@ import com.aura.lyrics.ui.LyricsUiLabels
             activeColor = ink, inactiveColor = ink.copy(alpha = .4f), secondaryActiveColor = ink.copy(alpha = .3f),
             secondaryInactiveColor = ink.copy(alpha = .3f), lineFontSize = config.fontSizeSp.sp,
             secondaryFontSize = (config.fontSizeSp * config.subLineScale).sp,
+            activeScale = if (reducedMotion) 1f else config.syllableScaleBoost.coerceIn(1f, 1.08f),
             enableSpring = config.springScroll && !reducedMotion, enableScale = !reducedMotion,
             enableWordEmphasis = !reducedMotion && quality >= 1f, enableBlur = blur && !reducedMotion,
             hidePassedLines = config.hidePassedLines, alignPosition = config.alignPosition,
