@@ -7,7 +7,7 @@ android {
   defaultConfig {minSdk=26}
   compileOptions { sourceCompatibility=JavaVersion.VERSION_11;targetCompatibility=JavaVersion.VERSION_11 }
   buildFeatures {compose=true}
-  sourceSets["main"].java.srcDir(checkout.resolve("amll/src/main/java"))
+  sourceSets["main"].kotlin.srcDir(checkout.resolve("amll/src/main/java"))
   sourceSets["main"].manifest.srcFile(checkout.resolve("amll/src/main/AndroidManifest.xml"))
 }
 dependencies {

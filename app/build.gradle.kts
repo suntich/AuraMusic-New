@@ -76,7 +76,7 @@ android {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
   }
-  sourceSets["main"].java.srcDir(if(privateAmll) "src/privateAmll/java" else "src/standardLyrics/java")
+  sourceSets["main"].kotlin.srcDir(if(privateAmll) "src/privateAmll/java" else "src/standardLyrics/java")
   buildFeatures {
     compose = true
     buildConfig = true
