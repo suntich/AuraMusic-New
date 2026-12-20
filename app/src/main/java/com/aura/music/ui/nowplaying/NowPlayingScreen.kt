@@ -162,6 +162,7 @@ fun NowPlayingScreen(
   onSearchLyricsManually: (title: String, artist: String, album: String, onlyPluginId: String?) -> Unit,
   onApplyManualLyricCandidate: (PluginCandidateMatch, persistToLibrary: Boolean) -> Unit,
   onTranslateOrToggleLyrics: () -> Unit,
+  onRetranslateLyrics: () -> Unit = onTranslateOrToggleLyrics,
   onRefreshAnimatedCover: (AlbumEntity) -> Unit,
   onImportAnimatedCoverMp4: (String, Uri) -> Unit = { _, _ -> },
   onPlayQueueIndex: (Int) -> Unit,
@@ -315,8 +316,9 @@ fun NowPlayingScreen(
     ) {
       MeshGradientBackground(
         palette = meshPalette,
+        coverPath = activeAlbum?.staticCoverPath ?: track?.coverPath,
         audioEnergy = energyForMesh,
-        isDarkTheme = isDarkTheme,
+        isDarkTheme = isDarkTheme || activeTab == NowPlayingTab.LYRICS,
         isPlaying = playbackState.isPlaying,
         isVisible = true,
         targetFps = minOf(animQuality.targetFps,lyricConfig.fluidFps),
@@ -444,25 +446,11 @@ fun NowPlayingScreen(
               modifier = Modifier.weight(0.54f).fillMaxHeight().padding(top = 12.dp, bottom = 12.dp),
             ) {
               androidx.compose.runtime.key(track?.id) {
-                AppleMusicLyricsView(
-                  onManualSearchLyrics = { showManualSearchSheet = true },
-                lyrics = activeLyrics,
-                currentPositionMs = playbackState.positionMs,
-                trackOffsetMs = trackOffsetMs,
-                config = lyricConfig,
-                isDarkTheme = isDarkTheme,
-                trackTitle = track?.title ?: s.selectTrackTitle,
-                trackArtist = track?.artist ?: "",
-                onSeekToMs = onSeekToMs,
-                onShareSelectedLyrics = { lines -> shareLines = lines },
-                labels = lyricsLabels,
-                positionProvider = positionProvider,
-                isPlaying = playbackState.isPlaying,
-                seekSerial = lyricSeekSerial,
-                enableDepthBlur = !reducedEffects && animQuality.enableDepthBlur,
-                qualityTierScale = animQuality.qualityTierScale,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                )
+                PlayerLyricStage(activeLyrics,playbackState.positionMs,trackOffsetMs,lyricConfig,isDarkTheme,
+                    track?.title ?: s.selectTrackTitle,track?.artist.orEmpty(),{ lyricSeekSerial++;onSeekToMs(it) },
+                    { shareLines=it },lyricsLabels,positionProvider,playbackState.isPlaying,lyricSeekSerial,
+                    !reducedEffects && animQuality.enableDepthBlur,animQuality.qualityTierScale,
+                    reducedEffects,{showManualSearchSheet=true},Modifier.weight(1f).fillMaxWidth())
               }
               if (!focused) LyricsFloatingOverlayActions(
                 activeLyrics = activeLyrics,
@@ -472,19 +460,30 @@ fun NowPlayingScreen(
                 liquidCircleTint = liquidCircleTint,
                 liquidCircleRim = liquidCircleRim,
                 isDarkTheme = isDarkTheme,
-                onToggleTranslation = {
-                  val hasEmbeddedTranslation = activeLyrics?.lines?.any { !it.translation.isNullOrBlank() } == true
-                  if (hasEmbeddedTranslation) {
-                    onToggleShowTranslation()
-                  } else {
-                    onTranslateOrToggleLyrics()
-                  }
-                },
+                onToggleTranslation = onTranslateOrToggleLyrics,
                 onOpenLyricCustomization = onOpenLyricCustomization,
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
               )
             }
           }
+        } else if (activeTab == NowPlayingTab.LYRICS) {
+          PortraitLyricsPage(playbackState,activeAlbum?.staticCoverPath ?: track?.coverPath,isCurrentTrackFavorite,focused,
+            lyricConfig,positionProvider,{ lyricSeekSerial++; onSeekToMs(it) },onDismiss,{dragOffsetY=it},
+            ::handleToggleLyricsTab,{track?.id?.let(onToggleFavorite)},{showMoreMenuSheet=true},onSkipPrevious,onTogglePlayPause,
+            onSkipNext,{showSignalPathSheet=true},::handleToggleQueueTab,{showTrackInfo=true},actions={
+              Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+                LyricCircle(Icons.Rounded.Translate,s.translateLyricsAction,"lyrics_floating_translate_btn",{
+                  onTranslateOrToggleLyrics()
+                },lyricConfig.showTranslation && activeLyrics?.lines?.any { !it.translation.isNullOrBlank() } == true)
+                LyricCircle(Icons.Rounded.Mic,s.lyricCustomizationMenu,"lyrics_floating_sing_btn",onOpenLyricCustomization)
+              }
+            }) { layout ->
+              androidx.compose.runtime.key(track?.id) {
+                PlayerLyricStage(activeLyrics,playbackState.positionMs,trackOffsetMs,layout,true,track?.title.orEmpty(),track?.artist.orEmpty(),
+                  {lyricSeekSerial++; onSeekToMs(it)},{shareLines=it},lyricsLabels,positionProvider,playbackState.isPlaying,lyricSeekSerial,
+                  !reducedEffects && animQuality.enableDepthBlur,animQuality.qualityTierScale,reducedEffects,{showManualSearchSheet=true},Modifier.fillMaxSize())
+              }
+            }
         } else {
           // Handheld Portrait 1:1 Apple Music Locked Viewport
           Column(
@@ -625,51 +624,7 @@ fun NowPlayingScreen(
                     }
                   }
 
-                  NowPlayingTab.LYRICS -> {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                      androidx.compose.runtime.key(track?.id) {
-                        AppleMusicLyricsView(
-                          onManualSearchLyrics = { showManualSearchSheet = true },
-                        lyrics = activeLyrics,
-                        currentPositionMs = playbackState.positionMs,
-                        trackOffsetMs = trackOffsetMs,
-                        config = lyricConfig,
-                        isDarkTheme = isDarkTheme,
-                        trackTitle = track?.title ?: s.selectTrackTitle,
-                        trackArtist = track?.artist ?: "",
-                        onSeekToMs = onSeekToMs,
-                        onShareSelectedLyrics = { lines -> shareLines = lines },
-                        labels = lyricsLabels,
-                        positionProvider = positionProvider,
-                        isPlaying = playbackState.isPlaying,
-                        seekSerial = lyricSeekSerial,
-                        enableDepthBlur = !reducedEffects && animQuality.enableDepthBlur,
-                        qualityTierScale = animQuality.qualityTierScale,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        )
-                      }
-                      if (!focused) LyricsFloatingOverlayActions(
-                        activeLyrics = activeLyrics,
-                        showTranslation = lyricConfig.showTranslation,
-                        isTranslatingLyrics = isTranslatingLyrics,
-                        fg = fg,
-                        liquidCircleTint = liquidCircleTint,
-                        liquidCircleRim = liquidCircleRim,
-                        isDarkTheme = isDarkTheme,
-                        onToggleTranslation = {
-                          val hasEmbeddedTranslation = activeLyrics?.lines?.any { !it.translation.isNullOrBlank() } == true
-                          if (hasEmbeddedTranslation) {
-                            onToggleShowTranslation()
-                          } else {
-                            onTranslateOrToggleLyrics()
-                          }
-                        },
-                        onOpenLyricCustomization = onOpenLyricCustomization,
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
-                      )
-                    }
-                  }
-
+                  NowPlayingTab.LYRICS -> Unit // Dedicated portrait composition above.
                   NowPlayingTab.QUEUE -> {
                     PlayingNextQueueView(
                       playbackState = playbackState,
@@ -758,7 +713,7 @@ fun NowPlayingScreen(
             onToggleShowTransliteration = onToggleShowTransliteration,
             onTranslateLyricsWithAi = {
               selectTab(NowPlayingTab.LYRICS)
-              onTranslateOrToggleLyrics()
+              onRetranslateLyrics()
             },
             onToggleCoverStyle = onToggleCoverStyle,
             onOpenManualLyricSearch = { showManualSearchSheet = true },

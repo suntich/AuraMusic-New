@@ -220,6 +220,7 @@ class AuraAiEngine(private val context: Context) {
   suspend fun translateLyrics(
     trackId: String,
     parsed: ParsedLyrics,
+    forceRefresh: Boolean = false,
     targetLanguage: AppLanguage,
     strategy: TranslationStrategy,
     activeProfile: AiProviderProfile?,
@@ -227,11 +228,11 @@ class AuraAiEngine(private val context: Context) {
     withContext(Dispatchers.IO) {
       runCatching {
         val cacheFile = File(cacheDir, "${sanitizeFileName(trackId)}_${targetLanguage.code}.json")
-        if (cacheFile.exists()) {
+        if (!forceRefresh && cacheFile.exists()) {
           val cached =
             runCatching { json.decodeFromString<CachedTranslationPayload>(cacheFile.readText()) }.getOrNull()
           if (cached != null && cached.lines.isNotEmpty()) {
-            val merged = applyTranslatedLines(parsed.lines, cached.lines)
+            val merged = applyTranslatedLines(parsed.lines, cached.lines, targetLanguage.code)
             return@runCatching LyricTranslationOutcome(
               parsedLyrics = parsed.copy(lines = merged),
               usedEngineLabel = "${cached.engineLabel} (Cache)",
@@ -269,6 +270,7 @@ class AuraAiEngine(private val context: Context) {
           usedLabel = "ML Kit Offline"
         }
 
+        require(translatedMap.isNotEmpty()) { "No translated lines returned" }
         if (translatedMap.isNotEmpty()) {
           runCatching {
             val payload =
@@ -283,7 +285,7 @@ class AuraAiEngine(private val context: Context) {
         }
 
         LyricTranslationOutcome(
-          parsedLyrics = parsed.copy(lines = applyTranslatedLines(parsed.lines, translatedMap)),
+          parsedLyrics = parsed.copy(lines = applyTranslatedLines(parsed.lines, translatedMap, targetLanguage.code)),
           usedEngineLabel = usedLabel,
         )
       }
@@ -292,10 +294,11 @@ class AuraAiEngine(private val context: Context) {
   private fun applyTranslatedLines(
     original: List<LyricLine>,
     translated: Map<Int, String>,
+    language: String,
   ): List<LyricLine> =
     original.mapIndexed { idx, line ->
       val t = translated[idx]
-      if (!t.isNullOrBlank()) line.copy(translation = t) else line
+      if (!t.isNullOrBlank()) line.copy(translation = t, translations = line.translations + (language to t)) else line
     }
 
   private fun translateViaLlm(

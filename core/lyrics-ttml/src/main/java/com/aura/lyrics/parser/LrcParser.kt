@@ -58,7 +58,7 @@ object LrcParser {
       val content = trimmed.substring(lastEnd).trim()
       for (m in matches) {
         val ts = parseTimestamp(m.groupValues[1], m.groupValues[2], m.groupValues.getOrNull(3) ?: "")
-        rawEntries.add((ts + globalOffsetMs).coerceAtLeast(0L) to content)
+        rawEntries.add(addTime(ts,globalOffsetMs).coerceAtLeast(0L) to content)
       }
     }
 
@@ -91,20 +91,26 @@ object LrcParser {
     val timestamps = grouped.keys.toList()
     val parsedLines =
       timestamps.mapIndexed { idx, startMs ->
-        val nextStart = timestamps.getOrNull(idx + 1) ?: (startMs + 4500L)
+        val nextStart = timestamps.getOrNull(idx + 1) ?: addTime(startMs,4500L)
         val bodies = grouped[startMs].orEmpty()
         val primaryRaw = decodeHtmlEntities(bodies.firstOrNull().orEmpty())
-        val translation = bodies.getOrNull(1)?.let { decodeHtmlEntities(stripWordTags(it)) }
+        val extras = bodies.drop(1).map { decodeHtmlEntities(stripWordTags(it)).trim() }.filter(String::isNotEmpty).distinct()
+        // Untagged bilingual LRC is ambiguous. If both a Chinese rendering and
+        // a Latin reading are present, do not let file order select the reading.
+        val translation = extras.firstOrNull { text -> text.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN } } ?: extras.firstOrNull()
+        val reading = extras.firstOrNull { it != translation && it.any(Char::isLetter) && it.filter(Char::isLetter).all { ch -> Character.UnicodeScript.of(ch.code) == Character.UnicodeScript.LATIN } }
 
-        val (cleanText, syllables) = parseEnhancedSyllables(primaryRaw, startMs, nextStart)
+        val (cleanText, syllables) = parseEnhancedSyllables(primaryRaw, startMs, nextStart,globalOffsetMs)
 
         LyricLine(
           id = "lrc-$idx",
           startMs = startMs,
-          endMs = nextStart.coerceAtLeast(startMs + 250L),
+          endMs = nextStart.coerceAtLeast(startMs),
+          timedWords = wordTagRegex.containsMatchIn(primaryRaw),
           text = cleanText,
           syllables = syllables,
           translation = translation,
+          transliteration = reading,
         )
       }
 
@@ -137,11 +143,11 @@ object LrcParser {
     val merged =
       parsed.lines.map { line ->
         val matchedTrans =
-          line.translation ?: findNearestLineText(transLines, line.startMs)
+          findNearestLineText(transLines, line.startMs) ?: line.translation
         val matchedRoma =
-          line.transliteration ?: findNearestLineText(romaLines, line.startMs)
+          findNearestLineText(romaLines, line.startMs) ?: line.transliteration
         line.copy(
-          translation = matchedTrans?.takeIf { it.isNotBlank() },
+          translation = matchedTrans?.takeIf { it.isNotBlank() && !it.trim().equals(matchedRoma?.trim(), ignoreCase = true) },
           transliteration = matchedRoma?.takeIf { it.isNotBlank() },
         )
       }
@@ -161,9 +167,9 @@ object LrcParser {
       val trimmed = line.trim()
       if (trimmed.isEmpty() || trimmed.startsWith("{")) continue
       val m = yrcLineRegex.find(trimmed) ?: continue
-      val lineStart = (m.groupValues[1].toLongOrNull() ?: 0L) + globalOffsetMs
-      val lineDur = m.groupValues[2].toLongOrNull() ?: 3000L
-      val lineEnd = (lineStart + lineDur).coerceAtLeast(lineStart + 250L)
+      val lineStart = addTime(m.groupValues[1].toLongOrNull() ?: continue, globalOffsetMs)
+      val lineDur = m.groupValues[2].toLongOrNull() ?: continue
+      val lineEnd = addTime(lineStart,lineDur).coerceAtLeast(0)
       val body = m.groupValues[3]
 
       val wordMatches = yrcWordRegex.findAll(body).toList()
@@ -186,8 +192,8 @@ object LrcParser {
       val textBuilder = StringBuilder()
       for (i in wordMatches.indices) {
         val wm = wordMatches[i]
-        val wStart = (wm.groupValues[1].toLongOrNull() ?: lineStart) + globalOffsetMs
-        val wDur = (wm.groupValues[2].toLongOrNull() ?: 120L).coerceAtLeast(50L)
+        val wStart = addTime(wm.groupValues[1].toLongOrNull() ?: continue,globalOffsetMs)
+        val wDur = wm.groupValues[2].toLongOrNull() ?: continue
         val txtStart = wm.range.last + 1
         val txtEnd = wordMatches.getOrNull(i + 1)?.range?.first ?: body.length
         val chunk = decodeHtmlEntities(body.substring(txtStart, txtEnd))
@@ -197,32 +203,34 @@ object LrcParser {
             LyricSyllable(
               text = chunk,
               startMs = wStart.coerceAtLeast(0L),
-              endMs = (wStart + wDur).coerceAtLeast(wStart + 60L),
+              endMs = addTime(wStart,wDur).coerceAtLeast(0),
             )
           )
         }
       }
 
-      val fullText = textBuilder.toString().trim()
+      val fullText = textBuilder.toString()
       if (fullText.isNotEmpty()) {
         results.add(
           LyricLine(
             id = "yrc-${idx++}",
             startMs = lineStart.coerceAtLeast(0L),
             endMs = lineEnd,
+            timedWords = syllables.isNotEmpty(),
             text = fullText,
             syllables = syllables,
           )
         )
       }
     }
-    return results
+    return results.sortedBy { it.startMs }
   }
 
   private fun parseEnhancedSyllables(
     raw: String,
     lineStartMs: Long,
     lineEndMs: Long,
+    offsetMs:Long,
   ): Pair<String, List<LyricSyllable>> {
     val wordMatches = wordTagRegex.findAll(raw).toList()
     if (wordMatches.isEmpty()) {
@@ -241,18 +249,18 @@ object LrcParser {
         wordMatches.first().groupValues[2],
         wordMatches.first().groupValues.getOrNull(3) ?: "",
       )
-      syllables.add(LyricSyllable(prefix, lineStartMs, firstStart.coerceAtLeast(lineStartMs + 50L)))
+      syllables.add(LyricSyllable(prefix, lineStartMs, addTime(firstStart,offsetMs).coerceAtLeast(lineStartMs)))
     }
 
     for (i in wordMatches.indices) {
       val m = wordMatches[i]
-      val start = parseTimestamp(m.groupValues[1], m.groupValues[2], m.groupValues.getOrNull(3) ?: "")
+      val start = addTime(parseTimestamp(m.groupValues[1], m.groupValues[2], m.groupValues.getOrNull(3) ?: ""),offsetMs).coerceAtLeast(0)
       val textStart = m.range.last + 1
       val textEnd = wordMatches.getOrNull(i + 1)?.range?.first ?: raw.length
       val chunk = raw.substring(textStart, textEnd)
       val end =
         wordMatches.getOrNull(i + 1)?.let { next ->
-          parseTimestamp(next.groupValues[1], next.groupValues[2], next.groupValues.getOrNull(3) ?: "")
+          addTime(parseTimestamp(next.groupValues[1], next.groupValues[2], next.groupValues.getOrNull(3) ?: ""),offsetMs)
         } ?: lineEndMs
 
       if (chunk.isNotEmpty()) {
@@ -261,7 +269,7 @@ object LrcParser {
           LyricSyllable(
             text = chunk,
             startMs = start,
-            endMs = end.coerceAtLeast(start + 60L),
+            endMs = end.coerceAtLeast(start),
           )
         )
       }
@@ -269,6 +277,8 @@ object LrcParser {
 
     return cleanBuilder.toString() to syllables
   }
+
+  private fun addTime(a:Long,b:Long):Long = when { b>0 && a>Long.MAX_VALUE-b -> Long.MAX_VALUE; b<0 && a<Long.MIN_VALUE-b -> Long.MIN_VALUE; else -> a+b }
 
   private fun stripWordTags(raw: String): String = wordTagRegex.replace(raw, "").trim()
 

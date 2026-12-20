@@ -1,0 +1,7 @@
+<resources>
+<string name="np_selection_tools">歌詞の選択と共有</string>
+<string name="np_return_renderer">同期歌詞に戻る</string>
+<string name="lyric_seek">再生位置</string>
+<string name="lyric_volume">メディア音量</string>
+<string name="lyric_retranslate">原文から再翻訳</string>
+</resources>

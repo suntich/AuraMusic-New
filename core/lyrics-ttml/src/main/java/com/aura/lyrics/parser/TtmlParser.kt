@@ -102,6 +102,15 @@ object TtmlParser {
           if(kind=="transliteration") entry.descendants().forEach { span -> parseTime(span.attr("begin"),rate)?.let { phonetics[it]=span.textContent } }
         }
         walk(p,words,start,end)
+        // Some providers export phonetic tracks under <translation> with a
+        // BCP-47 script subtag (ja-Latn / zh-Latn-pinyin / ko-Latn).
+        for ((lang, value) in trans.toMap()) {
+          val tags = lang.split('-')
+          if (tags.first().lowercase() in setOf("zh", "ja", "ko") && tags.any { it.equals("Latn", true) }) {
+            roman.putIfAbsent(lang, value)
+            trans.remove(lang)
+          } else if (roman.values.any { it.trim().equals(value.trim(), true) }) trans.remove(lang)
+        }
         val text=words.joinToString(""){it.text}.trim(); if(text.isEmpty() && bg.isEmpty()) return@mapIndexedNotNull null
         val agent=p.inherited("agent"); val isWord=timing.equals("Word",true) || (timing==null && timed)
         LyricLine(p.attr("key") ?: "L$number",start,end,text,words.map { it.copy(romanWord=phonetics[it.startMs] ?: it.romanWord) },trans.values.firstOrNull(),roman.values.firstOrNull(),

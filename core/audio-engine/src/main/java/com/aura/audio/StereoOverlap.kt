@@ -85,13 +85,25 @@ internal object StereoOverlap {
       val hpA=StereoBiquadFilter(2); val hpB=StereoBiquadFilter(2); val block=ByteBuffer.allocate(8192).order(ByteOrder.LITTLE_ENDIAN)
       val sweep=if(plan.keyCompatible) 200 else 300
       val shaped=plan.strategy!=AutoMixTransitionStrategy.SHORT_CROSSFADE
+      // Run each filter continuously and blend its output. Switching filter state
+      // abruptly at the midpoint previously caused a low-frequency discontinuity.
+      hpA.configure(BiquadMode.HIGH_PASS,out.rate,sweep.toDouble())
+      hpB.configure(BiquadMode.HIGH_PASS,out.rate,sweep.toDouble())
+      val limiter=StereoPeakGuard(out.rate)
+      val pair=DoubleArray(2)
       for(i in 0 until size step 2) {
-        if(i%4096==0) { currentCoroutineContext().ensureActive(); if(SystemClock.elapsedRealtime()>end) return null
-          val t=i.toDouble()/size; hpA.configure(BiquadMode.HIGH_PASS,out.rate,25.0+sweep*t); hpB.configure(BiquadMode.HIGH_PASS,out.rate,30.0+sweep*(1-t)) }
-        val t=i.toDouble()/size; val ga=rgA*cos(t*PI/2); val gb=rgB*sin(t*PI/2)
-        for(c in 0..1) { var x=out.data[i+c]/32768f; var y=stretched[i+c]/32768f
-          if(shaped) { if(t>=.5) x=hpA.processSample(c,x) else y=hpB.processSample(c,y) }
-          block.putShort(((x*ga+y*gb)*32767).roundToInt().coerceIn(-32768,32767).toShort()) }
+        if(i%4096==0) { currentCoroutineContext().ensureActive(); if(SystemClock.elapsedRealtime()>end) return null }
+        val t=i.toDouble()/(size-2).coerceAtLeast(1)
+        val bassSwap=t*t*(3-2*t)
+        val ga=rgA*cos(t*PI/2); val gb=rgB*sin(t*PI/2)
+        for(c in 0..1) {
+          val x=out.data[i+c]/32768f; val y=stretched[i+c]/32768f
+          val aMix=if(shaped) x+(hpA.processSample(c,x)-x)*bassSwap else x.toDouble()
+          val bMix=if(shaped) y+(hpB.processSample(c,y)-y)*(1-bassSwap) else y.toDouble()
+          pair[c]=aMix*ga+bMix*gb
+        }
+        val g=limiter.gain(pair[0],pair[1])
+        for(c in 0..1) block.putShort((pair[c]*g*32767).roundToInt().coerceIn(-32768,32767).toShort())
         if(!block.hasRemaining()) { stream.write(block.array()); block.clear() }
       }; stream.write(block.array(),0,block.position())
     }; complete=true; return Clip(file,start,plan,a.id,b.id)

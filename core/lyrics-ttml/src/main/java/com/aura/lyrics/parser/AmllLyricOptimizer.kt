@@ -162,22 +162,27 @@ object AmllLyricOptimizer {
     }
 
     val units = mutableListOf<LyricWrapUnit>()
+    // Some taggers split a decomposed accent or a variation selector into its
+    // own timestamp. Keep the complete grapheme with its starting syllable.
+    val text = raw.joinToString("") { it.text }
+    val clusters = java.text.BreakIterator.getCharacterInstance(java.util.Locale.ROOT).apply { setText(text) }
+    var offset = 0
     for (syl in raw) {
+      val from = if (clusters.isBoundary(offset)) offset else clusters.following(offset)
+      offset += syl.text.length
+      val until = if (clusters.isBoundary(offset)) offset else clusters.following(offset)
+      if (from >= until) continue
       val sStart = syl.startMs.coerceAtLeast(0L)
       val sEnd = syl.endMs.coerceAtLeast(sStart + 1L)
       // Split token if it mixes spaces or contains multi-character CJK block with single timestamp
-      val parts = splitTokenPreservingWhitespace(syl.text)
-      val totalLen = parts.sumOf { it.length }.coerceAtLeast(1)
-      var cursor = 0
+      val parts = splitTokenPreservingWhitespace(text.substring(from, until))
+      // Wrapping boundaries are not timing boundaries. A multi-character Chinese word
+      // supplied as one timed span must pulse as one word, even if it wraps.
       parts.forEach { p ->
-        val pFracStart = cursor.toFloat() / totalLen.toFloat()
-        val pFracEnd = (cursor + p.length).toFloat() / totalLen.toFloat()
-        cursor += p.length
-        val span = (sEnd - sStart).coerceAtLeast(1L)
-        val uStart = sStart + (span * pFracStart).toLong()
-        val uEnd = (sStart + (span * pFracEnd).toLong()).coerceAtLeast(uStart + 1L)
+        val uStart = sStart
+        val uEnd = sEnd
         val isSpaceOrPunct = p.isBlank() || (p.length == 1 && isBreakPunctuation(p[0]))
-        val hasCjk = p.any { isCjkChar(it) }
+        val hasCjk = isCjkCodePoint(p.codePointAt(0))
         units.add(
           LyricWrapUnit(
             text = p,
@@ -208,7 +213,7 @@ object AmllLyricOptimizer {
         startMs = uStart,
         endMs = uEnd,
         isBreakPreferred = p.isBlank() || (p.length == 1 && isBreakPunctuation(p[0])),
-        isCjkUnit = p.any { isCjkChar(it) },
+        isCjkUnit = isCjkCodePoint(p.codePointAt(0)),
       )
     }
   }
@@ -225,31 +230,24 @@ object AmllLyricOptimizer {
       }
     }
 
-    var i = 0
-    while (i < token.length) {
-      val ch = token[i]
+    val boundaries = java.text.BreakIterator.getCharacterInstance(java.util.Locale.ROOT)
+    boundaries.setText(token)
+    var start = boundaries.first()
+    var end = boundaries.next()
+    while (end != java.text.BreakIterator.DONE) {
+      val cluster = token.substring(start, end)
       when {
-        ch.isWhitespace() -> {
+        cluster.isBlank() || isCjkCodePoint(cluster.codePointAt(0)) -> {
           flushBuf()
-          val spaceStart = i
-          while (i < token.length && token[i].isWhitespace()) i++
-          result.add(token.substring(spaceStart, i))
-        }
-        isCjkChar(ch) -> {
-          flushBuf()
-          result.add(ch.toString())
-          i++
-        }
-        isBreakPunctuation(ch) && buf.isNotEmpty() -> {
-          buf.append(ch)
-          flushBuf()
-          i++
+          result.add(cluster)
         }
         else -> {
-          buf.append(ch)
-          i++
+          buf.append(cluster)
+          if (cluster.length == 1 && isBreakPunctuation(cluster[0])) flushBuf()
         }
       }
+      start = end
+      end = boundaries.next()
     }
     flushBuf()
     return result
@@ -342,8 +340,9 @@ object AmllLyricOptimizer {
       val endIdx = nextBreak[idx].coerceIn(idx + 1, n)
       val slice = units.subList(idx, endIdx)
       val trimmed =
-        if (slice.last().text.isBlank() && slice.size > 1) slice.dropLast(1) else slice
-      val text = trimmed.joinToString("") { it.text }.trimStart()
+        slice.dropWhile { it.text.isBlank() }.dropLastWhile { it.text.isBlank() }
+      if (trimmed.isEmpty()) { idx = endIdx; continue }
+      val text = trimmed.joinToString("") { it.text }
       val rStart = trimmed.minOf { it.startMs }
       val rEnd = trimmed.maxOf { it.endMs }
       if (text.isNotEmpty()) {
@@ -365,12 +364,10 @@ object AmllLyricOptimizer {
       else textMeasurer.measure(text = text, style = textStyle, softWrap = false).size.width.toFloat()
     }
 
-  private fun isCjkChar(ch: Char): Boolean {
-    val code = ch.code
-    return (code in 0x4E00..0x9FFF) ||
-      (code in 0x3400..0x4DBF) ||
-      (code in 0x3040..0x30FF) ||
-      (code in 0xAC00..0xD7AF)
+  private fun isCjkCodePoint(code:Int): Boolean = when (Character.UnicodeScript.of(code)) {
+    Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA,
+    Character.UnicodeScript.KATAKANA, Character.UnicodeScript.HANGUL -> true
+    else -> false
   }
 
   private fun isBreakPunctuation(ch: Char): Boolean =

@@ -740,7 +740,8 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
             onFetchLyricsWithLyrico = viewModel::forceFetchLyricsWithLyrico,
             onSearchLyricsManually = viewModel::searchLyricsManually,
             onApplyManualLyricCandidate = viewModel::applyManualLyricCandidate,
-            onTranslateOrToggleLyrics = viewModel::translateOrToggleActiveLyrics,
+            onTranslateOrToggleLyrics = { viewModel.translateOrToggleActiveLyrics() },
+            onRetranslateLyrics = { viewModel.translateOrToggleActiveLyrics(forceRefresh = true) },
             onRefreshAnimatedCover = viewModel::refreshAnimatedCoverForAlbum,
             onImportAnimatedCoverMp4 = viewModel::importLocalAnimatedCoverForAlbum,
             onPlayQueueIndex = { idx ->
