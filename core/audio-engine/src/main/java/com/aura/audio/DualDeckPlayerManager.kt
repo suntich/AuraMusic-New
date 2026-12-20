@@ -300,7 +300,10 @@ class DualDeckPlayerManager(private val context: Context) {
     _state.value = _state.value.copy(protectSameAlbumGapless = enabled)
   }
 
+  private val backStack = PreviousTrackNavigator()
+
   fun toggleShuffle() {
+    backStack.clear()
     abortPendingMix()
     _state.value = _state.value.copy(isShuffleEnabled = !_state.value.isShuffleEnabled)
   }
@@ -347,7 +350,13 @@ class DualDeckPlayerManager(private val context: Context) {
   }
 
   fun playQueue(tracks: List<PlayableTrack>, startIndex: Int = 0) {
+    backStack.clear()
+    startQueueItem(tracks,startIndex)
+  }
+
+  private fun startQueueItem(tracks: List<PlayableTrack>, startIndex: Int) {
     if (tracks.isEmpty()) return
+    pendingSeekTargetMs = -1L
     val idx = startIndex.coerceIn(tracks.indices)
     cancelOngoingTransition()
     retriedStreamTrackIds.clear()
@@ -450,7 +459,8 @@ class DualDeckPlayerManager(private val context: Context) {
       return
     }
     val nextIdx = computeNextIndex(st)
-    playQueue(st.queue, nextIdx)
+    if (st.isShuffleEnabled && nextIdx != st.currentIndex) st.currentTrack?.let { backStack.record(st.currentIndex,it.id) }
+    startQueueItem(st.queue, nextIdx)
   }
 
   private fun computeNextIndex(st: PlayerPlaybackState): Int {
@@ -467,13 +477,8 @@ class DualDeckPlayerManager(private val context: Context) {
 
   fun skipPrevious() {
     val st = _state.value
-    if (st.queue.isEmpty()) return
-    if (activePlayer.currentPosition > 3500L) {
-      seekTo(0L)
-      return
-    }
-    val prevIdx = if (st.currentIndex - 1 < 0) st.queue.lastIndex else st.currentIndex - 1
-    playQueue(st.queue, prevIdx)
+    val index = backStack.previous(st.queue,st.currentIndex,st.isShuffleEnabled) ?: return
+    startQueueItem(st.queue,index)
   }
 
   fun clearPlaybackError() {
@@ -823,7 +828,7 @@ class DualDeckPlayerManager(private val context: Context) {
       if (now-powerCheckedAt >= 2000L) { powerLimited=com.aura.automix.LibraryAnalysisScheduler.conservePower(context); powerCheckedAt=now }
       val economy=powerLimited
       val previewPlan = AutoMixPlanner.plan(curTrack,nextTrack,AudioFeatureStore.get(curTrack.id),AudioFeatureStore.get(nextTrack.id),
-        st.transitionMode,st.crossfadeSeconds,st.protectSameAlbumGapless,remainingMs,st.mixStretch,st.mixMin,st.mixMax,
+        st.transitionMode,st.crossfadeSeconds,st.protectSameAlbumGapless,durMs,st.mixStretch,st.mixMin,st.mixMax,
         economy)
       if (!economy && remainingMs in (previewPlan.durationMs+1500)..30_000L && st.playbackSpeed==1f &&
         previewPlan.strategy!=AutoMixTransitionStrategy.GAPLESS && listOf(curTrack,nextTrack).all { Uri.parse(it.uriString).scheme in listOf("file","content") }) preRender(curTrack,nextTrack,previewPlan)
@@ -831,7 +836,7 @@ class DualDeckPlayerManager(private val context: Context) {
       if (previewPlan.strategy != AutoMixTransitionStrategy.GAPLESS && remainingMs <= previewPlan.durationMs) {
         isTransitionScheduledForTrackId = curTrack.id
         val clip=rendered
-        if (!economy && clip!=null && clip.from==curTrack.id && clip.to==nextTrack.id && clip.plan.strategy==previewPlan.strategy &&
+        if (!economy && clip!=null && clip.from==curTrack.id && clip.to==nextTrack.id && clip.plan==previewPlan &&
           abs(clip.startMs-posMs)<250 && standbyPlayer.playbackState==Player.STATE_READY) playOverlap(clip,nextTrack,nextIdx)
         else {
           discardRender()
@@ -935,19 +940,25 @@ class DualDeckPlayerManager(private val context: Context) {
             )
           refreshSignalPath()
 
-          val steps = 30
-          val stepMs = (minOf(plan.durationMs,(outPlayer.duration-outPlayer.currentPosition).coerceAtLeast(0L)) / steps).coerceAtLeast(1L)
-          for (s in 1..steps) {
-            val t = s.toFloat() / steps.toFloat()
-            inProc.gain = kotlin.math.sin(t * Math.PI * 0.5).toFloat()
-            outProc.gain = kotlin.math.cos(t * Math.PI * 0.5).toFloat()
-            delay(stepMs)
+          // Elapsed-time envelope: scheduler jitter no longer extends a fade and
+          // 2x playback does not leave the next song muted after the outgoing EOF.
+          val mediaLeft = (outPlayer.duration-outPlayer.currentPosition).takeIf { outPlayer.duration>0 } ?: plan.durationMs
+          val fadeMs = (minOf(plan.durationMs,mediaLeft.coerceAtLeast(0L)) / outPlayer.playbackParameters.speed.coerceAtLeast(.1f)).toLong()
+          val began = android.os.SystemClock.elapsedRealtime()
+          while (true) {
+            val elapsed = android.os.SystemClock.elapsedRealtime()-began
+            val t = if(fadeMs<=0) 1.0 else (elapsed.toDouble()/fadeMs).coerceIn(0.0,1.0)
+            inProc.gain = kotlin.math.sin(t * Math.PI * .5).toFloat()
+            outProc.gain = kotlin.math.cos(t * Math.PI * .5).toFloat()
+            if(t>=1.0) break
+            delay(minOf(20L,(fadeMs-elapsed).coerceAtLeast(1)))
           }
 
           outPlayer.stop()
           outPlayer.clearMediaItems()
           outProc.gain = 1.0f
           activeIsA = !activeIsA
+          onActivePlayerChanged?.invoke(activePlayer)
 
           _state.value =
             _state.value.copy(

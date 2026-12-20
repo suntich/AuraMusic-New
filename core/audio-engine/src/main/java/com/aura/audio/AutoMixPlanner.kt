@@ -101,20 +101,34 @@ object AutoMixPlanner {
     }
     val phrase = a!=null && b!=null && a.tailConfidence>=.55 && b.confidence>=.55 && a.tailDownbeats.isNotEmpty() &&
       b.downbeatIndices.any { it in b.beatTimestampsMs.indices } && delta!=null && abs(delta)<=stretchPercent.coerceIn(0,4)+1e-8
-    val wanted = if(phrase) (16*60_000/a.tailBpm).toLong().coerceIn(lo,hi) else fade
-    val anchors = if(phrase) a.tailDownbeats else a?.tailBeats.orEmpty()
-    val duration = anchors.asSequence().map { curTrack.durationMs-it }.filter { it in lo..minOf(hi,safeRemaining) }
-      .minByOrNull { abs(it-wanted) } ?: wanted
-    val cue = b?.let { f ->
-      val candidates = if(phrase) f.downbeatIndices.mapNotNull { f.beatTimestampsMs.getOrNull(it) } else f.beatTimestampsMs
-      val intro = chooseNonClashingCueMs(f,6000)
-      candidates.filter { it in 0L..minOf(6000L,(nextTrack.durationMs-hi).coerceAtLeast(0L)) }.minByOrNull { abs(it-intro) }
-    }
-    val matched = phrase && cue != null && duration <= safeRemaining && anchors.any { curTrack.durationMs-it == duration }
-    val reason = if(matched) null else "Uncertain grid or stretch limit"
+    // Search paired exit/entry anchors. Keep the opening vocal intact, then
+    // prefer less vocal exposure and a musical window close to the user's range.
     val compatible = a!=null && b!=null && CamelotWheel.isHarmonicCompatible(a.camelotKey,b.camelotKey)
+    val wanted = if(phrase) ((if(compatible) 16 else 8)*60_000/a.tailBpm).toLong().coerceIn(lo,hi) else fade
+    val anchors = if(phrase) a.tailDownbeats else a?.tailBeats.orEmpty()
+    val durations = anchors.asSequence().filter { it >= 0 }.map { curTrack.durationMs-it }
+      .filter { it in lo..minOf(hi,safeRemaining) }.distinct().take(32).toList()
+    val entries = when {
+      b==null -> emptyList()
+      phrase -> b.downbeatIndices.mapNotNull { b.beatTimestampsMs.getOrNull(it) }
+      else -> b.beatTimestampsMs
+    }.asSequence().filter { it in 0..6000L }.distinct().take(32).toList()
+    val firstVoice = b?.vocalIntervals?.filter { it.endMs > it.startMs }?.minOfOrNull { it.startMs }
+    var duration = fade
+    var cue = 0L
+    var best = Double.POSITIVE_INFINITY
+    for (length in durations.ifEmpty { listOf(fade) }) for (entry in entries) {
+      val mediaLength = kotlin.math.ceil(length * (if(phrase) ratio!! else 1.0)).toLong()
+      if (nextTrack.durationMs > 0 && entry+mediaLength > nextTrack.durationMs) continue
+      if (firstVoice!=null && entry>firstVoice) continue
+      val vocals=b?.vocalIntervals.orEmpty().sumOf { v -> (minOf(entry+mediaLength,v.endMs)-maxOf(entry,v.startMs)).coerceAtLeast(0) }
+      val score=abs(length-wanted) + .35*abs(entry-(b?.introCueMs ?: 0L)) + 1.5*vocals
+      if(score<best) { best=score; duration=length; cue=entry }
+    }
+    val matched = phrase && best.isFinite() && duration in durations
+    val reason = if(matched) null else "Uncertain grid or stretch limit"
     return AutoMixPlan(if(matched) AutoMixTransitionStrategy.PHRASE_BEAT_MATCH else AutoMixTransitionStrategy.FILTERED_FADE,
-      duration.coerceIn(0L,safeRemaining),cue ?: 0L,if(matched) ratio.toFloat().coerceIn(.96f,1.04f) else 1f,
+      duration.coerceIn(0L,safeRemaining),cue,if(matched) ratio.toFloat().coerceIn(.96f,1.04f) else 1f,
       a?.tailBpm ?: b?.bpm, compatible, statusLabel=if(matched) "T1 · phrase" else "T2 · EQ",downgradeReason=reason,
       confidence=if(matched) minOf(a.tailConfidence,b.confidence) else maxOf(a?.tailConfidence ?: 0.0,b?.confidence ?: 0.0),deltaPercent=delta)
 
