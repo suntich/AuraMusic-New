@@ -76,16 +76,20 @@ import com.aura.lyrics.ui.LyricsUiLabels
           LaunchedEffect(state, position, playing) { if (!playing) state.update(now(), false) }
           val ink = if (dark) Color.White else Color.Black
           AMLLPlayer(state, Modifier.weight(1f).fillMaxWidth(), style = AMLLStyle(
+            horizontalPadding = 0.dp, alignAnchor = dev.yaqmc.amll.ui.AMLLAlignAnchor.Top,
+            lyricFontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
             activeColor = ink, inactiveColor = ink.copy(alpha = .4f), secondaryActiveColor = ink.copy(alpha = .3f),
             secondaryInactiveColor = ink.copy(alpha = .3f), lineFontSize = config.fontSizeSp.sp,
             secondaryFontSize = (config.fontSizeSp * config.subLineScale).sp,
             enableSpring = config.springScroll && !reducedMotion, enableScale = !reducedMotion,
             enableWordEmphasis = !reducedMotion && quality >= 1f, enableBlur = blur && !reducedMotion,
             hidePassedLines = config.hidePassedLines, alignPosition = config.alignPosition,
-            wordFadeWidthEm = config.wordFadeWidth), onLineClick = { seek((it.startTimeMs - offset).coerceAtLeast(0L)) })
+            wordFadeWidthEm = config.wordFadeWidth), onLineClick = { seek((it.startTimeMs - offset).coerceAtLeast(0L)) }, bottomLine = {
+              TextButton(onClick={selecting=true}) { Text(stringResource(R.string.np_selection_tools)) }
+            })
         }
       }
-      Row {
+      if (selecting || lyrics?.isSynced != true) Row {
         TextButton(onClick = { selecting = !selecting; selected.clear() }) {
           Text(if (selecting) labels.cancelSelection else stringResource(R.string.np_selection_tools))
         }
