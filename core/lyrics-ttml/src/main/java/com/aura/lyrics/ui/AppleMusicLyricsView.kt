@@ -54,7 +54,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RenderEffect as ComposeRenderEffect
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -626,28 +625,21 @@ fun AppleMusicLyricsView(
                         line = line,
                         positionProvider = effectivePosProvider,
                         baseFg = baseFg,
-                        textStyle = mainStyle,
+                        textStyle = mainStyle.copy(fontWeight = FontWeight.Bold),
                         fadeWidth = config.wordFadeWidth,
                       )
                     } else {
                       Text(
                         text = line.text,
-                        style =
-                          if (isActive && isSynced) {
-                            mainStyle.copy(
-                              fontWeight = FontWeight.Bold,
-                              shadow = Shadow(color = baseFg.copy(alpha = 0.30f), blurRadius = 16f),
-                            )
-                          } else {
-                            mainStyle.copy(fontWeight = FontWeight.Bold)
-                          },
+                        modifier = Modifier.fillMaxWidth(),
+                        style = mainStyle.copy(fontWeight = FontWeight.Bold),
                         color = if (isActive) baseFg else baseFg.copy(alpha = 0.86f),
                       )
                     }
 
                     if (!line.backingText.isNullOrBlank()) {
                       val bgStyle=mainStyle.copy(fontSize=(clampedFontSize*.67f).sp,lineHeight=(clampedFontSize*.88f).sp,fontWeight=FontWeight.Medium)
-                      if(line.backingVocals.isNotEmpty() && line.timedWords!=false) SyllableProgressLine(
+                      if(isActive && isSynced && line.backingVocals.isNotEmpty() && line.timedWords!=false) SyllableProgressLine(
                         line.copy(id="${line.id}-bg",text=line.backingText,syllables=line.backingVocals),effectivePosProvider,
                         baseFg.copy(alpha=.78f),bgStyle,config.wordFadeWidth)
                       else Text(line.backingText,style=bgStyle,color=baseFg.copy(alpha=.67f))

@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.Density
 import androidx.test.platform.app.InstrumentationRegistry
@@ -48,4 +49,31 @@ class LyricVisualTest {
       File(dir,"lyrics-${if(mode) "dark" else "light"}-130.png").outputStream().use { check(bmp.compress(Bitmap.CompressFormat.PNG,100,it)) }
     }
   }
+  @Test fun mixedScriptInkChangesBrightnessWithoutMovingGlyphs() {
+    val time=mutableLongStateOf(100L)
+    val lyric="Cafe\u0301 城堡 مرحبا"
+    val parsed=TtmlParser.parse("""<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="0s" end="6s"><span begin="1s" end="2s">Café </span><span begin="2s" end="3s">城堡 </span><span begin="3s" end="4s">مرحبا</span></p></div></body></tt>""")
+    ui.setContent {
+      Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
+        AppleMusicLyricsView(parsed,time.longValue,0L,LyricCustomizationConfig(),true,"","",onSeekToMs={},
+          onShareSelectedLyrics={},isPlaying=false,enableDepthBlur=false)
+      }
+    }
+    val node=ui.onNodeWithText(lyric,useUnmergedTree=true)
+    fun capture(t:Long):Bitmap {
+      ui.runOnIdle { time.longValue=t }; ui.waitForIdle()
+      return node.captureToImage().asAndroidBitmap()
+    }
+    val before=capture(100); val after=capture(4500); val rewind=capture(100)
+    check(before.width==after.width && before.height==after.height)
+    var brighter=0
+    for(y in 0 until before.height) for(x in 0 until before.width) {
+      val a=before.getPixel(x,y); val b=after.getPixel(x,y)
+      check(a==rewind.getPixel(x,y))
+      if(android.graphics.Color.red(b)>android.graphics.Color.red(a)+8) brighter++
+      if(a==android.graphics.Color.BLACK) check(android.graphics.Color.red(b)<8)
+    }
+    check(brighter>0)
+  }
+
 }
