@@ -191,8 +191,13 @@ data class ChatMessageEntity(
   val createdAtMs: Long = System.currentTimeMillis(),
 )
 
+data class ArtistIndexRow(val id:String,val artist:String,val splitArtistsPipe:String)
+
 @Dao
 interface TrackDao {
+  @Query("SELECT id, artist, splitArtistsPipe FROM tracks ORDER BY id LIMIT 256 OFFSET :offset")
+  suspend fun artistIndexPage(offset:Int):List<ArtistIndexRow>
+
   @Query("SELECT * FROM tracks ORDER BY addedAtMs DESC")
   fun observeAllTracks(): Flow<List<TrackEntity>>
 
@@ -216,6 +221,9 @@ interface TrackDao {
 
   @Query("DELETE FROM tracks WHERE id IN (:ids)")
   suspend fun deleteByIds(ids: List<String>)
+
+  @Query("UPDATE tracks SET splitArtistsPipe = :names WHERE id = :id AND artist = :original")
+  suspend fun updateArtistIndex(id:String, original:String, names:String)
 
   @Query("UPDATE tracks SET lyricOffsetMs = :offsetMs WHERE id = :trackId")
   suspend fun updateLyricOffset(trackId: String, offsetMs: Long)

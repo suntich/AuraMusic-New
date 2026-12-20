@@ -2,7 +2,10 @@ package com.aura.music.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -55,7 +58,7 @@ fun resolveIsDarkTheme(mode: AppearanceMode): Boolean =
   }
 
 @Composable
-fun AuraTheme(appearanceMode: AppearanceMode = AppearanceMode.OBSIDIAN_DARK, accentChoice: AccentChoice = AccentChoice.BLUE, customRgb: Int = 0x007AFF, content: @Composable () -> Unit) {
+fun AuraTheme(appearanceMode: AppearanceMode = AppearanceMode.OBSIDIAN_DARK, accentChoice: AccentChoice = AccentChoice.BLUE, customRgb: Int = 0x007AFF, appFont:String = DEFAULT_FONT, content: @Composable () -> Unit) {
   val dark = resolveIsDarkTheme(appearanceMode)
   val p = auraPalette(dark)
   val base = if (dark) darkColorScheme() else lightColorScheme()
@@ -65,12 +68,39 @@ fun AuraTheme(appearanceMode: AppearanceMode = AppearanceMode.OBSIDIAN_DARK, acc
     else -> p.blue // Artwork tint is restricted to artwork surfaces, never global ink.
   }
   val onAccent = if (accent.luminance() > 0.179f) Color.Black else Color.White
+  val context=LocalContext.current.applicationContext
+  val face by produceState<android.graphics.Typeface?>(null,appFont){
+    value=if(appFont==DEFAULT_FONT)null else withContext(Dispatchers.IO){runCatching {AppFonts.resolve(context,appFont)}.getOrNull()}
+  }
+  val typography=remember(face,appFont){
+    val family=face?.let { FontFamily(it) } ?: FontFamily.Default
+    fun font(style:TextStyle)=style.copy(fontFamily=family,fontWeight=if(appFont==PINGFANG_FONT && face!=null) FontWeight.Bold else style.fontWeight)
+    with(AuraTypography){copy(
+      displayLarge=font(displayLarge),
+      displayMedium=font(displayMedium),
+      displaySmall=font(displaySmall),
+      headlineLarge=font(headlineLarge),
+      headlineMedium=font(headlineMedium),
+      headlineSmall=font(headlineSmall),
+      titleLarge=font(titleLarge),
+      titleMedium=font(titleMedium),
+      titleSmall=font(titleSmall),
+      bodyLarge=font(bodyLarge),
+      bodyMedium=font(bodyMedium),
+      bodySmall=font(bodySmall),
+      labelLarge=font(labelLarge),
+      labelMedium=font(labelMedium),
+      labelSmall=font(labelSmall)
+    )}
+  }
   MaterialTheme(colorScheme = base.copy(primary = accent, onPrimary = onAccent,
     secondary = accent, onSecondary = onAccent, tertiary = accent, onTertiary = onAccent,
     background = p.background, onBackground = p.ink, surface = p.surface, onSurface = p.ink,
     surfaceContainer = p.surface, surfaceContainerHigh = p.raised, surfaceVariant = p.raised,
     primaryContainer = p.raised, onPrimaryContainer = p.ink, outlineVariant = p.separator,
-    onSurfaceVariant = p.secondaryInk, error = p.danger), typography = AuraTypography, content = content)
+    onSurfaceVariant = p.secondaryInk, error = p.danger), typography = typography) {
+    CompositionLocalProvider(LocalContentColor provides p.ink, content = content)
+  }
 }
 
 fun artworkTint(color: Color, dark: Boolean): Color {

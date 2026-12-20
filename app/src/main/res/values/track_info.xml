@@ -1,0 +1,5 @@
+<resources>
+    <string name="track_info_title">Track information</string>
+    <string name="track_lossless">Lossless</string>
+    <string name="track_hires">Hi-Res Lossless</string>
+</resources>

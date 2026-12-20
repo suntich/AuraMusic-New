@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_font_title">应用字体</string>
+    <string name="app_font_system">手机默认字体</string>
+    <string name="app_font_installed">手机已安装字体</string>
+    <string name="app_font_ping">粗体苹方（iOS 27）</string>
+    <string name="app_font_ping_hint">若手机没有苹方，请选择你有权使用的简体苹方粗体或中粗体 TTF、OTF、TTC 文件。应用不内置苹果字体。</string>
+    <string name="app_font_failed">未能读取受支持的粗体苹方字面，已保留原字体。</string>
+</resources>

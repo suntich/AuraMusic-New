@@ -176,10 +176,6 @@ fun LibraryScreen(
 
   val activeListState = listState
 
-  val isScrollInProgress by remember(activeListState) {
-    derivedStateOf { activeListState.isScrollInProgress }
-  }
-
   LaunchedEffect(tracks.isNotEmpty()) {
     val elapsed = (System.currentTimeMillis() - renderStartMs).coerceAtLeast(0L)
     Log.d("LibraryPerf", "LibraryScreen first render (${tracks.size} tracks) ready in ${elapsed}ms")
@@ -239,12 +235,16 @@ fun LibraryScreen(
 
   val distinctTracks = remember(tracks) { tracks.filter { it.sourceType == "LOCAL" }.distinctBy { it.id } }
 
-  val sourceDisplayTracks by remember(distinctTracks, sourceTab, sortOption) {
+  val spellings=com.aura.music.ui.browse.rememberPhonetics(distinctTracks)
+  val queryKey=remember(searchQuery){com.aura.music.ui.browse.foldSearch(searchQuery)}
+  fun spelling(text:String)=spellings[text]?.roman ?: text.lowercase()
+  fun matches(text:String)=spellings[text]?.matches(queryKey) ?: text.contains(searchQuery,true)
+  val sourceDisplayTracks by remember(distinctTracks, sourceTab, sortOption,spellings) {
     derivedStateOf {
       TrackDedupHelper.filterAndSort(
         tracks = distinctTracks,
         sourceTab = sourceTab,
-        sortOption = sortOption,
+        sortOption = sortOption,sortKey=::spelling,
       )
     }
   }
@@ -253,14 +253,14 @@ fun LibraryScreen(
     derivedStateOf { sourceDisplayTracks.map { it.track.albumKey }.toHashSet() }
   }
 
-  val filteredAlbums by remember(albums, searchQuery, sourceTab, sourceAlbumKeys) {
+  val filteredAlbums by remember(albums, searchQuery, sourceTab, sourceAlbumKeys,spellings) {
     derivedStateOf {
       albums.filter { alb ->
         val matchesSource = sourceTab == LibrarySourceTab.ALL || alb.albumKey in sourceAlbumKeys
         val matchesQuery =
           searchQuery.isBlank() ||
-            alb.albumName.contains(searchQuery, true) ||
-            alb.albumArtist.contains(searchQuery, true)
+            matches(alb.albumName) ||
+            matches(alb.albumArtist)
         matchesSource && matchesQuery
       }
     }
@@ -277,6 +277,7 @@ fun LibraryScreen(
     }
 
   val filteredDisplayTracks by remember(
+    spellings,
     sourceDisplayTracks,
     activePlaylistTracks,
     sourceTab,
@@ -293,7 +294,7 @@ fun LibraryScreen(
           TrackDedupHelper.filterAndSort(
             tracks = activePlaylistTracks.distinctBy { it.id },
             sourceTab = sourceTab,
-            sortOption = sortOption,
+            sortOption = sortOption,sortKey=::spelling,
           )
         } else {
           sourceDisplayTracks
@@ -304,9 +305,9 @@ fun LibraryScreen(
           val track = item.track
           val matchesQuery =
             searchQuery.isBlank() ||
-              track.title.contains(searchQuery, true) ||
-              track.artist.contains(searchQuery, true) ||
-              track.album.contains(searchQuery, true)
+              matches(track.title) ||
+              matches(track.artist) || matches(track.splitArtistsPipe) ||
+              matches(track.album)
           val matchesCategory =
             when {
               selectedCategory == LibraryCategory.ALBUMS && selectedAlbumKey != null ->
@@ -378,7 +379,7 @@ fun LibraryScreen(
       selectedPlaylistId != null ||
       searchQuery.isNotBlank()
 
-  val fastIndexMap by remember(filteredDisplayTracks, sortOption) {
+  val fastIndexMap by remember(filteredDisplayTracks, sortOption,spellings) {
     derivedStateOf {
       if (sortOption !in setOf(LibrarySortOption.TITLE_ASC, LibrarySortOption.ARTIST_ASC, LibrarySortOption.ALBUM_ASC)) {
         emptyMap()
@@ -392,7 +393,7 @@ fun LibraryScreen(
               LibrarySortOption.ALBUM_ASC -> item.track.album
               else -> item.track.title
             }
-          val initial = TrackDedupHelper.indexInitialFor(keyStr)
+          val initial = TrackDedupHelper.indexInitialFor(spelling(keyStr))
           if (initial !in map) {
             map[initial] = idx
           }
@@ -498,14 +499,18 @@ fun LibraryScreen(
       // 4. 分类入口网格（在线模式自动隐藏文件夹）
       headerItemCount++
       item(key = "category_grid", contentType = "categories") {
-        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-          visibleCategories.filterNot { it==LibraryCategory.PLAYLISTS }.forEach { cat ->
-            val label=when(cat) { LibraryCategory.ALL->s.statTracks; LibraryCategory.ALBUMS->s.catAlbums; LibraryCategory.ARTISTS->s.catArtists; LibraryCategory.GENRES->s.catGenres; else->s.catFolders }
-            androidx.compose.material3.FilterChip(!recentOnly && selectedCategory==cat,{
-              recentOnly=false; selectedCategory=cat; selectedFilterValue=null; selectedAlbumKey=null; selectedPlaylistId=null;onSelectPlaylist(null)
-            },label={Text(label)},modifier=Modifier.testTag("category_${cat.name}"))
+        val categories=visibleCategories.filterNot { it==LibraryCategory.PLAYLISTS }
+        val labels=categories.map { cat-> when(cat){LibraryCategory.ALL->s.statTracks;LibraryCategory.ALBUMS->s.catAlbums;LibraryCategory.ARTISTS->s.catArtists;LibraryCategory.GENRES->s.catGenres;else->s.catFolders} } + s.recentAdded
+        val selected=if(recentOnly) categories.size else categories.indexOf(selectedCategory)
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+          val cell=maxOf(maxWidth/labels.size,68.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale)
+          Row(Modifier.horizontalScroll(rememberScrollState())) {
+            com.aura.liquidglass.GlassSegmentedControl(labels,selected,{ i ->
+              recentOnly=i==categories.size;selectedCategory=categories.getOrNull(i) ?: LibraryCategory.ALL
+              selectedFilterValue=null;selectedAlbumKey=null;selectedPlaylistId=null;onSelectPlaylist(null)
+              if(recentOnly) sortOption=LibrarySortOption.ADDED_AT_DESC
+            },Modifier.width(cell*labels.size),categories.map {"category_${it.name}"}+"category_recent")
           }
-          androidx.compose.material3.FilterChip(recentOnly,{ recentOnly=true; selectedCategory=LibraryCategory.ALL; selectedFilterValue=null;selectedAlbumKey=null; selectedPlaylistId=null; sortOption=LibrarySortOption.ADDED_AT_DESC },label={Text(s.recentAdded)})
         }
       }
 
@@ -593,7 +598,6 @@ fun LibraryScreen(
                     TrackArtworkBox(
                       coverPath = album.staticCoverPath,
                       targetSizePx = 384,
-                      pauseLoad = isScrollInProgress,
                       modifier = Modifier.fillMaxSize(),
                     )
                     if (hasCachedMotion || hasStream) {
@@ -1029,7 +1033,6 @@ fun LibraryScreen(
                 TrackArtworkBox(
                   coverPath = track.coverPath,
                   targetSizePx = 384,
-                  pauseLoad = isScrollInProgress,
                   modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(20.dp)),
                 )
                 Spacer(Modifier.height(6.dp))
@@ -1111,8 +1114,7 @@ fun LibraryScreen(
             TrackArtworkBox(
               coverPath = track.coverPath,
               targetSizePx = 192,
-              pauseLoad = isScrollInProgress,
-              modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
+              modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).testTag("library_cover_${track.id}"),
             )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {

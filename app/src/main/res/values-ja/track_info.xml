@@ -1,0 +1,5 @@
+<resources>
+    <string name="track_info_title">曲の情報</string>
+    <string name="track_lossless">ロスレス</string>
+    <string name="track_hires">ハイレゾロスレス</string>
+</resources>

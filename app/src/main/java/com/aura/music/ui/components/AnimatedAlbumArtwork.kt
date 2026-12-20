@@ -46,7 +46,6 @@ fun TrackArtworkBox(
   modifier: Modifier = Modifier,
   contentScale: ContentScale = ContentScale.Crop,
   targetSizePx: Int = 720,
-  pauseLoad: Boolean = false,
   onAspectRatioDetected: ((Float) -> Unit)? = null,
 ) {
   val context = LocalContext.current
@@ -57,25 +56,9 @@ fun TrackArtworkBox(
         (coverPath.startsWith("http://", ignoreCase = true) ||
           coverPath.startsWith("https://", ignoreCase = true))
     }
-  val hasFile =
-    remember(coverPath, isRemoteUrl) {
-      !isRemoteUrl &&
-        !coverPath.isNullOrBlank() &&
-        File(coverPath).let { it.exists() && it.length() > 64L }
-    }
-
   when {
-    pauseLoad && (isRemoteUrl || hasFile) -> {
-      val placeholderPainter = painterResource(R.drawable.img_default_album_art_1797180667532)
-      Image(
-        painter = placeholderPainter,
-        contentDescription = "Album Artwork",
-        contentScale = contentScale,
-        modifier = modifier,
-      )
-    }
     isRemoteUrl -> {
-      val placeholderPainter = painterResource(R.drawable.img_default_album_art_1797180667532)
+      val placeholderPainter = painterResource(R.drawable.album_art_thumbnail)
       AsyncImage(
         model =
           remember(coverPath, boundedSize) {
@@ -100,13 +83,13 @@ fun TrackArtworkBox(
         modifier = modifier,
       )
     }
-    hasFile -> {
-      val placeholderPainter = painterResource(R.drawable.img_default_album_art_1797180667532)
+    !coverPath.isNullOrBlank() -> {
+      val placeholderPainter = painterResource(R.drawable.album_art_thumbnail)
       AsyncImage(
         model =
           remember(coverPath, boundedSize) {
             ImageRequest.Builder(context)
-              .data(File(coverPath!!))
+              .data(if (coverPath.startsWith("content://") || coverPath.startsWith("file://")) android.net.Uri.parse(coverPath) else File(coverPath))
               .size(boundedSize)
               .allowHardware(false)
               .crossfade(true)
@@ -126,16 +109,11 @@ fun TrackArtworkBox(
       )
     }
     else -> {
-      val fallbackBmp =
-        remember {
-          com.aura.music.data.ProceduralArtworkGenerator.renderArtBitmap(sizePx = 320, seedIndex = 0)
-            .asImageBitmap()
-        }
       LaunchedEffect(Unit) {
         onAspectRatioDetected?.invoke(1f)
       }
       Image(
-        bitmap = fallbackBmp,
+        painter = painterResource(R.drawable.album_art_thumbnail),
         contentDescription = "Album Artwork",
         contentScale = contentScale,
         modifier = modifier,

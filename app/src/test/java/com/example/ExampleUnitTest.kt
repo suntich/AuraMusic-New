@@ -13,6 +13,7 @@ import com.aura.music.qq.QqAudioQuality
 import com.aura.music.qq.QqMusicManager
 import com.aura.music.ui.i18n.stringsFor
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -397,6 +398,14 @@ class ExampleUnitTest {
     assertEquals("第二行", parsed.lines[1].translation)
   }
 
+  @Test fun camelotReadsFullAndEnharmonicKeysWithoutInventingCompatibility() {
+    val wheel=com.aura.automix.CamelotWheel
+    assertEquals("8B",wheel.normalizeKeyTag("C major"));assertEquals("8A",wheel.normalizeKeyTag("A minor"))
+    assertEquals("8A",wheel.normalizeKeyTag("Am"));assertEquals("11B",wheel.normalizeKeyTag("AM"))
+    assertEquals(wheel.normalizeKeyTag("C# min"),wheel.normalizeKeyTag("D♭ minor"))
+    assertFalse(wheel.isHarmonicCompatible("?","8B"));assertFalse(wheel.isHarmonicCompatible("13A","13A"))
+  }
+
   @Test
   fun autoMixPlanner_executesThreeTierFallbackChainWithClearDowngradeReasons() {
     fun track(id: String, album: String = "Album_$id") =
@@ -502,6 +511,7 @@ class ExampleUnitTest {
     assertEquals(1f,plan(80.0,160.0).tempoRatio,0.001f)
     assertEquals(com.aura.audio.AutoMixTransitionStrategy.PHRASE_BEAT_MATCH,plan(104.0,100.0).strategy)
     assertEquals(com.aura.audio.AutoMixTransitionStrategy.FILTERED_FADE,plan(104.1,100.0).strategy)
+    assertEquals(com.aura.audio.AutoMixTransitionStrategy.FILTERED_FADE,plan(120.0,120.0,180).strategy)
     assertTrue(plan(120.0,120.0,180).durationMs in 0..180L)
     fun evidence(a:com.aura.automix.TrackAudioFeatures?,b:com.aura.automix.TrackAudioFeatures?,power:Boolean=false) =
       com.aura.audio.AutoMixPlanner.plan(track("A"),track("B"),a,b,com.aura.audio.TransitionMode.AUTO_MIX,6,false,9000,economy=power)

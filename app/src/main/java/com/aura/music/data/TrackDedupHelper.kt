@@ -117,6 +117,7 @@ object TrackDedupHelper {
     tracks: List<TrackEntity>,
     sourceTab: LibrarySourceTab,
     sortOption: LibrarySortOption,
+    sortKey:(String)->String = { it.lowercase() },
   ): List<LibraryDisplayTrack> {
     val displayList =
       when (sourceTab) {
@@ -131,9 +132,9 @@ object TrackDedupHelper {
 
     return when (sortOption) {
       LibrarySortOption.ADDED_AT_DESC -> displayList.sortedByDescending { it.track.addedAtMs }
-      LibrarySortOption.TITLE_ASC -> displayList.sortedBy { it.track.title.lowercase() }
-      LibrarySortOption.ARTIST_ASC -> displayList.sortedBy { it.track.artist.lowercase() }
-      LibrarySortOption.ALBUM_ASC -> displayList.sortedBy { it.track.album.lowercase() }
+      LibrarySortOption.TITLE_ASC -> displayList.sortedBy { sortKey(it.track.title) }
+      LibrarySortOption.ARTIST_ASC -> displayList.sortedBy { sortKey(it.track.artist) }
+      LibrarySortOption.ALBUM_ASC -> displayList.sortedBy { sortKey(it.track.album) }
       LibrarySortOption.DURATION_ASC -> displayList.sortedBy { it.track.durationMs }
     }
   }

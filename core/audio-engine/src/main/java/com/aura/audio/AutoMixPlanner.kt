@@ -103,18 +103,18 @@ object AutoMixPlanner {
       b.downbeatIndices.any { it in b.beatTimestampsMs.indices } && delta!=null && abs(delta)<=stretchPercent.coerceIn(0,4)+1e-8
     val wanted = if(phrase) (16*60_000/a.tailBpm).toLong().coerceIn(lo,hi) else fade
     val anchors = if(phrase) a.tailDownbeats else a?.tailBeats.orEmpty()
-    val duration = anchors.asSequence().map { curTrack.durationMs-it }.filter { it in lo..hi }
+    val duration = anchors.asSequence().map { curTrack.durationMs-it }.filter { it in lo..minOf(hi,safeRemaining) }
       .minByOrNull { abs(it-wanted) } ?: wanted
     val cue = b?.let { f ->
       val candidates = if(phrase) f.downbeatIndices.mapNotNull { f.beatTimestampsMs.getOrNull(it) } else f.beatTimestampsMs
       val intro = chooseNonClashingCueMs(f,6000)
       candidates.filter { it in 0L..minOf(6000L,(nextTrack.durationMs-hi).coerceAtLeast(0L)) }.minByOrNull { abs(it-intro) }
-    } ?: 0L
-    val matched = phrase && anchors.any { curTrack.durationMs-it == duration }
+    }
+    val matched = phrase && cue != null && duration <= safeRemaining && anchors.any { curTrack.durationMs-it == duration }
     val reason = if(matched) null else "Uncertain grid or stretch limit"
     val compatible = a!=null && b!=null && CamelotWheel.isHarmonicCompatible(a.camelotKey,b.camelotKey)
     return AutoMixPlan(if(matched) AutoMixTransitionStrategy.PHRASE_BEAT_MATCH else AutoMixTransitionStrategy.FILTERED_FADE,
-      duration.coerceIn(0L,safeRemaining),cue,if(matched) ratio.toFloat().coerceIn(.96f,1.04f) else 1f,
+      duration.coerceIn(0L,safeRemaining),cue ?: 0L,if(matched) ratio.toFloat().coerceIn(.96f,1.04f) else 1f,
       a?.tailBpm ?: b?.bpm, compatible, statusLabel=if(matched) "T1 · phrase" else "T2 · EQ",downgradeReason=reason,
       confidence=if(matched) minOf(a.tailConfidence,b.confidence) else maxOf(a?.tailConfidence ?: 0.0,b?.confidence ?: 0.0),deltaPercent=delta)
 

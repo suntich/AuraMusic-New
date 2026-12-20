@@ -44,10 +44,11 @@ fun SongRow(dark: Boolean, onPlay: () -> Unit, onFavorite: () -> Unit, onNext: (
 
 /** Anchor by placing inside the same Box as the trigger. Each action dismisses before dispatch. */
 @Composable fun GlassMenu(expanded: Boolean, onDismiss: () -> Unit, dark: Boolean, actions: List<Pair<String, () -> Unit>>) {
+  val behind=com.aura.liquidglass.LocalWindowBackdrop.current ?: com.aura.liquidglass.LocalLiquidBackdrop.current
   DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, containerColor = androidx.compose.ui.graphics.Color.Transparent,
     shadowElevation = 0.dp, tonalElevation = 0.dp) {
-    LiquidGlassFloatingPopover(dark) {
+    CompositionLocalProvider(com.aura.liquidglass.LocalLiquidBackdrop provides behind) { LiquidGlassFloatingPopover(dark) {
       Column { actions.forEach { (label, action) -> DropdownMenuItem(text = { Text(label) }, onClick = { onDismiss(); action() }) } }
-    }
+    } }
   }
 }

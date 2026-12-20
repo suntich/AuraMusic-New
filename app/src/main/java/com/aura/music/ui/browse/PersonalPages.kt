@@ -49,8 +49,8 @@ import com.kyant.backdrop.catalog.components.LiquidButton
   val store=remember(ctx){ctx.getSharedPreferences("cloud_playlist_links",0)}
   var saved by remember { mutableStateOf(store.getStringSet("links",emptySet()).orEmpty().toSortedSet().toList()) }; var dialog by rememberSaveable { mutableStateOf(false) }; var input by rememberSaveable {mutableStateOf("")}
   val report=remember(log,tracks){val counts=log.groupingBy{it}.eachCount(); tracks.filter { it.id in counts }.maxByOrNull { counts[it.id]?:0 } }
-  LargeTitleScaffold(s.navMe,state,contentPadding=PaddingValues(18.dp,16.dp,18.dp,180.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
-    item { Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){Text(s.navMe,style=MaterialTheme.typography.displaySmall); GlassAction(s.settingsTitle,settings){Icon(Icons.Rounded.Settings,s.settingsTitle)} } }
+  LargeTitleScaffold(s.navMe,state,contentPadding=PaddingValues(18.dp,16.dp,18.dp,180.dp),verticalArrangement=Arrangement.spacedBy(14.dp),toolbarAction={ GlassAction(s.settingsTitle,settings){Icon(Icons.Rounded.Settings,s.settingsTitle)} }){
+    item { Box(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(end=64.dp),contentAlignment=Alignment.CenterStart){Text(s.navMe,style=MaterialTheme.typography.displaySmall)} }
     item { Entry(qqName.ifBlank { copy("我的账号","My accounts","アカウント") },"QQ Music  ·  网易云  ·  酷狗  ·  Apple Music",accounts) }
     item { Spacer(Modifier.height(8.dp));Text(s.catPlaylists,style=MaterialTheme.typography.headlineMedium);Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){TextButton(create){Text(s.playlistCreateManualBtn)};TextButton({dialog=true}){Text(copy("从链接添加","Add from link","リンクから追加"))}} }
     items(lists,key={"list:${it.id}"}) { p -> Entry(p.name,s.catPlaylists){openList(p.id)} }

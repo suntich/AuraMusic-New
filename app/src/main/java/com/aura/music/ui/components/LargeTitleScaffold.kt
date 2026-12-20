@@ -28,6 +28,7 @@ fun LargeTitleScaffold(
   modifier: Modifier = Modifier,
   contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp),
   verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(24.dp),
+  toolbarAction: (@Composable () -> Unit)? = null,
   content: LazyListScope.() -> Unit,
 ) {
   val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -48,6 +49,10 @@ fun LargeTitleScaffold(
       onDrawBehind { drawRect(fade) }
     }.padding(top = topInset, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
       Text(title, modifier = Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+    }
+    if(toolbarAction!=null) Box(Modifier.align(Alignment.TopEnd).padding(top=topInset+contentPadding.calculateTopPadding(),end=contentPadding.calculateEndPadding(direction))) {
+      // Same window, sibling of the recorded list: scrolling artwork really passes beneath this button.
+      CompositionLocalProvider(com.aura.liquidglass.LocalLiquidBackdrop provides layer) { toolbarAction() }
     }
   }
 }

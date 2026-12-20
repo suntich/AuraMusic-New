@@ -46,8 +46,13 @@ jobs:
       - uses: actions/setup-java@v5
         with: {distribution: temurin, java-version: '21', cache: gradle}
       - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0"'
-      - run: keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -dname CN=Test -keyalg RSA -validity 2
-      - run: ./gradlew :app:assembleDebugAndroidTest :app:assembleDebug
+      - name: Build instrumentation with compiler diagnostics
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleDebugAndroidTest :app:assembleDebug --console=plain 2>&1 | tee "$RUNNER_TEMP/device-build.log" || {
+            grep -E '^e:|^> .*failed|^Execution failed' "$RUNNER_TEMP/device-build.log" | head -20 | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
       - run: sudo chmod 666 /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:

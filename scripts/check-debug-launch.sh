@@ -5,6 +5,11 @@ pkg=com.aistudio.auramusic.xkmqzp
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb logcat -b crash -c
 trap 'if [[ $? != 0 ]]; then adb logcat -b crash -d > startup-crash.txt; cat startup-crash.txt; fi' EXIT
+# A same-signer update must preserve the private sandbox; never uninstall or clear data.
+adb shell run-as "$pkg" touch files-install-probe
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell run-as "$pkg" test -f files-install-probe
+adb shell run-as "$pkg" rm files-install-probe
 for launch in 1 2; do
   adb shell am force-stop "$pkg"
   adb shell am start -W -n "$pkg/com.aura.music.MainActivity"

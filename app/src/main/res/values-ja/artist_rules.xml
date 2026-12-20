@@ -1,0 +1,5 @@
+<resources>
+    <string name="artist_delimiters_lines">区切り文字（各行に一つ、空白を保持）</string>
+    <string name="artist_alias_rule">アーティストの別名（各行に 別名=表示名）</string>
+    <string name="artist_alias_invalid">別名は重複させず、最終的な表示名を指定してください。</string>
+</resources>

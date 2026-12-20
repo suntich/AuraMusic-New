@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_font_title">App font</string>
+    <string name="app_font_system">Phone default</string>
+    <string name="app_font_installed">Installed fonts</string>
+    <string name="app_font_ping">PingFang SC Bold (iOS 27)</string>
+    <string name="app_font_ping_hint">If unavailable, select a licensed PingFang SC Bold or Semibold TTF, OTF or TTC file. No Apple font is bundled.</string>
+    <string name="app_font_failed">No supported bold PingFang face could be loaded. Your font has not changed.</string>
+</resources>

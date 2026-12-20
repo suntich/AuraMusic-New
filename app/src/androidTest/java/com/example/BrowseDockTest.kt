@@ -3,6 +3,12 @@ package com.example
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.aura.music.ui.nowplaying.playerDismissDrag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -18,6 +24,24 @@ import org.junit.Test
 /** Exercises the dock itself, not NavHost restoration or OS configuration changes. */
 class BrowseDockTest {
   @get:Rule val ui = createComposeRule()
+  @Test fun cancelledPlayerPullRollsBackEvenPastThreshold() {
+    var offset=0f;var closes=0
+    ui.setContent { Box(Modifier.size(120.dp,240.dp).testTag("drag").playerDismissDrag(Unit,{offset=it},{closes++})) }
+    val node=ui.onNodeWithTag("drag")
+    node.performTouchInput { down(Offset(width*.5f,height*.1f)); moveTo(Offset(width*.5f,height*.4f));moveTo(Offset(width*.5f,height*.85f));cancel() }
+    ui.runOnIdle { assertEquals(0,closes);assertEquals(0f,offset,0f) }
+    node.performTouchInput { swipe(Offset(width*.5f,height*.1f),Offset(width*.5f,height*.85f),400) }
+    ui.runOnIdle { assertEquals(1,closes);assertEquals(0f,offset,0f) }
+  }
+  @Test fun officialLensDragsAcrossFourTabsWithSearchOutside() {
+    val ids=listOf("home","library","cloud","me","search"); val current=mutableStateOf("home")
+    ui.setContent { LiquidGlassHost(scene={ androidx.compose.material3.Text("Artwork and text behind tabs") }) {
+      LiquidMergingBottomDock(ids.map { DockNavItem(it,it,Icons.Rounded.Home,"nav_$it") },current.value,{current.value=it},null,false,0f,true,{},{},{})
+    } }
+    ui.onNodeWithTag("liquid_nav_capsule").performTouchInput { swipe(Offset(width*.12f,height*.5f),Offset(width*.92f,height*.5f),700) }
+    ui.waitForIdle();ui.runOnIdle {assertEquals("me",current.value)}
+    ui.onNodeWithTag("nav_search").performClick();ui.runOnIdle {assertEquals("search",current.value)}
+  }
   @Test fun compactThirtyTimesAndSelectFiftyDestinations() {
     val ids = listOf("home","library","cloud","me","search")
     val compact = mutableStateOf(false)
@@ -29,7 +53,7 @@ class BrowseDockTest {
     ui.onNodeWithTag("liquid_nav_capsule").performTouchInput {
       swipe(Offset(width*.1f,height*.5f),Offset(width*.9f,height*.5f),700)
     }
-    ui.runOnIdle { assertEquals("search",current.value); current.value="home" }
+    ui.runOnIdle { assertEquals("me",current.value); current.value="home" }
     repeat(30) {
       ui.runOnIdle {compact.value=true}; ui.onNodeWithTag("nav_search").assertIsDisplayed()
       ui.onNodeWithTag("nav_home").performClick(); ui.onNodeWithTag("nav_cloud").assertIsDisplayed()

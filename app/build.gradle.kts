@@ -1,3 +1,4 @@
+import java.time.Instant
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
 
 plugins {
@@ -9,6 +10,12 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
+val revision = providers.environmentVariable("GITHUB_SHA").orElse(providers.exec {
+  commandLine("git", "rev-parse", "--short=10", "HEAD")
+}.standardOutput.asText).get().trim().take(10)
+val builtAt = Instant.now().toString()
+val runNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").getOrElse("local")
+
 android {
   namespace = "com.example"
   compileSdk { version = release(37) { minorApiLevel = 2 } }
@@ -17,6 +24,9 @@ android {
     applicationId = "com.aistudio.auramusic.xkmqzp"
     minSdk = 24
     targetSdk = 36
+    buildConfigField("String", "REVISION", "\"$revision\"")
+    buildConfigField("String", "BUILD_UTC", "\"$builtAt\"")
+    buildConfigField("String", "CI_RUN", "\"$runNumber\"")
     versionCode = 4
     versionName = "1.1-beta"
 
@@ -33,8 +43,9 @@ android {
       keyAlias = "upload"
       keyPassword = System.getenv("KEY_PASSWORD")
     }
-    create("debugConfig") {
+    getByName("debug") {
       storeFile = file("${rootDir}/debug.keystore")
+      storeType = "PKCS12"
       storePassword = "android"
       keyAlias = "androiddebugkey"
       keyPassword = "android"
@@ -51,9 +62,10 @@ android {
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
+      isMinifyEnabled = false
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
-      signingConfig = signingConfigs.getByName("debugConfig")
+      signingConfig = signingConfigs.getByName("debug")
     }
   }
   compileOptions {

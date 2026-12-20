@@ -54,11 +54,12 @@ class LocalLibraryScanner(
   suspend fun scanMediaStore(
     delimiters: List<String>,
     whitelist: Set<String>,
+    aliases: Map<String,String> = emptyMap(),
     onProgress: (scannedCount: Int, currentName: String) -> Unit = { _, _ -> },
   ): Int =
     scanMediaStoreIncremental(
       delimiters = delimiters,
-      whitelist = whitelist,
+      whitelist = whitelist, aliases = aliases,
       lastKnownGeneration = 0L,
       lastScanTimestampSec = 0L,
       forceFullScan = true,
@@ -71,6 +72,7 @@ class LocalLibraryScanner(
     lastKnownGeneration: Long = 0L,
     lastScanTimestampSec: Long = 0L,
     forceFullScan: Boolean = false,
+    aliases: Map<String,String> = emptyMap(),
     onProgress: (scannedCount: Int, currentName: String) -> Unit = { _, _ -> },
   ): MediaStoreScanStats =
     withContext(Dispatchers.IO) {
@@ -216,7 +218,7 @@ class LocalLibraryScanner(
                   else -> if (defaultBitDepth >= 24) 1411 else 320
                 }
 
-              val split = SmartArtistSplitter.split(artist, delimiters, whitelist)
+              val split = SmartArtistSplitter.split(artist, delimiters, whitelist, aliases)
               val entity =
                 TrackEntity(
                   id = id,
@@ -333,6 +335,7 @@ class LocalLibraryScanner(
     treeUri: Uri,
     delimiters: List<String>,
     whitelist: Set<String>,
+    aliases: Map<String,String> = emptyMap(),
     onProgress: (scannedCount: Int, currentName: String) -> Unit = { _, _ -> },
   ): Int =
     withContext(Dispatchers.IO) {
@@ -385,7 +388,7 @@ class LocalLibraryScanner(
 
                   val id = "saf_${file.uri.toString().hashCode().toUInt()}_$globalIdx"
                   val prev = existingTracks[id]
-                  val split = SmartArtistSplitter.split(prelim.artist, delimiters, whitelist)
+                  val split = SmartArtistSplitter.split(prelim.artist, delimiters, whitelist, aliases)
                   TrackEntity(
                     id = id,
                     uriString = file.uri.toString(),
@@ -440,7 +443,7 @@ class LocalLibraryScanner(
               it.name.equals(entry.fileRef, ignoreCase = true)
             } ?: continue
             val cueId = "cue_${cueDoc.uri.toString().hashCode().toUInt()}_${entry.trackNumber}"
-            val split = SmartArtistSplitter.split(entry.performer, delimiters, whitelist)
+            val split = SmartArtistSplitter.split(entry.performer, delimiters, whitelist, aliases)
             val albumKey = AlbumKeyHelper.compute(entry.album, entry.performer)
             val duration =
               if (entry.endMs > entry.startMs) entry.endMs - entry.startMs else 240_000L

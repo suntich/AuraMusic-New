@@ -35,10 +35,12 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
             AuraTheme(if (dark) AppearanceMode.OBSIDIAN_DARK else AppearanceMode.FROSTED_LIGHT) {
               val layer = rememberLayerBackdrop()
               CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale),
-                LocalLiquidBackdrop provides layer, LocalGlassStyle provides GlassStyle.resolve(level, false, false)) {
+                LocalLiquidBackdrop provides layer, LocalWindowBackdrop provides layer, LocalGlassStyle provides GlassStyle.resolve(level, false, false)) {
                 Surface(color = MaterialTheme.colorScheme.background) {
+                  Box {
+                  Box(Modifier.matchParentSize().layerBackdrop(layer).background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(MaterialTheme.colorScheme.surfaceContainer,MaterialTheme.colorScheme.primaryContainer))))
                   Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    InsetGroupedList(dark, Modifier.layerBackdrop(layer)) {
+                    InsetGroupedList(dark, Modifier) {
                       Text(s.gallery, Modifier.padding(12.dp), style = MaterialTheme.typography.displaySmall)
                       Text("${s.glassLabel}: $level · ${(scale * 100).toInt()}%", Modifier.padding(12.dp))
                     }
@@ -46,6 +48,11 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
                     var confirm by remember { mutableStateOf(false) }
                     var notice by remember { mutableStateOf(false) }
                     val style = LiquidGlassStyle(tintColor = MaterialTheme.colorScheme.surface, isDarkBehind = dark)
+                    com.aura.music.diagnostics.FrameBadge(60,0)
+                    var segment by remember { mutableIntStateOf(0) }
+                    GlassSegmentedControl(listOf(s.statTracks,s.catAlbums,s.catArtists),segment,{segment=it})
+                    var checked by remember {mutableStateOf(false)};var progress by remember {mutableFloatStateOf(.5f)}
+                    OpticalSwitch(checked,{checked=it});GelProgressSlider(progress,{progress=it},MaterialTheme.colorScheme.primary,MaterialTheme.colorScheme.surfaceVariant)
                     SectionHeader(s.libraryTitle, { sheet = true })
                     GlassTabBar(listOf(DockNavItem("home", s.navHome, Icons.Rounded.Home, "gallery_home")), "home", {}, false, style, DeviceTilt(), 0f)
                     GlassMiniPlayer(MiniPlayerDockState(s.albumDetailTitle, s.artistFieldLabel, false, 0.5f, 0f), style, DeviceTilt(), 0f,
@@ -65,6 +72,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
                     if (notice) Snackbar(action = { TextButton({ notice = false }) { Text(s.close) } }) { Text(s.done) }
                     if (sheet) GlassSheet({ sheet = false }, dark) { Text(s.gallery, Modifier.fillMaxWidth().height(320.dp)) }
                     if (confirm) ConfirmationDialog(s.confirm, s.gallery, { confirm = false }, { confirm = false })
+                  }
                   }
                 }
               }

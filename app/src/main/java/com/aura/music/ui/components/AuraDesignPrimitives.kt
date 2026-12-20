@@ -209,6 +209,7 @@ fun SettingsRow(
   modifier: Modifier = Modifier,
   badgeText: String? = null,
   testTag: String? = null,
+  searchTerm: String = "",
 ) {
   Row(
     modifier =
@@ -237,7 +238,7 @@ fun SettingsRow(
     Spacer(Modifier.width(12.dp))
     Column(modifier = Modifier.weight(1f)) {
       Text(
-        text = title,
+        text = highlightMatch(title,searchTerm,iconBgTint),
         color = fg,
         fontSize = 15.sp,
         fontWeight = FontWeight.SemiBold,
@@ -246,7 +247,7 @@ fun SettingsRow(
       )
       if (subtitle.isNotBlank()) {
         Text(
-          text = subtitle,
+          text = highlightMatch(subtitle,searchTerm,iconBgTint),
           color = fg.copy(alpha = 0.56f),
           fontSize = 12.sp,
           maxLines = 1,
@@ -323,5 +324,16 @@ fun GroupedToggleRow(
     }
     Spacer(Modifier.width(8.dp))
     Switch(checked = checked, onCheckedChange = onCheckedChange)
+  }
+}
+
+private fun highlightMatch(label:String, query:String, accent:Color) = androidx.compose.ui.text.buildAnnotatedString {
+  append(label)
+  if(query.isNotBlank()) {
+    var start=label.indexOf(query,ignoreCase=true)
+    while(start>=0) {
+      addStyle(androidx.compose.ui.text.SpanStyle(background=accent.copy(alpha=.22f),fontWeight=FontWeight.Bold),start,start+query.length)
+      start=label.indexOf(query,start+query.length,ignoreCase=true)
+    }
   }
 }

@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_font_title">アプリのフォント</string>
+    <string name="app_font_system">端末の標準フォント</string>
+    <string name="app_font_installed">端末にあるフォント</string>
+    <string name="app_font_ping">苹方・太字（iOS 27）</string>
+    <string name="app_font_ping_hint">端末にない場合は利用権のある PingFang SC Bold または Semibold の TTF、OTF、TTC を選択してください。Apple のフォントは同梱していません。</string>
+    <string name="app_font_failed">対応する苹方の太字を読み込めなかったため、設定は変更していません。</string>
+</resources>

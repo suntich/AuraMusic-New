@@ -45,21 +45,32 @@ private val pagePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp,
 
 @Composable fun BrowseHome(tracks: List<TrackEntity>, playLog:List<String>, playlists: List<PlaylistEntity>, nowTitle: String?, cover: String?, dark: Boolean,
   state: LazyListState, openPlayer: () -> Unit, playerStart: (List<TrackEntity>, Int) -> Unit, local: () -> Unit,
-  me: () -> Unit, showCategory:(String)->Unit, detail: (String, String) -> Unit) {
+  me: () -> Unit, showCategory:(String)->Unit, detail: (String, String) -> Unit, features:Map<String,com.aura.automix.TrackAudioFeatures> = emptyMap()) {
   val s = LocalAuraStrings.current
+  val day=java.util.concurrent.TimeUnit.MILLISECONDS.toDays(System.currentTimeMillis())
+  val mixes by produceState<DailyMix?>(null,tracks,playLog,features,day){
+    value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default){dailyMix(tracks,playLog,features,day)}
+  }
   val artists = remember(tracks,playLog) {
     val byId=tracks.associateBy { it.id }; val heard=playLog.mapNotNull(byId::get)
-    heard.groupBy { it.artist }.values.sortedByDescending { it.size }.take(16).map { it.first() }
+    heard.flatMap { t -> t.artistNames().map { it to t } }.groupBy { it.first }.values.sortedByDescending { it.size }.take(16).map { it.first() }
   }
   LargeTitleScaffold(s.navHome, state, Modifier.fillMaxSize(), pagePadding, Arrangement.spacedBy(28.dp)) {
     item { Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Heading(s.navHome) }; GlassCircleButton(Icons.Rounded.MoreHoriz,s.navMe,dark,me) } }
     item { SectionHeader(s.resumeMusic, { if (nowTitle != null) openPlayer() else local() }); AlbumCard(nowTitle ?: s.localTab, "", {
       if (nowTitle != null) openPlayer() else local()
     }, Modifier.fillMaxWidth()) { TrackArtworkBox(cover, Modifier.fillMaxSize()) } }
+    mixes?.takeIf { it.rediscover.isNotEmpty() }?.let { mix -> item(key="local_daily_mix") {
+      Text(androidx.compose.ui.res.stringResource(com.example.R.string.daily_mix_title),style=MaterialTheme.typography.headlineSmall)
+      val cards=listOf(com.example.R.string.daily_mix_frequent to mix.frequent,com.example.R.string.daily_mix_rediscover to mix.rediscover,com.example.R.string.daily_mix_similar to mix.similar).filter{it.second.isNotEmpty()}
+      LazyRow(horizontalArrangement=Arrangement.spacedBy(12.dp)) {items(cards,key={it.first}){(label,queue)->
+        AlbumCard(androidx.compose.ui.res.stringResource(label),queue.first().artist,{playerStart(queue,0)},Modifier.width(160.dp)){TrackArtworkBox(queue.first().coverPath,Modifier.fillMaxSize())}
+      }}
+    } }
     item { SectionHeader(s.recentAdded,{showCategory("ALL")}); LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       itemsIndexed(tracks.take(20), key = { _, t -> t.id }, contentType = { _, _ -> "recent" }) { i,t -> AlbumCard(t.title,t.artist,{ playerStart(tracks,i) },Modifier.width(160.dp)) { TrackArtworkBox(t.coverPath, Modifier.fillMaxSize()) } }
     } }
-    item { SectionHeader(s.frequentArtists,{showCategory("ARTISTS")}); LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) { items(artists,key={it.id}) { t -> ArtistCircle(t.artist,{ detail("artist",t.artist) }, Modifier.width(96.dp)) { TrackArtworkBox(t.coverPath,Modifier.fillMaxSize()) } } } }
+    item { SectionHeader(s.frequentArtists,{showCategory("ARTISTS")}); LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) { items(artists,key={it.first}) { (name,t) -> ArtistCircle(name,{ detail("artist",name) }, Modifier.width(96.dp)) { TrackArtworkBox(t.coverPath,Modifier.fillMaxSize()) } } } }
     item { SectionHeader(s.catPlaylists,{showCategory("PLAYLISTS")}); LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) { items(playlists,key={it.id}) { p -> AlbumCard(p.name,p.description,{detail("playlist",p.id)},Modifier.width(160.dp)) { TrackArtworkBox(null,Modifier.fillMaxSize()) } } } }
   }
 }
@@ -85,9 +96,14 @@ private val pagePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp,
   var cloud by rememberSaveable { mutableStateOf(false) }; var query by rememberSaveable { mutableStateOf("") }
   var category by rememberSaveable { mutableIntStateOf(0) }
   val all = if (cloud) online else local
-  val matches = remember(query,all) { if (query.isBlank()) emptyList() else all.filter { it.title.contains(query,true)||it.artist.contains(query,true)||it.album.contains(query,true) } }
+  val spellings=rememberPhonetics(all)
+  val key=remember(query){foldSearch(query)}
+  val matches = remember(key,all,spellings) { if(key.isEmpty()) emptyList() else all.filter { t ->
+    fun hit(text:String)=spellings[text]?.matches(key) ?: text.contains(query,true)
+    hit(t.title)||hit(t.artist)||hit(t.album)||hit(t.splitArtistsPipe)
+  } }
   val albumHits = remember(matches) { matches.distinctBy {it.albumKey} }
-  val artistHits = remember(matches) { matches.distinctBy {it.artist} }
+  val artistHits = remember(matches) { matches.flatMap { it.artistNames() }.distinct() }
   fun record() { if (query.isNotBlank()) saveSearch(query) }
   DisposableEffect(Unit) { onDispose { focus(false) } }
   LargeTitleScaffold(s.navSearch,state,Modifier.fillMaxSize(),pagePadding) {
@@ -101,7 +117,7 @@ private val pagePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp,
       if(matches.isEmpty()) item { EmptyState(s.searchNoResult,query) }
       if(category==0) { item { Text(s.statTracks) }; itemsIndexed(matches,key={_,t->"song:${t.id}"},contentType={_,_->"song"}) { i,t -> TrackLine(t,{record();play(matches,i)},query) } }
       if(category!=2) { item { Text(s.catAlbums) }; items(albumHits,key={"album:${it.albumKey}"}) { t -> TextButton({record();detail("album",t.albumKey,cloud)}) {Text(marked(t.album,query))} } }
-      if(category!=1) { item { Text(s.catArtists) }; items(artistHits,key={"artist:${it.artist}"}) { t -> TextButton({record();detail("artist",t.artist,cloud)}) {Text(marked(t.artist,query))} } }
+      if(category!=1) { item { Text(s.catArtists) }; items(artistHits,key={"artist:$it"}) { name -> TextButton({record();detail("artist",name,cloud)}) {Text(marked(name,query))} } }
     }
   }
 }

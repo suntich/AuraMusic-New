@@ -67,11 +67,12 @@ object SmartArtistSplitter {
     rawArtist: String,
     delimiters: List<String> = defaultDelimiters,
     whitelist: Set<String> = defaultWhitelist,
+    aliases: Map<String,String> = emptyMap(),
   ): List<String> {
     val trimmed = rawArtist.trim()
     if (trimmed.isEmpty()) return emptyList()
     if (whitelist.any { it.equals(trimmed, ignoreCase = true) }) {
-      return listOf(trimmed)
+      return listOf(aliases[trimmed.lowercase(java.util.Locale.ROOT)] ?: trimmed)
     }
 
     var working = trimmed
@@ -100,7 +101,8 @@ object SmartArtistSplitter {
         restored
       }
       .filter { it.isNotEmpty() }
-      .distinct()
+      .map { aliases[it.lowercase(java.util.Locale.ROOT)] ?: it }
+      .distinctBy { it.lowercase(java.util.Locale.ROOT) }
   }
 }
 
