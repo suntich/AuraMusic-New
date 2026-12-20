@@ -3,4 +3,5 @@
 <string name="np_return_renderer">Back to synchronized lyrics</string>
 <string name="lyric_seek">Playback position</string>
 <string name="lyric_volume">Media volume</string>
+<string name="lyric_retranslate">Translate again from original lyrics</string>
 </resources>

@@ -162,6 +162,7 @@ fun NowPlayingScreen(
   onSearchLyricsManually: (title: String, artist: String, album: String, onlyPluginId: String?) -> Unit,
   onApplyManualLyricCandidate: (PluginCandidateMatch, persistToLibrary: Boolean) -> Unit,
   onTranslateOrToggleLyrics: () -> Unit,
+  onRetranslateLyrics: () -> Unit = onTranslateOrToggleLyrics,
   onRefreshAnimatedCover: (AlbumEntity) -> Unit,
   onImportAnimatedCoverMp4: (String, Uri) -> Unit = { _, _ -> },
   onPlayQueueIndex: (Int) -> Unit,
@@ -459,14 +460,7 @@ fun NowPlayingScreen(
                 liquidCircleTint = liquidCircleTint,
                 liquidCircleRim = liquidCircleRim,
                 isDarkTheme = isDarkTheme,
-                onToggleTranslation = {
-                  val hasEmbeddedTranslation = activeLyrics?.lines?.any { !it.translation.isNullOrBlank() } == true
-                  if (hasEmbeddedTranslation) {
-                    onToggleShowTranslation()
-                  } else {
-                    onTranslateOrToggleLyrics()
-                  }
-                },
+                onToggleTranslation = onTranslateOrToggleLyrics,
                 onOpenLyricCustomization = onOpenLyricCustomization,
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
               )
@@ -479,7 +473,7 @@ fun NowPlayingScreen(
             onSkipNext,{showSignalPathSheet=true},::handleToggleQueueTab,{showTrackInfo=true},actions={
               Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
                 LyricCircle(Icons.Rounded.Translate,s.translateLyricsAction,"lyrics_floating_translate_btn",{
-                  if(activeLyrics?.lines?.any { !it.translation.isNullOrBlank() } == true) onToggleShowTranslation() else onTranslateOrToggleLyrics()
+                  onTranslateOrToggleLyrics()
                 },lyricConfig.showTranslation && activeLyrics?.lines?.any { !it.translation.isNullOrBlank() } == true)
                 LyricCircle(Icons.Rounded.Mic,s.lyricCustomizationMenu,"lyrics_floating_sing_btn",onOpenLyricCustomization)
               }
@@ -719,7 +713,7 @@ fun NowPlayingScreen(
             onToggleShowTransliteration = onToggleShowTransliteration,
             onTranslateLyricsWithAi = {
               selectTab(NowPlayingTab.LYRICS)
-              onTranslateOrToggleLyrics()
+              onRetranslateLyrics()
             },
             onToggleCoverStyle = onToggleCoverStyle,
             onOpenManualLyricSearch = { showManualSearchSheet = true },

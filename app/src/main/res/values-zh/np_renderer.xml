@@ -3,4 +3,5 @@
 <string name="np_return_renderer">返回同步歌词</string>
 <string name="lyric_seek">播放进度</string>
 <string name="lyric_volume">媒体音量</string>
+<string name="lyric_retranslate">从原词重新翻译</string>
 </resources>

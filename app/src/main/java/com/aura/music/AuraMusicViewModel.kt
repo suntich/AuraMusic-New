@@ -1,5 +1,6 @@
 package com.aura.music
 
+import com.aura.lyrics.model.hasTranslationFor
 import androidx.room.withTransaction
 import android.Manifest
 import android.app.Application
@@ -1553,7 +1554,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
    * 1. 如果当前歌词已自带翻译（例如双语 TTML/LRC），则一键切换显示/隐藏翻译。
    * 2. 如果没有翻译，则按「AI 优先 · 本地离线机翻(ML Kit)兜底」即时翻译并刷新歌词显示。
    */
-  fun translateOrToggleActiveLyrics() {
+  fun translateOrToggleActiveLyrics(forceRefresh: Boolean = false) {
     val session = lyricState.value
     val curLyrics = session.lyrics.takeIf { session.request.trackId == playbackState.value.currentTrack?.id }
     val curTrack = playbackState.value.currentTrack
@@ -1561,9 +1562,8 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
       showMessage("当前暂无可翻译的歌词")
       return
     }
-    val hasExistingTranslation = curLyrics.lines.any { !it.translation.isNullOrBlank() }
     val cfg = settingsState.value
-    if (hasExistingTranslation) {
+    if (!forceRefresh && curLyrics.lines.any { it.hasTranslationFor(cfg.translationTargetLanguage.code) }) {
       val nextShow = !cfg.lyricConfig.showTranslation
       updateLyricConfig(cfg.lyricConfig.copy(showTranslation = nextShow))
       showMessage(if (nextShow) "已显示歌词翻译" else "已隐藏歌词翻译")
@@ -1577,6 +1577,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
           aiEngine.translateLyrics(
             trackId = curTrack.id,
             parsed = curLyrics,
+            forceRefresh = forceRefresh,
             targetLanguage = cfg.translationTargetLanguage,
             strategy = cfg.translationStrategy,
             activeProfile = cfg.activeAiProfile,

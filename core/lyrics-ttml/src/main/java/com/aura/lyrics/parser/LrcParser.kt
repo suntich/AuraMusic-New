@@ -94,7 +94,11 @@ object LrcParser {
         val nextStart = timestamps.getOrNull(idx + 1) ?: addTime(startMs,4500L)
         val bodies = grouped[startMs].orEmpty()
         val primaryRaw = decodeHtmlEntities(bodies.firstOrNull().orEmpty())
-        val translation = bodies.getOrNull(1)?.let { decodeHtmlEntities(stripWordTags(it)) }
+        val extras = bodies.drop(1).map { decodeHtmlEntities(stripWordTags(it)).trim() }.filter(String::isNotEmpty).distinct()
+        // Untagged bilingual LRC is ambiguous. If both a Chinese rendering and
+        // a Latin reading are present, do not let file order select the reading.
+        val translation = extras.firstOrNull { text -> text.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN } } ?: extras.firstOrNull()
+        val reading = extras.firstOrNull { it != translation && it.any(Char::isLetter) && it.filter(Char::isLetter).all { ch -> Character.UnicodeScript.of(ch.code) == Character.UnicodeScript.LATIN } }
 
         val (cleanText, syllables) = parseEnhancedSyllables(primaryRaw, startMs, nextStart,globalOffsetMs)
 
@@ -106,6 +110,7 @@ object LrcParser {
           text = cleanText,
           syllables = syllables,
           translation = translation,
+          transliteration = reading,
         )
       }
 
@@ -138,11 +143,11 @@ object LrcParser {
     val merged =
       parsed.lines.map { line ->
         val matchedTrans =
-          line.translation ?: findNearestLineText(transLines, line.startMs)
+          findNearestLineText(transLines, line.startMs) ?: line.translation
         val matchedRoma =
-          line.transliteration ?: findNearestLineText(romaLines, line.startMs)
+          findNearestLineText(romaLines, line.startMs) ?: line.transliteration
         line.copy(
-          translation = matchedTrans?.takeIf { it.isNotBlank() },
+          translation = matchedTrans?.takeIf { it.isNotBlank() && !it.trim().equals(matchedRoma?.trim(), ignoreCase = true) },
           transliteration = matchedRoma?.takeIf { it.isNotBlank() },
         )
       }

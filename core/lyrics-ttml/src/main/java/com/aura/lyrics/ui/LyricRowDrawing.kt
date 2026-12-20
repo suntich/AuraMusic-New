@@ -39,8 +39,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RenderEffect as ComposeRenderEffect
-import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -62,7 +60,6 @@ import com.aura.lyrics.model.LyricAgent
 import com.aura.lyrics.model.LyricLine
 import com.aura.lyrics.parser.AmllLyricOptimizer
 import kotlin.math.PI
-import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -229,7 +226,7 @@ private fun buildKaraokeRows(
  * 120fps AMLL + Shiny `LyricInk` + Halcyon GPU-accelerated syllable karaoke renderer:
  * - Zero composition/layout inside frame ticks (`AmllLyricOptimizer.dpWrapLyricUnits` runs only on line/width change).
  * - Word-local gradient, baseline-aligned to the wrapped row.
- * - Completed syllables remain bright until the line ends; only currently sounding words get a local scale and matching shadow.
+ * - Completed syllables remain bright until the line ends; the sounding word changes ink only; focus animation belongs to the line.
  */
 @Composable
 internal fun SyllableProgressLine(
@@ -244,7 +241,6 @@ internal fun SyllableProgressLine(
   val boldStyle = remember(textStyle) { textStyle.copy(fontWeight = FontWeight.Bold) }
 
   val topPadPx = with(density) { 8.dp.toPx() }.coerceAtLeast(2f)
-  val liftAmplitudePx = with(density) { max(textStyle.fontSize.toPx() * 0.06f, 4.5f) }
 
   BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
     val maxWidthPx = with(density) { maxWidth.toPx().roundToInt().coerceAtLeast(1) }
@@ -283,18 +279,12 @@ internal fun SyllableProgressLine(
                 continue
               }
               val fraction = ((posMs - slice.startMs).toFloat() / (slice.endMs - slice.startMs).coerceAtLeast(1L)).coerceIn(0f, 1f)
-              val wave = sin(fraction * PI).toFloat()
               val width = glyph.size.width.toFloat().coerceAtLeast(1f)
               val height = glyph.size.height.toFloat().coerceAtLeast(1f)
               val feather = height * fadeWidth.coerceIn(.2f, 1.4f)
               val edge = (width + feather) * fraction
-              translate(slice.x, slice.baselineOffset - liftAmplitudePx * wave) {
-                scale(1f + .075f * wave, pivot = Offset(width * .5f, glyph.firstBaseline)) {
-                  // One shaped glyph run and one transform for both ink and glow: no
-                  // rectangular per-character clip or separately positioned shadow copy.
-                  drawText(glyph, brush = Brush.horizontalGradient(listOf(baseFg, dimFg), edge - feather, edge),
-                    shadow = Shadow(baseFg.copy(alpha = .72f * wave), Offset.Zero, (height * .17f).coerceAtLeast(1f)))
-                }
+              translate(slice.x, slice.baselineOffset) {
+                drawText(glyph, brush = Brush.horizontalGradient(listOf(baseFg, dimFg), edge - feather, edge))
               }
             }
           }

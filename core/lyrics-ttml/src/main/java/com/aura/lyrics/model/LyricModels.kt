@@ -121,3 +121,15 @@ data class LyricCustomizationConfig(
   val floatingLyricsLocked: Boolean = false,
   val statusBarLyricsEnabled: Boolean = true,
 )
+
+/** A reading is not a translation. Prefer explicit language metadata over script guesses. */
+fun LyricLine.hasTranslationFor(target: String): Boolean {
+  val value = translation?.trim()?.takeIf(String::isNotEmpty) ?: return false
+  if (value.equals(transliteration?.trim(), true) || romanizations.values.any { value.equals(it.trim(), true) }) return false
+  val tagged = translations.filterValues { it.trim() == value }.keys.filter(String::isNotBlank)
+  if (tagged.isNotEmpty()) return tagged.any { it.substringBefore('-').equals(target, true) && !it.contains("-Latn", true) }
+  // Untagged Latin text can be a legitimate English translation or romanization.
+  // Don't discard it, but don't claim it fulfils a request for Chinese either.
+  return target != "zh" || (value.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN } &&
+    value.none { Character.UnicodeScript.of(it.code) in setOf(Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA) })
+}

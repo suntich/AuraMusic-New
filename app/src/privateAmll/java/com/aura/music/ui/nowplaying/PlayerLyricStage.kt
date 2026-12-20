@@ -83,7 +83,7 @@ import com.aura.lyrics.ui.LyricsUiLabels
             secondaryFontSize = (config.fontSizeSp * config.subLineScale).sp,
             activeScale = if (reducedMotion) 1f else config.syllableScaleBoost.coerceIn(1f, 1.08f),
             enableSpring = config.springScroll && !reducedMotion, enableScale = !reducedMotion,
-            enableWordEmphasis = !reducedMotion && quality >= 1f, enableBlur = blur && !reducedMotion,
+            enableWordEmphasis = false, enableBlur = blur && !reducedMotion,
             hidePassedLines = config.hidePassedLines, alignPosition = config.alignPosition,
             wordFadeWidthEm = config.wordFadeWidth), onLineClick = { seek((it.startTimeMs - offset).coerceAtLeast(0L)) }, bottomLine = {
               TextButton(onClick={selecting=true}) { Text(stringResource(R.string.np_selection_tools)) }

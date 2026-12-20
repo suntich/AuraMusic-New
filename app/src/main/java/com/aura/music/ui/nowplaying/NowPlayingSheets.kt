@@ -451,7 +451,7 @@ fun NowPlayingMorePopover(
               onToggle = onToggleShowTransliteration,
             )
             PopoverMenuRow(
-              label = s.translateLyricsAction,
+              label = androidx.compose.ui.res.stringResource(com.example.R.string.lyric_retranslate),
               value = if (isTranslatingLyrics) "..." else "AI / ML Kit",
               icon = Icons.Rounded.Translate,
               fg = fg,
