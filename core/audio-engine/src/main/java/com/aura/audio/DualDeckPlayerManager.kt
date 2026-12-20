@@ -124,6 +124,9 @@ class DualDeckPlayerManager(private val context: Context) {
   val state: StateFlow<PlayerPlaybackState> = _state.asStateFlow()
 
   // High-frequency (~50-60fps) clock updated independently so main UI tree never recomposes 60x/sec
+  @Volatile private var lyricClock = MediaTimeAnchor()
+  val liveMediaTimeMs: Long get() = lyricClock.positionAt(android.os.SystemClock.elapsedRealtime())
+
   private val _positionMsFlow = MutableStateFlow(0L)
   val positionMsFlow: StateFlow<Long> = _positionMsFlow.asStateFlow()
 
@@ -350,6 +353,7 @@ class DualDeckPlayerManager(private val context: Context) {
     retriedStreamTrackIds.clear()
 
     val track = tracks[idx]
+    lyricClock = MediaTimeAnchor()
     _positionMsFlow.value = 0L
     _state.value =
       _state.value.copy(
@@ -428,6 +432,7 @@ class DualDeckPlayerManager(private val context: Context) {
     pendingSeekTargetMs = clamped
     pendingSeekSetElapsedMs = android.os.SystemClock.elapsedRealtime()
     activePlayer.seekTo(clamped)
+    lyricClock = MediaTimeAnchor(positionMs=clamped)
     _positionMsFlow.value = clamped
     _state.value = _state.value.copy(positionMs = clamped)
   }
@@ -602,6 +607,7 @@ class DualDeckPlayerManager(private val context: Context) {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
           if (isDeckA == activeIsA) {
+            lyricClock = MediaTimeAnchor(player.currentPosition,android.os.SystemClock.elapsedRealtime(),player.playbackParameters.speed,isPlaying,player.duration)
             val effective =
               isPlaying || (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING)
             _state.value = _state.value.copy(isPlaying = effective)
@@ -685,6 +691,7 @@ class DualDeckPlayerManager(private val context: Context) {
         val dur = player.duration.takeIf { it > 0L } ?: _state.value.currentTrack?.durationMs ?: 0L
         val rms = if (player.isPlaying) activeProcessor.rmsEnergy.value else 0f
 
+        lyricClock = MediaTimeAnchor(pos,android.os.SystemClock.elapsedRealtime(),player.playbackParameters.speed,player.isPlaying && pendingSeekTargetMs<0,dur)
         if (_positionMsFlow.value != pos) {
           _positionMsFlow.value = pos
         }

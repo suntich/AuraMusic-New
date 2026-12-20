@@ -292,7 +292,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
   val isGeneratingPlaylist: StateFlow<Boolean> = _isGeneratingPlaylist.asStateFlow()
 
   val playbackState: StateFlow<PlayerPlaybackState> = playerManager.state
-  val livePositionMs: Long get() = playerManager.positionMsFlow.value
+  val livePositionMs: Long get() = playerManager.liveMediaTimeMs
   val plugins: StateFlow<List<InstalledLyricoPlugin>> = pluginManager.plugins
   val modelStatuses: StateFlow<List<ModelItemStatus>> = modelDownloadManager.statuses
   val audioFeatures: StateFlow<Map<String, TrackAudioFeatures>> = AudioFeatureStore.features

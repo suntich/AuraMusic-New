@@ -97,3 +97,6 @@
 ## Now Playing 专项 N0（评估；禁止在未确认前开始 N1）
 - 重读 PLAN_NOWPLAYING 全文（第 0 步、许可、N0–N8），以及本文件 M1/M2/M3、P0–P4 联合推进与 P5/P6 遗留。先提交用户原文 `5dcae05`，再审计当前分支基线 b438bb7、截图及上游许可证。
 - `docs/np-spec.md`：17 个文件/16 张不同画面、状态矩阵、原图墨迹测量与可复现脚本、现状/差异和待补录屏。`docs/credits.md` 固定 R1/R2/R4/R5 版本及 R3/R6 边界。没有引入渲染器、Apple 素材或 UI 变更。B 为待确认默认路线。
+
+## Now Playing N1 — 路线 A（仅自用）
+重读 PLAN_NOWPLAYING 第0步、许可、N1/N8 与 PROGRESS N0。继续使用 ID+serial 的 LyricSession、锁定表、下一首预取；修复单音节 YRC 被当成逐行、短词时长被强制拉长、ELRC 词偏移不随行偏移、乱序 YRC。MediaTimeAnchor 对实际活动播放器采样，用单调时间和媒体速率在采样间外推，缓冲不按 playWhenReady 推进，seek 重置锚点。测试 LyricClockBoundaryTest；回滚本提交不涉及 schema 或偏好。
