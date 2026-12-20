@@ -41,6 +41,7 @@ import com.aura.lyrics.model.LyricCustomizationConfig
   BoxWithConstraints(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
     Color(0xF0181B22), Color(0xAD181D24), Color(0x20101818), Color(0x40101818)
   ))).statusBarsPadding().navigationBarsPadding().testTag("portrait_lyrics_page")) {
+    val pageHeight = maxHeight
     val gutter = maxWidth * .073f
     val artSize = (maxWidth * .166f).coerceIn(48.dp,72.dp)
     val type = (maxWidth.value * .080f * config.fontSizeSp / 28f).coerceIn(18f,44f)
@@ -63,7 +64,7 @@ import com.aura.lyrics.model.LyricCustomizationConfig
         if (!focused) {
           actions()
           LyricTimeRail(playback, clock, seek, info)
-          Row(Modifier.fillMaxWidth().height((maxHeight*.16f).coerceIn(64.dp,140.dp)), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+          Row(Modifier.fillMaxWidth().height((pageHeight*.16f).coerceIn(64.dp,140.dp)), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             AppleTransportButton(Icons.Rounded.FastRewind,"Previous",white,42.dp,64.dp,"now_playing_prev",previous)
             ApplePlayPauseButton(playback.isPlaying,white,"now_playing_play_pause",toggle)
             AppleTransportButton(Icons.Rounded.FastForward,"Next",white,42.dp,64.dp,"now_playing_next",next)
@@ -74,7 +75,7 @@ import com.aura.lyrics.model.LyricCustomizationConfig
             LyricCircle(Icons.Rounded.SpeakerGroup,s.airPlayOutputTitle,"now_playing_audio_path_btn",output,false,false)
             LyricCircle(Icons.AutoMirrored.Rounded.QueueMusic,s.queueTabLabel,"tab_queue",queue,false,false)
           }
-          Spacer(Modifier.height((maxHeight*.024f).coerceAtMost(20.dp)))
+          Spacer(Modifier.height((pageHeight*.024f).coerceAtMost(20.dp)))
         }
       }
     }
