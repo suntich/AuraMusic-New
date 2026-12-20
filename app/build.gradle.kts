@@ -16,13 +16,17 @@ val revision = providers.environmentVariable("GITHUB_SHA").orElse(providers.exec
 val builtAt = Instant.now().toString()
 val runNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").getOrElse("local")
 
+val privateAmll=providers.gradleProperty("privateAmllDir").isPresent
+androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")){if(privateAmll) it.enable=false}
+
 android {
   namespace = "com.example"
   compileSdk { version = release(37) { minorApiLevel = 2 } }
 
   defaultConfig {
     applicationId = "com.aistudio.auramusic.xkmqzp"
-    minSdk = 24
+    minSdk = if(privateAmll) 26 else 24
+    buildConfigField("boolean","PRIVATE_AMLL",privateAmll.toString())
     targetSdk = 36
     buildConfigField("String", "REVISION", "\"$revision\"")
     buildConfigField("String", "BUILD_UTC", "\"$builtAt\"")
@@ -72,6 +76,7 @@ android {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
   }
+  sourceSets["main"].java.srcDir(if(privateAmll) "src/privateAmll/java" else "src/standardLyrics/java")
   buildFeatures {
     compose = true
     buildConfig = true
@@ -96,6 +101,7 @@ googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.W
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {
+  if(privateAmll) implementation(project(":private-renderer"))
   implementation(project(":core:liquidglass"))
   implementation(project(":core:taglib"))
   implementation(project(":core:lyrics-ttml"))

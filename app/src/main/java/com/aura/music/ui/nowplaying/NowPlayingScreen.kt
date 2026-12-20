@@ -444,25 +444,11 @@ fun NowPlayingScreen(
               modifier = Modifier.weight(0.54f).fillMaxHeight().padding(top = 12.dp, bottom = 12.dp),
             ) {
               androidx.compose.runtime.key(track?.id) {
-                AppleMusicLyricsView(
-                  onManualSearchLyrics = { showManualSearchSheet = true },
-                lyrics = activeLyrics,
-                currentPositionMs = playbackState.positionMs,
-                trackOffsetMs = trackOffsetMs,
-                config = lyricConfig,
-                isDarkTheme = isDarkTheme,
-                trackTitle = track?.title ?: s.selectTrackTitle,
-                trackArtist = track?.artist ?: "",
-                onSeekToMs = onSeekToMs,
-                onShareSelectedLyrics = { lines -> shareLines = lines },
-                labels = lyricsLabels,
-                positionProvider = positionProvider,
-                isPlaying = playbackState.isPlaying,
-                seekSerial = lyricSeekSerial,
-                enableDepthBlur = !reducedEffects && animQuality.enableDepthBlur,
-                qualityTierScale = animQuality.qualityTierScale,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                )
+                PlayerLyricStage(activeLyrics,playbackState.positionMs,trackOffsetMs,lyricConfig,isDarkTheme,
+                    track?.title ?: s.selectTrackTitle,track?.artist.orEmpty(),{ lyricSeekSerial++;onSeekToMs(it) },
+                    { shareLines=it },lyricsLabels,positionProvider,playbackState.isPlaying,lyricSeekSerial,
+                    !reducedEffects && animQuality.enableDepthBlur,animQuality.qualityTierScale,
+                    reducedEffects || playbackState.playbackSpeed!=1f,{showManualSearchSheet=true},Modifier.weight(1f).fillMaxWidth())
               }
               if (!focused) LyricsFloatingOverlayActions(
                 activeLyrics = activeLyrics,
@@ -628,25 +614,11 @@ fun NowPlayingScreen(
                   NowPlayingTab.LYRICS -> {
                     Column(modifier = Modifier.fillMaxSize()) {
                       androidx.compose.runtime.key(track?.id) {
-                        AppleMusicLyricsView(
-                          onManualSearchLyrics = { showManualSearchSheet = true },
-                        lyrics = activeLyrics,
-                        currentPositionMs = playbackState.positionMs,
-                        trackOffsetMs = trackOffsetMs,
-                        config = lyricConfig,
-                        isDarkTheme = isDarkTheme,
-                        trackTitle = track?.title ?: s.selectTrackTitle,
-                        trackArtist = track?.artist ?: "",
-                        onSeekToMs = onSeekToMs,
-                        onShareSelectedLyrics = { lines -> shareLines = lines },
-                        labels = lyricsLabels,
-                        positionProvider = positionProvider,
-                        isPlaying = playbackState.isPlaying,
-                        seekSerial = lyricSeekSerial,
-                        enableDepthBlur = !reducedEffects && animQuality.enableDepthBlur,
-                        qualityTierScale = animQuality.qualityTierScale,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        )
+                        PlayerLyricStage(activeLyrics,playbackState.positionMs,trackOffsetMs,lyricConfig,isDarkTheme,
+                    track?.title ?: s.selectTrackTitle,track?.artist.orEmpty(),{ lyricSeekSerial++;onSeekToMs(it) },
+                    { shareLines=it },lyricsLabels,positionProvider,playbackState.isPlaying,lyricSeekSerial,
+                    !reducedEffects && animQuality.enableDepthBlur,animQuality.qualityTierScale,
+                    reducedEffects || playbackState.playbackSpeed!=1f,{showManualSearchSheet=true},Modifier.weight(1f).fillMaxWidth())
                       }
                       if (!focused) LyricsFloatingOverlayActions(
                         activeLyrics = activeLyrics,

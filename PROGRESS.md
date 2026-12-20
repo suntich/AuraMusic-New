@@ -100,3 +100,6 @@
 
 ## Now Playing N1 — 路线 A（仅自用）
 重读 PLAN_NOWPLAYING 第0步、许可、N1/N8 与 PROGRESS N0。继续使用 ID+serial 的 LyricSession、锁定表、下一首预取；修复单音节 YRC 被当成逐行、短词时长被强制拉长、ELRC 词偏移不随行偏移、乱序 YRC。MediaTimeAnchor 对实际活动播放器采样，用单调时间和媒体速率在采样间外推，缓冲不按 playWhenReady 推进，seek 重置锚点。测试 LyricClockBoundaryTest；回滚本提交不涉及 schema 或偏好。
+
+## Now Playing N2 — 接入隔离的私用 R1
+重读 PLAN_NOWPLAYING N0.4/N2、PROGRESS N0/N1。两种方案：直接引入上游 AAR 会影响 minSdk/分发，故采用显式本机源码目录 + 私用构建 minSdk26，普通构建保持24。应用共享同一 Lyrics/seek/lock 数据，私用渲染适配词、ruby、逐词音译、声部；原有选择/分享入口保留。另拆分原渲染器、调整间奏阈值。专用 Actions 不传 APK；源码与许可策略见 docs/private-lyrics.md。逐像素/真机手感仍未确认。

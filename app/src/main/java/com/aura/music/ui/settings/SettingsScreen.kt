@@ -259,6 +259,7 @@ fun SettingsScreen(
     if(!wide && panel.isEmpty()) item { directory() }
     if(com.example.BuildConfig.DEBUG && detail=="diagnostics") item { com.aura.music.diagnostics.DiagnosticPanel() }
     if(detail=="about") item { Text(androidx.compose.ui.res.stringResource(com.example.R.string.diag_build,com.example.BuildConfig.VERSION_NAME,com.example.BuildConfig.REVISION,com.example.BuildConfig.BUILD_UTC,com.example.BuildConfig.CI_RUN)) }
+    if(detail=="about" && com.example.BuildConfig.PRIVATE_AMLL) item { Text("YAQMC/amll-android · AGPL-3.0-only · 1a3e2c4") }
     if(detail=="about") item { Text("AuraMusic · ${com.example.BuildConfig.VERSION_NAME}\nKyant Backdrop · Apache-2.0\nAMLL · AGPL-3.0-only") }
     if(detail=="play") item {
       InsetGroupedList(isDarkTheme) {

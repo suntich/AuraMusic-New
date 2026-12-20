@@ -8,3 +8,5 @@
 |[dokar3/amlv](https://github.com/dokar3/amlv/tree/f2d9f2774ef465ed2f653970521c1df3cca6d895)|LICENSE 为 Apache-2.0。|仅结构参考，不能替代逐字引擎。|
 |[alexzhirkevich/KLyrics](https://github.com/alexzhirkevich/KLyrics/tree/7e0db90fac816833996eff0a7eddf6f536a731a2)|LICENSE 为 MIT。|仅功能对照，无源码复制。|
 |Apple [Materials](https://developer.apple.com/design/human-interface-guidelines/materials)、[Sheets](https://developer.apple.com/design/human-interface-guidelines/sheets)、[Menus](https://developer.apple.com/design/human-interface-guidelines/menus)、WWDC25 [323](https://developer.apple.com/videos/play/wwdc2025/323/) / [284](https://developer.apple.com/videos/play/wwdc2025/284/)|分别强调控制层/内容分离、限定上下文任务、上下文命令；323 是 SwiftUI、284 是 UIKit，均讨论 iOS **26** 框架设计而非 27 播放器几何。Android 7.0 具体构建和 iOS 27 横屏的同状态官方像素样本未确认。|不推断半屏高度或旋转转场；只以用户同状态图作为视觉基准，不提取字体、图标或图片资产。|
+
+N2：用户明确选择 A。仅私人 debug 可指定本机 R1 checkout；使用本仓库 Gradle 插件/BOM 构建独立模块，不执行上游发布脚本。参见 `docs/private-lyrics.md`。普通 APK 不含 R1 字节码。保留原始 notice，未将缺失的上游 LICENSE 描述为已存在。
