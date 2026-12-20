@@ -20,3 +20,14 @@ jobs:
             grep -E '^e:|^Execution failed|^> (Could not|Unresolved)|^  Line ' "$RUNNER_TEMP/private.log" | head -30 | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           }
+      - name: Report private test failures without uploading binaries
+        if: failure()
+        run: |
+          grep -E 'FAILED|No space left|^> |^   >' "$RUNNER_TEMP/private.log" | tail -20 | while IFS= read -r line; do echo "::error::$line"; done
+          python - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          for report in pathlib.Path('app/build/test-results').rglob('TEST-*.xml'):
+              for case in ET.parse(report).iter('testcase'):
+                  for failure in case.findall('failure')[:1]:
+                      print('::error::'+case.get('name','')+': '+failure.get('message','')[:400])
+          PY

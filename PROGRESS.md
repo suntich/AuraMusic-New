@@ -108,3 +108,5 @@
 重读 PLAN_NOWPLAYING §3.1–3.5、PROGRESS N0–N2。128² 有界解码、亮度压缩和四对角采样放在 IO；API33 硬件 Canvas 直接采样原创 AGSL，不再用软件离屏 Canvas 执行 RuntimeShader；旧系统/静态使用 Canvas，缺图使用 palette。换图保留上一张作淡变，移除暂停后的滑行动画。尚未取得同曲视频、API32/33 真机玻璃采样和逐帧对比度证据。AGSL 的坐标量化不是实际半分辨率离屏渲染，旧版也不是独立高斯核，不能把两项记为完整验收。
 
 复验：N1 两条 CI 50655087883、50655087866 全绿。N2 普通和私用首轮均在 app Kotlin 编译找不到 StageRenderer；N3 同样。可改用双 flavor（会改 CI 任务名）或为当前变体声明 Kotlin 源目录（保留现有任务）；选择后者并重新验证。
+
+修正源码集后，ae52590 普通版 debug/签名/两次启动/全模块单测/lint（50655764264），release 和手势回归（50655764183）全绿；私用 assembleDebug 编译错误已消除，但 50655764245 在 testDebugUnitTest 失败，新增仅报告失败项的诊断，不上传私用 APK。
