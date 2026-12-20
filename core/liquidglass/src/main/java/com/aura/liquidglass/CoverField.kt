@@ -27,7 +27,19 @@ internal fun prepareCover(context: Context, path: String): Bitmap? {
     fun channel(n:Int) = (24+(((a ushr n and 255)+(b ushr n and 255)+(c ushr n and 255)+(d ushr n and 255))*0.20f).toInt()).coerceIn(24,228)
     Color.rgb(channel(16),channel(8),channel(0))
   }
-  return Bitmap.createBitmap(out,SIDE,SIDE,Bitmap.Config.ARGB_8888)
+  // Finish the sparse diagonal taps with a separable tent filter. Done once per
+  // cover on the worker, not once per shader frame; foreground ink stays sharp.
+  fun soften(input:IntArray,horizontal:Boolean)=IntArray(input.size){ i ->
+    val x=i%SIDE; val y=i/SIDE
+    var r=0; var g=0; var b=0
+    for(delta in -4..4){
+      val pixel=if(horizontal) input[y*SIDE+(x+delta).coerceIn(0,SIDE-1)] else input[(y+delta).coerceIn(0,SIDE-1)*SIDE+x]
+      val weight=5-kotlin.math.abs(delta)
+      r+=Color.red(pixel)*weight; g+=Color.green(pixel)*weight; b+=Color.blue(pixel)*weight
+    }
+    Color.rgb(r/25,g/25,b/25)
+  }
+  return Bitmap.createBitmap(soften(soften(out,true),false),SIDE,SIDE,Bitmap.Config.ARGB_8888)
 }
 
 @RequiresApi(33)

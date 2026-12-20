@@ -189,7 +189,7 @@ fun SettingsScreen(
     "language" to s.languageSectionTitle,"about" to s.aboutGroup) + if(com.example.BuildConfig.DEBUG) listOf("diagnostics" to androidx.compose.ui.res.stringResource(com.example.R.string.diag_debug)) else emptyList()
   val index = mapOf(
     "appearance" to listOf(androidx.compose.ui.res.stringResource(com.example.R.string.app_font_title),s.glassLabel,s.reduceMotion,s.reduceTransparency,s.animQualitySectionTitle,s.animatedArtworkSection,s.clearCacheBtn(animatedCacheSizeMb))+s.accentLabels,
-    "play" to listOf(s.autoMixTitle,s.sleepTimerMenu,s.audioQualitySectionTitle,s.mixRails,s.mixStretchLabel),
+    "play" to listOf(s.autoMixTitle,s.sleepTimerMenu,s.audioQualitySectionTitle,s.transitionModeMenu,s.mixRails,s.mixStretchLabel),
     "lyrics" to listOf(s.idleLyrics,s.lyricSourcePriority,s.lyricoSaveSection,s.showTranslationLabel,s.showTranslitLabel,"TTML","LRC"),
     "storage" to listOf(s.musicSourceSection,s.artistRuleSection),
     "plugins" to listOf(s.preferredFormatTitle,"Lyrico","QQ"),"ai" to listOf("API","AI",settings.activeAiProfile?.name.orEmpty()),
@@ -199,18 +199,10 @@ fun SettingsScreen(
   val pageTitle=panels.firstOrNull { it.first==detail }?.second ?: s.settingsTitle
   androidx.activity.compose.BackHandler(panel.isNotEmpty()) { panel="" }
   val directory: @Composable () -> Unit = {
-      Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        OutlinedTextField(value=query,onValueChange={query=it.take(120)},singleLine=true,label={Text(s.searchTitle)},
-          modifier=Modifier.fillMaxWidth(),shape=androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
-        val icons=listOf(Icons.Rounded.Palette, Icons.Rounded.GraphicEq, Icons.Rounded.Lyrics, Icons.Rounded.CleaningServices,
-          Icons.Rounded.Extension, Icons.Rounded.Psychology, Icons.Rounded.Forum, Icons.Rounded.Language, Icons.Rounded.Tune)
-        panels.forEachIndexed { i,(key,label) ->
-          val term=query.trim()
-          val hits=if(term.isEmpty()) listOf(label) else (listOf(label)+index[key].orEmpty()).distinct().filter { it.contains(term,ignoreCase=true) }
-          hits.forEach { hit ->
-          val value=when(key) { "language"->settings.appLanguage.nativeName; "appearance"->settings.appearanceMode.localizedTitle(s); "play"->quality.localizedTitle(s); "plugins"->pluginCount.toString(); "ai"->settings.activeAiProfile?.name.orEmpty(); "about"->com.example.BuildConfig.VERSION_NAME; else->"" }
-          androidx.compose.material3.Surface(shape=androidx.compose.foundation.shape.RoundedCornerShape(20.dp),color=MaterialTheme.colorScheme.surfaceContainer) {
-          SettingsRow(icons.getOrElse(i){ Icons.Rounded.Tune },accent,if(term.isEmpty())label else hit,if(term.isEmpty() || hit==label) "" else label,fg, onClick={
+    SettingsDirectory(panels.toMap(),index,mapOf("language" to settings.appLanguage.nativeName,"appearance" to settings.appearanceMode.localizedTitle(s),
+      "play" to quality.localizedTitle(s),"plugins" to pluginCount.toString(),"ai" to settings.activeAiProfile?.name.orEmpty(),"about" to com.example.BuildConfig.VERSION_NAME),
+      query,{query=it},if(wide) detail else null) { key,hit,label ->
+        val term=query.trim()
             when {
               key=="plugins" -> onOpenPluginManager()
               key=="ai" -> onOpenAiSettings()
@@ -219,22 +211,24 @@ fun SettingsScreen(
               else -> {
                 panel=key
                 if(term.isNotEmpty()) jump=key to when {
-                  key=="appearance" && hit==s.animQualitySectionTitle -> 3
-                  key=="appearance" && hit !in listOf(label,s.animatedArtworkSection,s.clearCacheBtn(animatedCacheSizeMb)) -> 2
+                  key=="appearance" && hit==s.animQualitySectionTitle -> 4
+                  key=="appearance" && hit in listOf(s.animatedArtworkSection,s.clearCacheBtn(animatedCacheSizeMb)) -> 3
+                  key=="appearance" && hit in listOf(s.glassLabel,s.reduceMotion,s.reduceTransparency) -> 2
+                  key=="play" && hit==s.audioQualitySectionTitle -> 3
+                  key=="play" && hit==s.sleepTimerMenu -> 4
+                  key=="play" && hit==s.transitionModeMenu -> 2
                   key=="storage" && hit==s.artistRuleSection -> 2
                   key=="lyrics" && hit==s.lyricoSaveSection -> 2
                   else -> 1
                 }
               }
             }
-          },badgeText=value,searchTerm=term)
-          }
-          }
-        }
       }
-    }
+  }
   Row(Modifier.fillMaxSize()) {
-    if(wide) androidx.compose.foundation.lazy.LazyColumn(Modifier.width(280.dp).statusBarsPadding().padding(12.dp)) { item { directory() } }
+    if(wide) androidx.compose.foundation.lazy.LazyColumn(Modifier.width(296.dp).statusBarsPadding(),contentPadding=PaddingValues(start=14.dp,end=14.dp,top=18.dp,bottom=100.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+      item { Text(s.settingsTitle,fontSize=30.sp,fontWeight=FontWeight.Bold) }; item { directory() }
+    }
   androidx.compose.runtime.saveable.rememberSaveableStateHolder().SaveableStateProvider(detail.ifEmpty { "directory" }) {
   val detailList=if(detail.isEmpty()) listState else androidx.compose.foundation.lazy.rememberLazyListState()
   androidx.compose.runtime.LaunchedEffect(detail,jump) {
@@ -248,9 +242,10 @@ fun SettingsScreen(
     verticalArrangement = Arrangement.spacedBy(24.dp),
   ) {
     item {
-      Text(text = pageTitle, style = MaterialTheme.typography.displaySmall, color = fg)
+      if(panel.isNotEmpty() && !wide) TextButton({panel=""}) { Text("‹  ${s.settingsTitle}") }
+      Text(text = pageTitle, style = MaterialTheme.typography.displaySmall, fontWeight=FontWeight.Bold, color = fg)
       Text(
-        text = s.settingsSubtitle,
+        text = if(detail.isEmpty()) s.settingsSubtitle else index[detail].orEmpty().filter(String::isNotBlank).take(3).joinToString(" · "),
         color = subFg,
         fontSize = 12.sp,
       )
@@ -262,16 +257,32 @@ fun SettingsScreen(
     if(detail=="about" && com.example.BuildConfig.PRIVATE_AMLL) item { Text("YAQMC/amll-android · AGPL-3.0-only · 1a3e2c4") }
     if(detail=="about") item { Text("AuraMusic · ${com.example.BuildConfig.VERSION_NAME}\nKyant Backdrop · Apache-2.0\nAMLL · AGPL-3.0-only") }
     if(detail=="play") item {
-      InsetGroupedList(isDarkTheme) {
+      SettingsGroup {
         Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){
           Text(androidx.compose.ui.res.stringResource(com.example.R.string.mini_swipe_tracks),Modifier.weight(1f));Switch(settings.swipeMiniTracks,onMiniSwipe)
         }
         SettingsRow(Icons.Rounded.GraphicEq,accent,s.autoMixTitle,"",fg,onOpenAutoMixModels)
-        com.aura.audio.TransitionMode.entries.forEach { mode -> TextButton({onTransition(mode)}) {Text(mode.localizedTitle(s) + if(mode==settings.transitionMode) " ✓" else "")} }
-        Text(s.audioQualitySectionTitle,Modifier.padding(16.dp)); com.aura.audio.PlaybackAudioQuality.entries.forEach { q ->TextButton({onQuality(q)}) {Text(q.localizedTitle(s) + if(q==quality) " ✓" else "")} }
-        Text(s.sleepTimerMenu,Modifier.padding(16.dp)); Row { listOf(0,15,30,60).forEach { m->TextButton({onTimer(m)}) {Text(if(m==0)s.sleepOffLabel else s.sleepRemainingLabel(m*60L))} } }
       }
     }
+    if(detail=="play") item {
+      Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        SettingsCaption(s.transitionModeMenu)
+        SettingsGroup { com.aura.audio.TransitionMode.entries.forEach { mode -> SettingsChoice(mode.localizedTitle(s),mode==settings.transitionMode,{onTransition(mode)}) } }
+      }
+    }
+    if(detail=="play") item {
+      Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        SettingsCaption(s.audioQualitySectionTitle)
+        SettingsGroup { com.aura.audio.PlaybackAudioQuality.entries.forEach { q -> SettingsChoice(q.localizedTitle(s),q==quality,{onQuality(q)}) } }
+      }
+    }
+    if(detail=="play") item {
+      Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        SettingsCaption(s.sleepTimerMenu)
+        SettingsGroup { listOf(0,15,30,60).forEach { m -> SettingsChoice(if(m==0)s.sleepOffLabel else s.sleepRemainingLabel(m*60L),false,{onTimer(m)}) } }
+      }
+    }
+
     if(detail=="lyrics") item { SettingsRow(Icons.Rounded.Lyrics,accent,s.lyricCustomTitle,"",fg,onOpenLyricCustomization) }
     if(detail=="about" && lastLyricDiagnostic!=null) item { Text(lastLyricDiagnostic) }
     if (com.example.BuildConfig.DEBUG && detail=="about") item { GalleryEntry() }
@@ -298,21 +309,92 @@ fun SettingsScreen(
         cardTint = cardTint,
         isDarkTheme = isDarkTheme,
       ) {
+        AppLanguage.entries.forEach { lang -> SettingsChoice(lang.nativeName,settings.appLanguage==lang,{onSetLanguage(lang)}, Modifier.testTag("lang_btn_${lang.code}")) }
+      }
+    }
+
+    // 液态玻璃外观与封面展示
+    if(detail=="appearance") item {
+      GlassSettingsSection(title = s.appearanceSection, icon = Icons.Rounded.Palette, cardTint = cardTint, isDarkTheme = isDarkTheme) {
+        AppFontSetting(settings.appFont,onSetAppFont)
+        com.aura.music.data.AccentChoice.entries.zip(s.accentLabels).forEach { (choice, label) ->
+          Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onSetAccent(choice) }, verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.RadioButton(selected = choice == settings.accentChoice, onClick = null, modifier = Modifier.padding(12.dp))
+            Text(label)
+          }
+        }
+        if (settings.accentChoice == com.aura.music.data.AccentChoice.CUSTOM) {
+          var hex by remember(settings.customRgb) { mutableStateOf(settings.customRgb.toString(16).padStart(6, '0')) }
+          OutlinedTextField(value = hex, onValueChange = { raw ->
+            val candidate = raw.removePrefix("#").take(6)
+            if (candidate.all { it in "0123456789abcdefABCDEF" }) {
+              hex = candidate
+              if (candidate.length == 6) candidate.toIntOrNull(16)?.let(onSetCustomRgb)
+            }
+          }, singleLine = true, label = { Text(s.accentLabels.last() + " (#RRGGBB)") })
+        }
+        AppearanceMode.entries.forEach { mode ->
+          val selected = settings.appearanceMode == mode
+          Row(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .gelPress { onSetAppearance(mode) }
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(mode.localizedTitle(s), color = if (selected) accent else fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+              Text(mode.localizedSub(s), color = subFg, fontSize = 12.sp)
+            }
+            if (selected) {
+              Text(s.inUse, color = accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+          }
+        }
+
+        Spacer(Modifier.height(6.dp))
+        Text(s.coverStyleLabel, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          AppLanguage.entries.forEach { lang ->
-            val selected = settings.appLanguage == lang
+          HalcyonCoverStyle.entries.forEach { style ->
+            val selected = settings.coverStyle == style
             LiquidGlassPillButton(
-              text = lang.nativeName,
+              text = style.localizedTitle(s),
               isDarkTheme = isDarkTheme,
               highlighted = selected,
-              modifier = Modifier.weight(1f).testTag("lang_btn_${lang.code}"),
-              onClick = { onSetLanguage(lang) },
+              modifier = Modifier.weight(1f),
+              onClick = { onSetCoverStyle(style) },
             )
           }
         }
       }
     }
 
+    if(detail=="appearance") item {
+      GlassSettingsSection(title=androidx.compose.ui.res.stringResource(com.example.R.string.pref_effects),icon=Icons.Rounded.Tune,cardTint=cardTint,isDarkTheme=isDarkTheme) {
+        var level by remember(settings.glassLevel) { mutableStateOf(settings.glassLevel) }
+        Text("${s.glassLabel} · ${(level * 100).toInt()}%")
+        if(settings.reduceTransparency) {
+          androidx.compose.material3.Slider(value=level,onValueChange={},enabled=false,modifier=Modifier.semantics { contentDescription=s.glassLabel })
+          Text(androidx.compose.ui.res.stringResource(com.example.R.string.glass_disabled_reason),color=subFg)
+        } else com.aura.liquidglass.GlassSlider(level,{level=it;onSetGlassLevel(it)},accent,subFg.copy(alpha=.28f),Modifier.semantics { contentDescription=s.glassLabel }) { dragging,v ->
+          level=if(dragging) v else settings.glassLevel
+        }
+        androidx.compose.runtime.CompositionLocalProvider(com.aura.liquidglass.LocalGlassStyle provides
+          com.aura.liquidglass.GlassStyle.resolve(level,settings.reduceTransparency,settings.reduceMotion)) {
+          TextButton({ level=.5f; onSetGlassLevel(level) },enabled=!settings.reduceTransparency,modifier=Modifier.liquidGlass()) { Text("${s.glassLabel} ↺ 50%") }
+        }
+        listOf(Triple(s.reduceTransparency, settings.reduceTransparency, onSetReduceTransparency),
+          Triple(s.reduceMotion, settings.reduceMotion, onSetReduceMotion),
+          Triple(androidx.compose.ui.res.stringResource(com.example.R.string.ui_touch_feedback),settings.hapticsEnabled,onHaptics)).forEach { (label, checked, change) ->
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, modifier = Modifier.weight(1f))
+            Switch(checked, change, modifier = Modifier.semantics { contentDescription = label })
+          }
+        }
+      }
+    }
     // 专辑库包 & 动态封面缓存管理
     if(detail=="appearance") item {
       GlassSettingsSection(
@@ -350,84 +432,6 @@ fun SettingsScreen(
             modifier = Modifier.weight(1f),
             onClick = { pendingClear="art" },
           )
-        }
-      }
-    }
-
-    // 液态玻璃外观与封面展示
-    if(detail=="appearance") item {
-      GlassSettingsSection(title = s.appearanceSection, icon = Icons.Rounded.Palette, cardTint = cardTint, isDarkTheme = isDarkTheme) {
-        AppFontSetting(settings.appFont,onSetAppFont)
-        com.aura.music.data.AccentChoice.entries.zip(s.accentLabels).forEach { (choice, label) ->
-          Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onSetAccent(choice) }, verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.material3.RadioButton(selected = choice == settings.accentChoice, onClick = null, modifier = Modifier.padding(12.dp))
-            Text(label)
-          }
-        }
-        if (settings.accentChoice == com.aura.music.data.AccentChoice.CUSTOM) {
-          var hex by remember(settings.customRgb) { mutableStateOf(settings.customRgb.toString(16).padStart(6, '0')) }
-          OutlinedTextField(value = hex, onValueChange = { raw ->
-            val candidate = raw.removePrefix("#").take(6)
-            if (candidate.all { it in "0123456789abcdefABCDEF" }) {
-              hex = candidate
-              if (candidate.length == 6) candidate.toIntOrNull(16)?.let(onSetCustomRgb)
-            }
-          }, singleLine = true, label = { Text(s.accentLabels.last() + " (#RRGGBB)") })
-        }
-        var level by remember(settings.glassLevel) { mutableStateOf(settings.glassLevel) }
-        Text("${s.glassLabel} · ${(level * 100).toInt()}%")
-        if(settings.reduceTransparency) {
-          androidx.compose.material3.Slider(value=level,onValueChange={},enabled=false,modifier=Modifier.semantics { contentDescription=s.glassLabel })
-          Text(androidx.compose.ui.res.stringResource(com.example.R.string.glass_disabled_reason),color=subFg)
-        } else com.aura.liquidglass.GlassSlider(level,{level=it;onSetGlassLevel(it)},accent,subFg.copy(alpha=.28f),Modifier.semantics { contentDescription=s.glassLabel }) { dragging,v ->
-          level=if(dragging) v else settings.glassLevel
-        }
-        androidx.compose.runtime.CompositionLocalProvider(com.aura.liquidglass.LocalGlassStyle provides
-          com.aura.liquidglass.GlassStyle.resolve(level,settings.reduceTransparency,settings.reduceMotion)) {
-          TextButton({ level=.5f; onSetGlassLevel(level) },enabled=!settings.reduceTransparency,modifier=Modifier.liquidGlass()) { Text("${s.glassLabel} ↺ 50%") }
-        }
-        listOf(Triple(s.reduceTransparency, settings.reduceTransparency, onSetReduceTransparency),
-          Triple(s.reduceMotion, settings.reduceMotion, onSetReduceMotion),
-          Triple(androidx.compose.ui.res.stringResource(com.example.R.string.ui_touch_feedback),settings.hapticsEnabled,onHaptics)).forEach { (label, checked, change) ->
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, modifier = Modifier.weight(1f))
-            Switch(checked, change, modifier = Modifier.semantics { contentDescription = label })
-          }
-        }
-        AppearanceMode.entries.forEach { mode ->
-          val selected = settings.appearanceMode == mode
-          Row(
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .gelPress { onSetAppearance(mode) }
-                .padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-          ) {
-            Column(modifier = Modifier.weight(1f)) {
-              Text(mode.localizedTitle(s), color = if (selected) accent else fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-              Text(mode.localizedSub(s), color = subFg, fontSize = 12.sp)
-            }
-            if (selected) {
-              Text(s.inUse, color = accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            }
-          }
-        }
-
-        Spacer(Modifier.height(6.dp))
-        Text(s.coverStyleLabel, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          HalcyonCoverStyle.entries.forEach { style ->
-            val selected = settings.coverStyle == style
-            LiquidGlassPillButton(
-              text = style.localizedTitle(s),
-              isDarkTheme = isDarkTheme,
-              highlighted = selected,
-              modifier = Modifier.weight(1f),
-              onClick = { onSetCoverStyle(style) },
-            )
-          }
         }
       }
     }
@@ -733,35 +737,10 @@ fun GlassSettingsSection(
   isDarkTheme: Boolean,
   content: @Composable () -> Unit,
 ) {
-  val fg = auraPalette(isDarkTheme).ink
-  val accent = MaterialTheme.colorScheme.primary
-  InsetGroupedList(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
-    Column(
-      modifier = Modifier.fillMaxWidth().padding(16.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-          modifier =
-            Modifier
-              .size(28.dp)
-              .clip(RoundedCornerShape(8.dp))
-              .background(accent.copy(alpha = 0.14f)),
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
-        }
-        Spacer(Modifier.width(10.dp))
-        Text(
-          text = title,
-          color = fg,
-          fontWeight = FontWeight.Bold,
-          fontSize = 15.sp,
-          letterSpacing = (-0.2).sp,
-        )
-      }
-      HairlineDivider(fg = fg)
-      content()
+  Column(verticalArrangement=Arrangement.spacedBy(7.dp)) {
+    SettingsCaption(title)
+    SettingsGroup {
+      Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) { content() }
     }
   }
 }
