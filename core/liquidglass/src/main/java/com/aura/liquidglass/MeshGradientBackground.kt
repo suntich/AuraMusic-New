@@ -284,6 +284,7 @@ fun MeshGradientBackground(
   targetFps: Int = 30,
   shaderResolutionScale: Float = 0.62f,
   staticGradientFallbackOnly: Boolean = false,
+  coverPath:String? = null,
   flowSpeed:Float = 1f,
   content: @Composable BoxScope.() -> Unit = {},
 ) {
@@ -351,112 +352,43 @@ fun MeshGradientBackground(
           }
         }
       }
-    } else if (isVisible && isForegroundActive && !staticGradientFallbackOnly) {
-      val coastFrames = 14
-      repeat(coastFrames) { step ->
-        withFrameNanos { frameNanos ->
-          if (lastTickNanos != 0L) {
-            val dtSec = ((frameNanos - lastTickNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-            val ease = 1f - (step.toFloat() / coastFrames.toFloat())
-            fluidTime += dtSec * 0.30f * ease
-          }
-          lastTickNanos = frameNanos
-        }
-      }
     }
   }
 
-  val meshShader =
-    remember(staticGradientFallbackOnly) {
-      if (!staticGradientFallbackOnly && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        LiquidGlassShader.createMeshGradientShader()
-      } else {
-        null
-      }
+  var field by remember { mutableStateOf<Bitmap?>(null) }
+  var previous by remember { mutableStateOf<Bitmap?>(null) }
+  val mix = remember { androidx.compose.animation.core.Animatable(1f) }
+  LaunchedEffect(coverPath) {
+    val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+      try { coverPath?.let { prepareCover(context,it) } } catch (_:Exception) { null }
     }
+    previous=field; field=loaded
+    if(previous!=null && loaded!=null && !staticGradientFallbackOnly){mix.snapTo(0f);mix.animateTo(1f,tween(800))} else mix.snapTo(1f)
+    previous=null
+  }
+  val warp = remember(field,staticGradientFallbackOnly) {
+    if(Build.VERSION.SDK_INT>=33 && !staticGradientFallbackOnly) field?.let { runCatching { coverShader(it) }.getOrNull() } else null
+  }
 
-  val scaleFactor = shaderResolutionScale.coerceIn(0.45f, 1.0f)
-
-  // Reusable downscaled offscreen buffer & Matrix on API 33+ for low-fillrate smooth 30fps mesh
+  val scaleFactor = shaderResolutionScale.coerceIn(.45f,1f)
   val offscreenPaint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
-  val srcRect = remember { Rect() }
-  val dstRect = remember { Rect() }
-  val downscaleBuffer = remember { mutableStateOf<Bitmap?>(null) }
-
-  DisposableEffect(Unit) {
-    onDispose {
-      downscaleBuffer.value?.let { bmp ->
-        if (!bmp.isRecycled) runCatching { bmp.recycle() }
-      }
-      downscaleBuffer.value = null
-    }
-  }
-
   Box(modifier = modifier) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && meshShader != null && !staticGradientFallbackOnly) {
-      Canvas(modifier = Modifier.fillMaxSize()) {
-        if (size.width >= 2f && size.height >= 2f) {
-          val ok =
-            runCatching {
-              val scaledW = (size.width * scaleFactor).roundToInt().coerceIn(96, 1080)
-              val scaledH = (size.height * scaleFactor).roundToInt().coerceIn(96, 1920)
-              meshShader.setFloatUniform("uResolution", scaledW.toFloat(), scaledH.toFloat())
-              meshShader.setFloatUniform("uTime", fluidTime)
-              meshShader.setFloatUniform("uEnergy", (smoothedEnergy * intensity).coerceIn(0f, 1f))
-              meshShader.setFloatUniform("uColor0", c0.red, c0.green, c0.blue, 1f)
-              meshShader.setFloatUniform("uColor1", c1.red, c1.green, c1.blue, 1f)
-              meshShader.setFloatUniform("uColor2", c2.red, c2.green, c2.blue, 1f)
-              meshShader.setFloatUniform("uColor3", c3.red, c3.green, c3.blue, 1f)
-              meshShader.setFloatUniform("uIsDark", if (isDarkTheme) 1f else 0f)
-
-              if (scaleFactor < 0.95f) {
-                var bmp = downscaleBuffer.value
-                if (bmp == null || bmp.isRecycled || bmp.width != scaledW || bmp.height != scaledH) {
-                  bmp?.takeIf { !it.isRecycled }?.let { runCatching { it.recycle() } }
-                  bmp = Bitmap.createBitmap(scaledW, scaledH, Bitmap.Config.ARGB_8888)
-                  downscaleBuffer.value = bmp
-                }
-                val offCanvas = android.graphics.Canvas(bmp)
-                offscreenPaint.shader = meshShader
-                offCanvas.drawRect(0f, 0f, scaledW.toFloat(), scaledH.toFloat(), offscreenPaint)
-                offscreenPaint.shader = null
-
-                srcRect.set(0, 0, scaledW, scaledH)
-                dstRect.set(0, 0, size.width.roundToInt(), size.height.roundToInt())
-                drawContext.canvas.nativeCanvas.drawBitmap(bmp, srcRect, dstRect, offscreenPaint)
-              } else {
-                drawRect(brush = ShaderBrush(meshShader))
-              }
-            }.isSuccess
-
-          if (!ok) {
-            drawRect(if (isDarkTheme) Color(0xFF070911) else Color(0xFFF3F5FA))
-          }
-
-          drawRect(
-            brush =
-              Brush.verticalGradient(
-                0.00f to Color.Transparent,
-                0.42f to Color.Transparent,
-                0.56f to cBottom.copy(alpha = if (isDarkTheme) 0.24f else 0.16f),
-                0.76f to cBottom.copy(alpha = if (isDarkTheme) 0.40f else 0.26f),
-                1.00f to cBottom.copy(alpha = if (isDarkTheme) 0.28f else 0.18f),
-              ),
-          )
-          if (isDarkTheme) {
-            drawRect(
-              brush =
-                Brush.verticalGradient(
-                  colors =
-                    listOf(
-                      Color.Black.copy(alpha = 0.14f),
-                      Color.Black.copy(alpha = 0.10f),
-                      Color.Black.copy(alpha = 0.34f),
-                    ),
-                ),
-            )
-          }
+    val image=field
+    if(image!=null) {
+      Canvas(Modifier.fillMaxSize()) {
+        val dst=android.graphics.RectF(0f,0f,size.width,size.height)
+        val canvas=drawContext.canvas.nativeCanvas
+        previous?.let { canvas.drawBitmap(it,null,dst,offscreenPaint) }
+        if(Build.VERSION.SDK_INT>=33 && warp!=null && canvas.isHardwareAccelerated){
+          warp.setFloatUniform("screen",size.width,size.height);warp.setFloatUniform("phase",fluidTime);warp.setFloatUniform("grid",scaleFactor)
+          drawRect(ShaderBrush(warp),alpha=mix.value)
+        } else {
+          offscreenPaint.alpha=(255*mix.value).roundToInt();canvas.drawBitmap(image,null,dst,offscreenPaint);offscreenPaint.alpha=255
+          val t=fluidTime*.2f
+          for(i in 0..2){val at=Offset(size.width*(.5f+.34f*sin(t+i*2f)),size.height*(.5f+.3f*cos(t+i*2f)));val r=size.maxDimension*.55f
+            drawCircle(Brush.radialGradient(listOf(c0.copy(alpha=.22f),Color.Transparent),at,r),r,at)}
         }
+        drawRect(if(isDarkTheme) Color.Black.copy(alpha=.54f) else Color.White.copy(alpha=.52f))
       }
     } else {
       // Static / legacy API <= 32 4-node radial gradient fallback (4-6 circles + vignette)

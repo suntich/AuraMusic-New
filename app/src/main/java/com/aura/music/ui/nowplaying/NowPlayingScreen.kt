@@ -315,6 +315,7 @@ fun NowPlayingScreen(
     ) {
       MeshGradientBackground(
         palette = meshPalette,
+        coverPath = activeAlbum?.staticCoverPath ?: track?.coverPath,
         audioEnergy = energyForMesh,
         isDarkTheme = isDarkTheme,
         isPlaying = playbackState.isPlaying,
