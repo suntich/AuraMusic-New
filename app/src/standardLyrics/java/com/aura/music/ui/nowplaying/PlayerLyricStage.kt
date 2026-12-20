@@ -8,12 +8,8 @@ import com.aura.lyrics.ui.*
 
 @Composable internal fun PlayerLyricStage(lyrics:ParsedLyrics?,position:Long,offset:Long,config:LyricCustomizationConfig,dark:Boolean,
  title:String,artist:String,seek:(Long)->Unit,share:(List<LyricLine>)->Unit,labels:LyricsUiLabels,clock:()->Long,playing:Boolean,
- serial:Int,blur:Boolean,quality:Float,legacyRequired:Boolean,search:()->Unit,modifier:Modifier) {
-  Box(modifier){
-    StageRenderer(lyrics,config,dark,offset,clock,playing,serial,blur,quality,legacyRequired,seek){
+ serial:Int,blur:Boolean,quality:Float,reducedMotion:Boolean,search:()->Unit,modifier:Modifier) {
       AppleMusicLyricsView(lyrics,position,offset,config,dark,title,artist,seek,onManualSearchLyrics=search,
         onShareSelectedLyrics=share,labels=labels,positionProvider=clock,isPlaying=playing,seekSerial=serial,
-        enableDepthBlur=blur,qualityTierScale=quality,modifier=Modifier.fillMaxSize())
-    }
-  }
+        enableDepthBlur=blur,qualityTierScale=quality,modifier=modifier)
 }

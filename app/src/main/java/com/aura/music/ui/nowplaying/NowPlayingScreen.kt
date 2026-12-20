@@ -449,7 +449,7 @@ fun NowPlayingScreen(
                     track?.title ?: s.selectTrackTitle,track?.artist.orEmpty(),{ lyricSeekSerial++;onSeekToMs(it) },
                     { shareLines=it },lyricsLabels,positionProvider,playbackState.isPlaying,lyricSeekSerial,
                     !reducedEffects && animQuality.enableDepthBlur,animQuality.qualityTierScale,
-                    reducedEffects || playbackState.playbackSpeed!=1f,{showManualSearchSheet=true},Modifier.weight(1f).fillMaxWidth())
+                    reducedEffects,{showManualSearchSheet=true},Modifier.weight(1f).fillMaxWidth())
               }
               if (!focused) LyricsFloatingOverlayActions(
                 activeLyrics = activeLyrics,
@@ -619,7 +619,7 @@ fun NowPlayingScreen(
                     track?.title ?: s.selectTrackTitle,track?.artist.orEmpty(),{ lyricSeekSerial++;onSeekToMs(it) },
                     { shareLines=it },lyricsLabels,positionProvider,playbackState.isPlaying,lyricSeekSerial,
                     !reducedEffects && animQuality.enableDepthBlur,animQuality.qualityTierScale,
-                    reducedEffects || playbackState.playbackSpeed!=1f,{showManualSearchSheet=true},Modifier.weight(1f).fillMaxWidth())
+                    reducedEffects,{showManualSearchSheet=true},Modifier.weight(1f).fillMaxWidth())
                       }
                       if (!focused) LyricsFloatingOverlayActions(
                         activeLyrics = activeLyrics,
