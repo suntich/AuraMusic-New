@@ -27,8 +27,8 @@ android {
     buildConfigField("String", "REVISION", "\"$revision\"")
     buildConfigField("String", "BUILD_UTC", "\"$builtAt\"")
     buildConfigField("String", "CI_RUN", "\"$runNumber\"")
-    versionCode = 4
-    versionName = "1.1-beta"
+    versionCode = 5
+    versionName = "1.5beta"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

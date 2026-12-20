@@ -20,11 +20,11 @@ jobs:
       - name: Checkout 代码
         uses: actions/checkout@v4
 
-      - name: 配置 JDK 17 与 Gradle 缓存
-        uses: actions/setup-java@v4
+      - name: 配置 JDK 21 与 Gradle 缓存
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
           cache: 'gradle'
 
       - name: Install Android SDK for compileSdk 37.2
@@ -61,3 +61,23 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: app/build/outputs/apk/release/*.apk
+
+      - name: Attach verified beta packages to the draft release
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/tags/1.5beta'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+          dir="$RUNNER_TEMP/packages"
+          mkdir -p "$dir"
+          cp app/build/outputs/apk/debug/app-debug.apk "$dir/AuraMusic-1.5beta-debug.apk"
+          cp app/build/outputs/apk/release/app-release-unsigned.apk "$dir/AuraMusic-1.5beta-release-unsigned.apk"
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          java -cp "$tools/lib/apksigner.jar" scripts/VerifyDebugSigner.java "$dir/AuraMusic-1.5beta-debug.apk"
+          for apk in "$dir"/*.apk; do
+            "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+            grep -F "name='com.aistudio.auramusic.xkmqzp' versionCode='5' versionName='1.5beta'" "$RUNNER_TEMP/badging.txt"
+          done
+          (cd "$dir" && sha256sum *.apk > SHA256SUMS.txt)
+          gh release upload 1.5beta "$dir"/*.apk "$dir/SHA256SUMS.txt" --clobber
