@@ -34,4 +34,8 @@ dependencies {
   implementation(libs.androidx.documentfile)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.serialization.json)
+
+  // T1.1/T1.4 pure JVM conversions and malformed-input fixtures live in this
+  // module so the parser/model layer is tested without Android UI.
+  testImplementation(libs.junit)
 }

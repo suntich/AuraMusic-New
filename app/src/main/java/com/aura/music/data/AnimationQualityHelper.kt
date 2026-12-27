@@ -14,6 +14,8 @@ data class ResolvedAnimationQuality(
   val staticGradientFallbackOnly: Boolean,
   val enableDepthBlur: Boolean,
   val qualityTierScale: Float,
+  val enableLongNoteEmphasis: Boolean = true,
+  val enableBackgroundAnimation: Boolean = true,
 )
 
 object AnimationQualityResolver {
@@ -42,14 +44,18 @@ object AnimationQualityResolver {
           staticGradientFallbackOnly = false,
           enableDepthBlur = canHardwareBlur,
           qualityTierScale = 1.0f,
+          enableLongNoteEmphasis = true,
+          enableBackgroundAnimation = true,
         )
       AnimationQualityTier.MEDIUM ->
         ResolvedAnimationQuality(
           targetFps = 30,
           shaderResolutionScale = 0.56f,
           staticGradientFallbackOnly = false,
-          enableDepthBlur = canHardwareBlur,
+          enableDepthBlur = false,
           qualityTierScale = 0.75f,
+          enableLongNoteEmphasis = false,
+          enableBackgroundAnimation = true,
         )
       AnimationQualityTier.LOW ->
         ResolvedAnimationQuality(
@@ -58,6 +64,8 @@ object AnimationQualityResolver {
           staticGradientFallbackOnly = true,
           enableDepthBlur = false,
           qualityTierScale = 0.45f,
+          enableLongNoteEmphasis = false,
+          enableBackgroundAnimation = false,
         )
       AnimationQualityTier.AUTO ->
         ResolvedAnimationQuality(
@@ -66,6 +74,8 @@ object AnimationQualityResolver {
           staticGradientFallbackOnly = false,
           enableDepthBlur = canHardwareBlur,
           qualityTierScale = 1.0f,
+          enableLongNoteEmphasis = true,
+          enableBackgroundAnimation = true,
         )
     }
   }

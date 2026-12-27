@@ -181,13 +181,11 @@ fun LiquidMergingBottomDock(
   val tintColor =
     MaterialTheme.colorScheme.surface
   val glassStyle =
-    LiquidGlassStyle(
-      cornerRadius = 32.dp,
+    GlassControlStyles.squircle(
       tintColor = tintColor,
       rimHighlightColor = if (isDarkTheme) Color(0x72FFFFFF) else Color(0xC0FFFFFF),
-      blurRadius = 16.dp,
-      refractionPx = 14f,
       isDarkBehind = isDarkTheme,
+      cornerRadius = 32.dp,
     )
 
   Box(
@@ -211,21 +209,41 @@ fun LiquidMergingBottomDock(
       var manualExpand by remember(selectedNavId,isScrolledDown) { mutableStateOf(false) }
       val compact = isScrolledDown && !manualExpand
       val gestures=Modifier.miniDrag(swipeTracks,onSkipPrevious,onSkipNext,onExpandDrag,onExpandEnd)
-      if (!compact && miniPlayer != null) GlassMiniPlayer(miniPlayer, glassStyle.copy(tintColor = miniTint ?: tintColor), tilt, scrollOffsetPx,
-        onOpenNowPlaying, onTogglePlayPause, onSkipNext,gestures, artworkContent)
+      // T6.3: the mini-player floats above the tab bar and stays visible;
+      // scrolling down collapses the navigation capsule to its compact,
+      // label-less presentation instead of moving the mini-player away.
+      if (miniPlayer != null) GlassMiniPlayer(
+        miniPlayer,
+        glassStyle.copy(tintColor = miniTint ?: tintColor),
+        tilt,
+        scrollOffsetPx,
+        onOpenNowPlaying,
+        onTogglePlayPause,
+        onSkipNext,
+        gestures,
+        artworkContent,
+      )
       Row(Modifier.fillMaxWidth().animateContentSize(spring(dampingRatio=0.8f, stiffness=400f)), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (compact) {
-          val current = tabs.firstOrNull { it.id == selectedNavId } ?: tabs.firstOrNull()
-          if(current != null) IconButton({ manualExpand = true }, Modifier.size(48.dp).liquidGlass(glassStyle, CircleShape).testTag(current.testTag)) { Icon(current.icon,current.label) }
-          if(miniPlayer != null) Row(Modifier.weight(1f).height(48.dp).then(gestures).liquidGlass(glassStyle.copy(tintColor=miniTint ?: tintColor),CircleShape).gelPress(onClick=onOpenNowPlaying),verticalAlignment=Alignment.CenterVertically) {
-            Box(Modifier.padding(start=4.dp).size(40.dp).clip(CircleShape)) { artworkContent() }
-            Text(miniPlayer.title,Modifier.weight(1f).padding(start=4.dp),maxLines=1,overflow=TextOverflow.Ellipsis)
-            IconButton(onTogglePlayPause) { Icon(if(miniPlayer.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, miniPlayer.title) }
-          } else Spacer(Modifier.weight(1f))
-        } else Box(Modifier.weight(1f)) { GlassTabBar(tabs, selectedNavId, onSelectNav, false, glassStyle, tilt, scrollOffsetPx) }
-        if(search != null) IconButton({ onSelectNav(search.id) },Modifier.size(48.dp).liquidGlass(glassStyle,CircleShape).testTag(search.testTag)) {
-          Icon(search.icon,search.label,tint=if(selectedNavId==search.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+        Box(
+          Modifier.weight(1f).graphicsLayer {
+            translationY = if (compact) 8f else 0f
+            alpha = if (compact) 0.9f else 1f
+          },
+        ) { GlassTabBar(tabs, selectedNavId, onSelectNav, compact, glassStyle, tilt, scrollOffsetPx) }
+        if(search != null) IconButton(
+          onClick = { onSelectNav(search.id) },
+          modifier = Modifier
+            .size(48.dp)
+            .liquidGlass(glassStyle, CircleShape)
+            .testTag(search.testTag)
+            .semantics { selected = selectedNavId == search.id },
+        ) {
+          Icon(
+            search.icon,
+            search.label,
+            tint = if (selectedNavId == search.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+          )
         }
       }
     }
@@ -466,9 +484,10 @@ fun AnimatedWaveformBars(
   val bar0 = remember { Animatable(0.3f) }
   val bar1 = remember { Animatable(0.6f) }
   val bar2 = remember { Animatable(0.4f) }
+  val reducedMotion = LocalGlassStyle.current.reduced
 
-  LaunchedEffect(isPlaying, energy) {
-    if (!isPlaying) {
+  LaunchedEffect(isPlaying, energy, reducedMotion) {
+    if (!isPlaying || reducedMotion) {
       bar0.animateTo(0.25f, spring())
       bar1.animateTo(0.25f, spring())
       bar2.animateTo(0.25f, spring())
@@ -543,12 +562,11 @@ fun LiquidGlassPillButton(
         .height(48.dp)
         .liquidGlass(
           style =
-            LiquidGlassStyle(
-              cornerRadius = 24.dp,
+            GlassControlStyles.microChip(
               tintColor = tint,
-              blurRadius = 12.dp,
-              refractionPx = 12f,
+              rimHighlightColor = Color.White.copy(alpha = 0.68f),
               isDarkBehind = isDarkTheme || highlighted,
+              cornerRadius = 24.dp,
             ),
         )
         .gelPress(onClick = onClick)
@@ -593,16 +611,12 @@ fun LiquidGlassFloatingPopover(
       modifier
         .liquidGlass(
           style =
-            LiquidGlassStyle(
-              cornerRadius = 22.dp,
+            GlassControlStyles.squircle(
               tintColor = tint,
               rimHighlightColor = rimColor,
-              blurRadius = 26.dp,
-              refractionPx = 0f,
-              enableLens = false,
-              enableShadow = true,
               isDarkBehind = isDarkTheme,
-            ),
+              cornerRadius = 22.dp,
+            ).copy(blurRadius = 26.dp, refractionPx = 0f, enableLens = false, enableShadow = true),
           shape = shape,
         ),
   ) {
@@ -637,13 +651,11 @@ fun LiquidGlassSegmentedSwitch(
         .height(48.dp)
         .liquidGlass(
           style =
-            LiquidGlassStyle(
-              cornerRadius = 24.dp,
+            GlassControlStyles.squircle(
               tintColor = containerTint,
               rimHighlightColor = if (isDarkTheme) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.90f),
-              blurRadius = 16.dp,
-              refractionPx = 8f,
               isDarkBehind = isDarkTheme,
+              cornerRadius = 24.dp,
             ),
         )
         .padding(4.dp),
@@ -677,4 +689,3 @@ fun LiquidGlassSegmentedSwitch(
     }
   }
 }
-

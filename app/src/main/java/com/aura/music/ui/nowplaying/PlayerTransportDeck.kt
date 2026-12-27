@@ -8,7 +8,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -67,8 +69,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aura.audio.PlayerPlaybackState
 import com.aura.liquidglass.GelProgressSlider
-import com.aura.liquidglass.LiquidGlassStyle
+import com.aura.liquidglass.GlassControlStyles
 import com.aura.liquidglass.liquidGlass
+import com.aura.music.ui.components.transitionCoverArtist
+import com.aura.music.ui.components.transitionCoverTitle
 import com.aura.music.ui.i18n.LocalAuraStrings
 import com.aura.music.ui.i18n.localizedTitle
 
@@ -96,13 +100,14 @@ internal fun LowerControlDeck(
   onOpenAudioOutput: () -> Unit,
   onOpenTrackInfo: () -> Unit,
   onToggleQueueTab: () -> Unit,
+  onSeekPreviewMs: ((Long?) -> Unit)? = null,
 ) {
   val s = LocalAuraStrings.current
   val track = playbackState.currentTrack
   val invertedIcon = auraPalette(isDarkTheme).background
   val infoTextShadow =
     if (isImmersiveOverBlur && isDarkTheme) {
-      Shadow(color = Color.Black.copy(alpha = 0.34f), blurRadius = 10f)
+      Shadow(color = com.aura.music.ui.theme.AuraColorTokens.PlayerShadowSoft, blurRadius = 10f)
     } else {
       null
     }
@@ -116,6 +121,7 @@ internal fun LowerControlDeck(
         Column(modifier = Modifier.weight(1f)) {
           Text(
             text = track?.title ?: s.selectTrackTitle,
+            modifier = Modifier.transitionCoverTitle(track?.id),
             color = fg,
             style =
               MaterialTheme.typography.titleLarge.copy(
@@ -130,6 +136,7 @@ internal fun LowerControlDeck(
           Spacer(Modifier.height(2.dp))
           Text(
             text = track?.let { if (it.album.isNotBlank()) "${it.artist} — ${it.album}" else it.artist } ?: "AuraMusic",
+            modifier = Modifier.transitionCoverArtist(track?.id),
             color = subFg,
             style =
               MaterialTheme.typography.bodyMedium.copy(
@@ -145,7 +152,7 @@ internal fun LowerControlDeck(
           AppleLiquidCircleChip(
             onClick = onToggleFavorite,
             tintColor = if (isCurrentTrackFavorite) fg else liquidCircleTint,
-            rimColor = if (isCurrentTrackFavorite) Color.White else liquidCircleRim,
+            rimColor = if (isCurrentTrackFavorite) com.aura.music.ui.theme.AuraColorTokens.PlayerInk else liquidCircleRim,
             isDarkTheme = isDarkTheme && !isCurrentTrackFavorite,
             contentDescription = s.favoriteLabel,
             modifier = Modifier.testTag("cover_favorite_btn"),
@@ -191,6 +198,7 @@ internal fun LowerControlDeck(
       isDarkTheme = isDarkTheme,
       onOpenAudioOutput = onOpenTrackInfo,
       onSeekToMs = onSeekToMs,
+      onSeekPreviewMs = onSeekPreviewMs,
     )
 
     Spacer(Modifier.height(16.dp))
@@ -209,6 +217,9 @@ internal fun LowerControlDeck(
         buttonSize = 64.dp,
         testTag = "now_playing_prev",
         onClick = onSkipPrevious,
+        onLongClick = {
+          onSeekToMs((playbackState.positionMs - 10_000L).coerceAtLeast(0L))
+        },
       )
 
       ApplePlayPauseButton(
@@ -226,10 +237,20 @@ internal fun LowerControlDeck(
         buttonSize = 64.dp,
         testTag = "now_playing_next",
         onClick = onSkipNext,
+        onLongClick = {
+          val max = playbackState.durationMs.coerceAtLeast(0L)
+          onSeekToMs((playbackState.positionMs + 10_000L).let { if (max > 0L) it.coerceAtMost(max) else it })
+        },
       )
     }
 
-    Spacer(Modifier.height(18.dp))
+    Spacer(Modifier.height(6.dp))
+
+    // T4.1: Persistent media volume rail on the cover deck (same AudioManager
+    // stream and content observer as the lyrics page volume rail).
+    LyricVolumeRail(fg = fg, tag = "now_playing_volume_slider")
+
+    Spacer(Modifier.height(10.dp))
 
     // Strict 3-Button Bottom Utility Dock (`Lyrics | AirPlay / Audio Output | Queue`)
     Row(
@@ -287,6 +308,7 @@ internal fun NowPlayingScrubberSection(
   isDarkTheme: Boolean,
   onOpenAudioOutput: () -> Unit,
   onSeekToMs: (Long) -> Unit,
+  onSeekPreviewMs: ((Long?) -> Unit)? = null,
 ) {
   val dur = durationMs.coerceAtLeast(1L)
   val currentPositionProvider by rememberUpdatedState(positionProvider)
@@ -329,6 +351,7 @@ internal fun NowPlayingScrubberSection(
       onDraggingChanged = { dragging, ratio ->
         isDragging = dragging
         dragRatio = ratio
+        onSeekPreviewMs?.invoke(if (dragging) (ratio * dur).toLong() else null)
       },
     )
 
@@ -346,16 +369,11 @@ internal fun NowPlayingScrubberSection(
         modifier =
           Modifier
             .liquidGlass(
-              style =
-                LiquidGlassStyle(
-                  cornerRadius = 10.dp,
-                  tintColor = liquidCircleTint,
-                  rimHighlightColor = liquidCircleRim,
-                  blurRadius = 10.dp,
-                  refractionPx = 6f,
-                  enableShadow = false,
-                  isDarkBehind = isDarkTheme,
-                ),
+              style = GlassControlStyles.microChip(
+                tintColor = liquidCircleTint,
+                rimHighlightColor = liquidCircleRim,
+                isDarkBehind = isDarkTheme,
+              ),
               shape = RoundedCornerShape(10.dp),
             )
             .clickable(role = Role.Button, onClick = onOpenAudioOutput)
@@ -428,16 +446,12 @@ internal fun AppleLiquidCircleChip(
             scaleY = scale
           }
           .liquidGlass(
-            style =
-              LiquidGlassStyle(
-                cornerRadius = circleSize / 2f,
-                tintColor = tintColor,
-                rimHighlightColor = rimColor,
-                blurRadius = 14.dp,
-                refractionPx = 10f,
-                enableShadow = false,
-                isDarkBehind = isDarkTheme,
-              ),
+            style = GlassControlStyles.circular(
+              tintColor = tintColor,
+              rimHighlightColor = rimColor,
+              isDarkBehind = isDarkTheme,
+              radius = circleSize / 2f,
+            ),
             shape = CircleShape,
           ),
       contentAlignment = Alignment.Center,
@@ -447,6 +461,7 @@ internal fun AppleLiquidCircleChip(
   }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun AppleTransportButton(
   icon: ImageVector,
@@ -456,6 +471,7 @@ internal fun AppleTransportButton(
   buttonSize: Dp,
   testTag: String,
   onClick: () -> Unit,
+  onLongClick: (() -> Unit)? = null,
 ) {
   val interactionSource = remember { MutableInteractionSource() }
   val pressed by interactionSource.collectIsPressedAsState()
@@ -475,14 +491,20 @@ internal fun AppleTransportButton(
           scaleY = scale
         }
         .clip(CircleShape)
-        .background(if (pressed) tint.copy(alpha = 0.14f) else Color.Transparent)
-        .clickable(
+        .background(if (pressed) tint.copy(alpha = 0.14f) else com.aura.music.ui.theme.AuraColorTokens.Transparent)
+        .combinedClickable(
           interactionSource = interactionSource,
           indication = null,
           role = Role.Button,
           onClick = {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onClick()
+          },
+          onLongClick = onLongClick?.let {
+            {
+              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+              it()
+            }
           },
         )
         .testTag(testTag),
@@ -522,7 +544,7 @@ internal fun ApplePlayPauseButton(
           scaleY = scale
         }
         .clip(CircleShape)
-        .background(if (pressed) tint.copy(alpha = 0.16f) else Color.Transparent)
+        .background(if (pressed) tint.copy(alpha = 0.16f) else com.aura.music.ui.theme.AuraColorTokens.Transparent)
         .clickable(
           interactionSource = interactionSource,
           indication = null,
@@ -579,7 +601,7 @@ internal fun BottomUtilityIconButton(
           .width(42.dp)
           .height(36.dp)
           .clip(RoundedCornerShape(12.dp))
-          .background(if (active) activeBg else Color.Transparent),
+          .background(if (active) activeBg else com.aura.music.ui.theme.AuraColorTokens.Transparent),
       contentAlignment = Alignment.Center,
     ) {
       iconContent(if (active) activeTint else inactiveTint)

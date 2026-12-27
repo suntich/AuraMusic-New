@@ -25,7 +25,12 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
 /** Navigation control; [label] is the localized accessibility name. */
 @Composable fun GlassCircleButton(icon: ImageVector, label: String, dark: Boolean, onClick: () -> Unit) {
-  IconButton(onClick, Modifier.size(48.dp).liquidGlass(LiquidGlassStyle(tintColor = MaterialTheme.colorScheme.surface, isDarkBehind = dark), shape = CircleShape)) {
+  IconButton(onClick, Modifier.size(48.dp).liquidGlass(GlassControlStyles.circular(
+    tintColor = MaterialTheme.colorScheme.surface,
+    rimHighlightColor = MaterialTheme.colorScheme.surface,
+    isDarkBehind = dark,
+    radius = 24.dp,
+  ), shape = CircleShape)) {
     Icon(icon, label, tint = MaterialTheme.colorScheme.onSurface)
   }
 }
@@ -94,10 +99,15 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
   val shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
   val surface = MaterialTheme.colorScheme.surface
   val behind=LocalWindowBackdrop.current ?: LocalLiquidBackdrop.current
-  ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, shape = shape, containerColor = Color.Transparent, dragHandle = null) {
+  ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, shape = shape, containerColor = com.aura.music.ui.theme.AuraColorTokens.Transparent, dragHandle = null) {
     val ownBackdrop = rememberLayerBackdrop()
     Box(Modifier.fillMaxWidth().padding(horizontal = if (expanded) 0.dp else 8.dp).clip(shape)) {
-      val coating = if (expanded || behind==null) Modifier.background(surface) else Modifier.liquidGlass(LiquidGlassStyle(tintColor = surface, isDarkBehind = dark), shape = shape, backdrop = behind)
+      val coating = if (expanded || behind==null) Modifier.background(surface) else Modifier.liquidGlass(GlassControlStyles.squircle(
+        tintColor = surface,
+        rimHighlightColor = MaterialTheme.colorScheme.surface,
+        isDarkBehind = dark,
+        cornerRadius = 24.dp,
+      ), shape = shape, backdrop = behind)
       Column(Modifier.fillMaxWidth().layerBackdrop(ownBackdrop).then(coating).padding(16.dp)) {
         CompositionLocalProvider(LocalLiquidBackdrop provides null,LocalWindowBackdrop provides ownBackdrop) { content() }
       }
@@ -119,8 +129,12 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
   val behind=LocalWindowBackdrop.current ?: LocalLiquidBackdrop.current
   androidx.compose.ui.window.Dialog(onDismissRequest) {
     val tint = MaterialTheme.colorScheme.surface
-    Column(modifier.fillMaxWidth().liquidGlass(LiquidGlassStyle(tintColor=tint,
-      isDarkBehind=AdaptiveLuminance.isDarkColor(tint)),backdrop=behind).padding(20.dp), verticalArrangement=Arrangement.spacedBy(12.dp)) {
+    Column(modifier.fillMaxWidth().liquidGlass(GlassControlStyles.squircle(
+      tintColor = tint,
+      rimHighlightColor = MaterialTheme.colorScheme.surface,
+      isDarkBehind = AdaptiveLuminance.isDarkColor(tint),
+      cornerRadius = 28.dp,
+    ),backdrop=behind).padding(20.dp), verticalArrangement=Arrangement.spacedBy(12.dp)) {
       title(); Box(Modifier.weight(1f,fill=false)) { text() }
       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End) { dismissButton?.invoke(); confirmButton() }
     }

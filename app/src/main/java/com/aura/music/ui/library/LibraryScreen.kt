@@ -1233,7 +1233,10 @@ fun LibraryScreen(
             .padding(end = 4.dp, top = 80.dp, bottom = 180.dp)
             .widthIn(min = 28.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(if (isDarkTheme) Color.Black.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.55f))
+            .background(
+              if (isDarkTheme) com.aura.music.ui.theme.AuraColorTokens.PlaceholderRail
+              else com.aura.music.ui.theme.AuraColorTokens.PlaceholderRailLight,
+            )
             .onSizeChanged { sz -> railHeightPx = sz.height.coerceAtLeast(1) }
             .pointerInput(railEntries, computedStartIndex) {
               fun jumpAtY(y: Float) {

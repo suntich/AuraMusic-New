@@ -6,6 +6,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -47,7 +49,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import com.aura.liquidglass.LiquidGlassStyle
+import com.aura.liquidglass.GlassControlStyles
 import com.aura.liquidglass.liquidGlass
 import com.aura.lyrics.model.ParsedLyrics
 import com.aura.music.ui.components.transitionCover
@@ -55,6 +57,7 @@ import com.aura.music.ui.components.AnimatedAlbumArtwork
 import com.aura.music.ui.components.TrackArtworkBox
 import com.aura.music.ui.i18n.LocalAuraStrings
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun LyricsFloatingOverlayActions(
   activeLyrics: ParsedLyrics?,
@@ -80,7 +83,7 @@ internal fun LyricsFloatingOverlayActions(
     LiquidGlassSquircleButton(
       onClick = onToggleTranslation,
       tintColor = if (translateHighlighted) fg.copy(alpha = 0.28f) else liquidCircleTint,
-      rimColor = if (translateHighlighted) Color.White.copy(alpha = 0.88f) else liquidCircleRim,
+      rimColor = if (translateHighlighted) com.aura.music.ui.theme.AuraColorTokens.PlayerRimActive else liquidCircleRim,
       isDarkTheme = isDarkTheme,
       contentDescription = s.translateLyricsAction,
       modifier = Modifier.testTag("lyrics_floating_translate_btn"),
@@ -151,16 +154,11 @@ internal fun LiquidGlassSquircleButton(
             scaleY = scale
           }
           .liquidGlass(
-            style =
-              LiquidGlassStyle(
-                cornerRadius = 14.dp,
-                tintColor = tintColor,
-                rimHighlightColor = rimColor,
-                blurRadius = 14.dp,
-                refractionPx = 10f,
-                enableShadow = false,
-                isDarkBehind = isDarkTheme,
-              ),
+            style = GlassControlStyles.squircle(
+              tintColor = tintColor,
+              rimHighlightColor = rimColor,
+              isDarkBehind = isDarkTheme,
+            ),
             shape = shape,
           ),
       contentAlignment = Alignment.Center,
@@ -170,6 +168,7 @@ internal fun LiquidGlassSquircleButton(
   }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ImmersiveCoverGestureZone(
   onTogglePlayback: () -> Unit,
@@ -178,15 +177,22 @@ internal fun ImmersiveCoverGestureZone(
   onSkipNext: () -> Unit,
   onSkipPrevious: () -> Unit,
   onDragDistance: (Float) -> Unit,
+  gesturesEnabled: Boolean = true,
+  onDoubleTapFavorite: (() -> Unit)? = null,
 ) {
   var swipeAccumX by remember { mutableFloatStateOf(0f) }
   Box(
     modifier =
       Modifier
         .fillMaxSize()
-        .clickable(enabled = trackId != null, role = Role.Button, onClick = onTogglePlayback)
+        .combinedClickable(
+          enabled = trackId != null,
+          onClick = onTogglePlayback,
+          onDoubleClick = onDoubleTapFavorite ?: onTogglePlayback,
+        )
         .playerDismissDrag(trackId, onDragDistance, onDismiss)
-        .pointerInput(trackId) {
+        .pointerInput(trackId, gesturesEnabled) {
+          if (!gesturesEnabled) return@pointerInput
           detectHorizontalDragGestures(
             onDragStart = { swipeAccumX = 0f },
             onHorizontalDrag = { _, dragAmount -> swipeAccumX += dragAmount },
@@ -255,11 +261,21 @@ internal fun ImmersiveBlurredCoverHero(
     animationSpec = spring(dampingRatio = .86f, stiffness = 400f), label = "coverScale")
   val surface = auraPalette(isDarkTheme).background
   val bottom = androidx.compose.ui.graphics.lerp(surface, bottomEdgeMeshColor, if (reduced) 0f else .32f)
-  BoxWithConstraints(modifier.clip(androidx.compose.ui.graphics.RectangleShape).background(if (reduced) bottom else surface.copy(alpha = .54f))) {
+  BoxWithConstraints(
+    modifier
+      .clip(androidx.compose.ui.graphics.RectangleShape)
+      .graphicsLayer {
+        // T4.3: background and cover share an explicit offscreen layer; the
+        // cover's DstIn feather then reveals that layer without a hard seam.
+        compositingStrategy = CompositingStrategy.Offscreen
+        clip = false
+      }
+      .background(if (reduced) bottom else surface.copy(alpha = .54f)),
+  ) {
     if (!reduced && android.os.Build.VERSION.SDK_INT >= 31) TrackArtworkBox(
       coverPath = staticCoverPath, contentScale = ContentScale.Crop,
       modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = 1.3f; scaleY = 1.3f; alpha = .42f }.blur(40.dp))
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .65f to Color.Transparent, 1f to bottom)))
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to com.aura.music.ui.theme.AuraColorTokens.Transparent, .65f to com.aura.music.ui.theme.AuraColorTokens.Transparent, 1f to bottom)))
     val ratio = detectedAspectRatio.takeIf { it.isFinite() }?.coerceIn(.45f, 2.2f) ?: 1f
     val width = minOf(maxWidth, 560.dp, maxHeight * .68f * ratio).coerceAtLeast(1.dp)
     Box(Modifier.align(Alignment.TopCenter).width(width).aspectRatio(ratio).transitionCover(trackId).graphicsLayer {
@@ -267,10 +283,15 @@ internal fun ImmersiveBlurredCoverHero(
       scaleX = scale.coerceIn(.85f, 1f); scaleY = scaleX
     }.drawWithContent {
       drawContent()
-      drawRect(Brush.verticalGradient(0f to Color.Transparent, .045f to Color.Black, .65f to Color.Black,
-        .82f to Color.Black.copy(alpha=.54f), 1f to Color.Transparent), blendMode = BlendMode.DstIn)
-      drawRect(Brush.horizontalGradient(0f to Color.Transparent, .06f to Color.Black, .94f to Color.Black,
-        1f to Color.Transparent), blendMode = BlendMode.DstIn)
+      drawRect(Brush.verticalGradient(
+        0f to com.aura.music.ui.theme.AuraColorTokens.Transparent,
+        .045f to com.aura.music.ui.theme.AuraColorTokens.PlayerShadow,
+        .65f to com.aura.music.ui.theme.AuraColorTokens.PlayerShadow,
+        .82f to com.aura.music.ui.theme.AuraColorTokens.PlayerShadow.copy(alpha = .54f),
+        1f to com.aura.music.ui.theme.AuraColorTokens.Transparent,
+      ), blendMode = BlendMode.DstIn)
+      drawRect(Brush.horizontalGradient(0f to com.aura.music.ui.theme.AuraColorTokens.Transparent, .06f to com.aura.music.ui.theme.AuraColorTokens.PlayerShadow, .94f to com.aura.music.ui.theme.AuraColorTokens.PlayerShadow,
+        1f to com.aura.music.ui.theme.AuraColorTokens.Transparent), blendMode = BlendMode.DstIn)
     }) {
       AnimatedAlbumArtwork(
         staticCoverPath = staticCoverPath,
@@ -293,8 +314,8 @@ internal fun ImmersiveBlurredCoverHero(
           .background(
             Brush.verticalGradient(
               listOf(
-                if (isDarkTheme) Color.Black.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.22f),
-                Color.Transparent,
+                if (isDarkTheme) com.aura.music.ui.theme.AuraColorTokens.PlayerShadow.copy(alpha = 0.30f) else com.aura.music.ui.theme.AuraColorTokens.PlayerInk.copy(alpha = 0.22f),
+                com.aura.music.ui.theme.AuraColorTokens.Transparent,
               )
             )
           ),
@@ -307,6 +328,7 @@ internal fun ImmersiveBlurredCoverHero(
  * - Scales up when playing (`1.0f`) and shrinks gently when paused (`0.88f`) with spring physics.
  * - Casts rich diffuse primary-colored shadow underneath (`30.dp` -> `4.dp`).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun FloatingRoundedCoverStage(
   onTogglePlayback: () -> Unit,
@@ -321,6 +343,8 @@ internal fun FloatingRoundedCoverStage(
   onSkipNext: () -> Unit,
   onSkipPrevious: () -> Unit,
   onDragDistance: (Float) -> Unit,
+  gesturesEnabled: Boolean = true,
+  onDoubleTapFavorite: (() -> Unit)? = null,
 ) {
   var swipeAccumX by remember { mutableFloatStateOf(0f) }
   var detectedAspectRatio by remember(trackId, staticCoverPath, animatedCoverPath, animatedCoverUrl) {
@@ -336,9 +360,14 @@ internal fun FloatingRoundedCoverStage(
     modifier =
       Modifier
         .fillMaxSize()
-        .clickable(enabled = trackId != null, role = Role.Button, onClick = onTogglePlayback)
+        .combinedClickable(
+          enabled = trackId != null,
+          onClick = onTogglePlayback,
+          onDoubleClick = onDoubleTapFavorite ?: onTogglePlayback,
+        )
         .playerDismissDrag(trackId, onDragDistance, onDismiss)
-        .pointerInput(trackId) {
+        .pointerInput(trackId, gesturesEnabled) {
+          if (!gesturesEnabled) return@pointerInput
           detectHorizontalDragGestures(
             onDragStart = { swipeAccumX = 0f },
             onHorizontalDrag = { _, dragAmount -> swipeAccumX += dragAmount },

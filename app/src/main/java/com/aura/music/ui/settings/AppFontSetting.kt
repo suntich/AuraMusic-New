@@ -15,6 +15,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.aura.music.ui.theme.*
 import com.aura.music.ui.i18n.LocalAuraStrings
+import com.aura.music.ui.components.GlassDialog
 import com.example.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -37,7 +38,7 @@ import kotlinx.coroutines.withContext
       busy=false;failed=!ok;if(ok){select(PINGFANG_FONT);open=false}
     }
   }
-  AlertDialog(onDismissRequest={if(!busy)open=false},title={Text(title)},text={
+  GlassDialog(onDismissRequest={if(!busy)open=false},title={Text(title)},text={
     LazyColumn(Modifier.fillMaxWidth().heightIn(max=460.dp)) {
       fun option(id:String,label:String,action:()->Unit){item(key=id){FontOption(label,selected==id,!busy,action)}}
       option(DEFAULT_FONT,system){select(DEFAULT_FONT);open=false}

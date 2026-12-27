@@ -15,6 +15,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.ViewCompat
 import com.aura.music.data.AlbumEntity
 import com.aura.music.ui.components.AnimatedAlbumArtwork
+import com.aura.music.ui.components.GlassDialog
 import com.aura.music.ui.i18n.LocalAuraStrings
 
 @Composable
@@ -37,15 +38,29 @@ internal fun ArtworkChooser(album: AlbumEntity, search: suspend (AlbumEntity) ->
   var choices by remember(album.albumKey) { mutableStateOf<List<Pair<String,String>>?>(null) }
   var selected by remember(album.albumKey) { mutableStateOf<String?>(null) }
   LaunchedEffect(album.albumKey) { choices = search(album) }
-  AlertDialog(onDismissRequest = dismiss, title = { Text(s.refreshAnimatedCoverMenu) }, text = {
-    Column(Modifier.verticalScroll(rememberScrollState())) {
-      TextButton(onClick = { apply(null) }) { Text(s.autoArt) }
-      TextButton(onClick = { apply("static") }) { Text(s.staticArt) }
-      if (choices == null) CircularProgressIndicator() else if (choices.isNullOrEmpty()) Text(s.noArt)
-      choices.orEmpty().forEach { (name,url) -> TextButton(onClick = { selected = url }) { Text((if (url == selected) "✓ " else "") + name) } }
-      selected?.let { url -> AnimatedAlbumArtwork(album.staticCoverPath, null, url.takeUnless { reduced }, !reduced,
-        Modifier.fillMaxWidth().height(180.dp)) }
-    }
-  }, confirmButton = { TextButton(enabled = selected != null, onClick = { selected?.let(apply) }) { Text(s.save) } },
-    dismissButton = { TextButton(onClick = dismiss) { Text(s.cancel) } })
+  GlassDialog(
+    onDismissRequest = dismiss,
+    title = { Text(s.refreshAnimatedCoverMenu) },
+    text = {
+      Column(Modifier.verticalScroll(rememberScrollState())) {
+        TextButton(onClick = { apply(null) }) { Text(s.autoArt) }
+        TextButton(onClick = { apply("static") }) { Text(s.staticArt) }
+        if (choices == null) CircularProgressIndicator() else if (choices.isNullOrEmpty()) Text(s.noArt)
+        choices.orEmpty().forEach { (name, url) ->
+          TextButton(onClick = { selected = url }) { Text((if (url == selected) "✓ " else "") + name) }
+        }
+        selected?.let { url ->
+          AnimatedAlbumArtwork(
+            album.staticCoverPath,
+            null,
+            url.takeUnless { reduced },
+            !reduced,
+            Modifier.fillMaxWidth().height(180.dp),
+          )
+        }
+      }
+    },
+    confirmButton = { TextButton(enabled = selected != null, onClick = { selected?.let(apply) }) { Text(s.save) } },
+    dismissButton = { TextButton(onClick = dismiss) { Text(s.cancel) } },
+  )
 }

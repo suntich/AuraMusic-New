@@ -8,8 +8,14 @@ import java.io.File
 
 private const val SIDE = 128
 
-/** Decode bounded input, correct extreme luminance, then four diagonal Kawase taps. Worker only. */
-internal fun prepareCover(context: Context, path: String): Bitmap? {
+/** Prepared 128² fields: Android 13+ uses Kawase, Canvas fallback uses Gaussian. */
+internal data class PreparedCover(
+  val kawase: Bitmap,
+  val gaussian: Bitmap,
+)
+
+/** Decode bounded input, color-correct, then run the one-time worker filters. */
+internal fun prepareCover(context: Context, path: String): PreparedCover? {
   fun stream() = if (path.startsWith("content:") || path.startsWith("file:")) context.contentResolver.openInputStream(Uri.parse(path)) else File(path).inputStream()
   val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
   stream()?.use { BitmapFactory.decodeStream(it, null, opts) }
@@ -20,26 +26,15 @@ internal fun prepareCover(context: Context, path: String): Bitmap? {
   val small = Bitmap.createScaledBitmap(decoded, SIDE, SIDE, true)
   if (small !== decoded) decoded.recycle()
   val src = IntArray(SIDE * SIDE); small.getPixels(src, 0, SIDE, 0, 0, SIDE, SIDE); small.recycle()
-  fun sample(x:Int,y:Int) = src[y.coerceIn(0,SIDE-1)*SIDE+x.coerceIn(0,SIDE-1)]
-  val out = IntArray(src.size) { i ->
-    val x=i%SIDE; val y=i/SIDE
-    val a=sample(x-8,y-8); val b=sample(x+8,y-8); val c=sample(x-8,y+8); val d=sample(x+8,y+8)
-    fun channel(n:Int) = (24+(((a ushr n and 255)+(b ushr n and 255)+(c ushr n and 255)+(d ushr n and 255))*0.20f).toInt()).coerceIn(24,228)
-    Color.rgb(channel(16),channel(8),channel(0))
-  }
-  // Finish the sparse diagonal taps with a separable tent filter. Done once per
-  // cover on the worker, not once per shader frame; foreground ink stays sharp.
-  fun soften(input:IntArray,horizontal:Boolean)=IntArray(input.size){ i ->
-    val x=i%SIDE; val y=i/SIDE
-    var r=0; var g=0; var b=0
-    for(delta in -4..4){
-      val pixel=if(horizontal) input[y*SIDE+(x+delta).coerceIn(0,SIDE-1)] else input[(y+delta).coerceIn(0,SIDE-1)*SIDE+x]
-      val weight=5-kotlin.math.abs(delta)
-      r+=Color.red(pixel)*weight; g+=Color.green(pixel)*weight; b+=Color.blue(pixel)*weight
-    }
-    Color.rgb(r/25,g/25,b/25)
-  }
-  return Bitmap.createBitmap(soften(soften(out,true),false),SIDE,SIDE,Bitmap.Config.ARGB_8888)
+  // Color correction and exactly one Kawase pass run once per cover on the
+  // worker thread; the per-frame path only performs the AGSL domain warp.
+  val corrected = IntArray(src.size) { BackgroundColorPolicy.correctCoverPixel(src[it]) }
+  val kawase = BackgroundColorPolicy.kawaseBlurOnce(corrected, SIDE, offset = 8)
+  val gaussian = BackgroundColorPolicy.gaussianBlurOnce(corrected, SIDE)
+  return PreparedCover(
+    kawase = Bitmap.createBitmap(kawase, SIDE, SIDE, Bitmap.Config.ARGB_8888),
+    gaussian = Bitmap.createBitmap(gaussian, SIDE, SIDE, Bitmap.Config.ARGB_8888),
+  )
 }
 
 @RequiresApi(33)

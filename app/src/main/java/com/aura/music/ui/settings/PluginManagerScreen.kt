@@ -203,7 +203,7 @@ fun PluginManagerScreen(
                   Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(if (isMiuix) 12.dp else 8.dp))
-                    .background(if (selected) accent else Color.Transparent)
+                    .background(if (selected) accent else com.aura.music.ui.theme.AuraColorTokens.Transparent)
                     .clickable { onSetLyricoUiStyle(style) }
                     .padding(vertical = 10.dp)
                     .testTag(tag),
@@ -211,7 +211,7 @@ fun PluginManagerScreen(
               ) {
                 Text(
                   text = label,
-                  color = if (selected) Color.White else fg.copy(alpha = 0.78f),
+                  color = if (selected) com.aura.music.ui.theme.AuraColorTokens.PlayerInk else fg.copy(alpha = 0.78f),
                   fontSize = 13.sp,
                   fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 )

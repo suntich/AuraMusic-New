@@ -18,5 +18,6 @@ local.properties
 debug.keystore
 !/debug.keystore
 .android-preview/
-
 /refs/
+**/build/
+__pycache__/

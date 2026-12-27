@@ -34,7 +34,6 @@ import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -58,6 +57,7 @@ import com.aura.audio.PlaybackAudioQuality
 import com.aura.audio.SignalPathInfo
 import com.aura.liquidglass.LiquidGlassPillButton
 import com.aura.music.ui.components.InsetGroupedList
+import com.aura.music.ui.components.GlassSheet
 import com.aura.music.ui.i18n.LocalAuraStrings
 import com.aura.music.ui.i18n.localizedTitle
 import kotlin.math.roundToInt
@@ -92,10 +92,7 @@ fun AudioSignalPathSheet(
   val fg = auraPalette(isDarkTheme).ink
   val accent = MaterialTheme.colorScheme.primary
 
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    containerColor = sheetBg,
-  ) {
+  GlassSheet(onDismiss = onDismiss, dark = isDarkTheme) {
     Column(
       modifier =
         Modifier

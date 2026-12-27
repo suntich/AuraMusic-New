@@ -95,7 +95,7 @@ fun SearchScreen(
   val subFg = MaterialTheme.colorScheme.onSurfaceVariant
   val accent = MaterialTheme.colorScheme.primary
   val surfaceBg = auraPalette(isDarkTheme).surface
-  val hairlineColor = if (isDarkTheme) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f)
+  val hairlineColor = com.aura.music.ui.theme.AuraColorTokens.divider(isDarkTheme)
 
   val distinctTracks = remember(tracks) { tracks.distinctBy { it.id } }
   val animatedAlbumKeys =

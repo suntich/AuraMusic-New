@@ -104,7 +104,7 @@ internal fun PlayingNextQueueView(
         AppleLiquidCircleChip(
           onClick = onToggleShuffle,
           tintColor = if (playbackState.isShuffleEnabled) fg else liquidCircleTint,
-          rimColor = if (playbackState.isShuffleEnabled) Color.White else liquidCircleRim,
+          rimColor = if (playbackState.isShuffleEnabled) com.aura.music.ui.theme.AuraColorTokens.PlayerInk else liquidCircleRim,
           isDarkTheme = isDarkTheme && !playbackState.isShuffleEnabled,
           contentDescription = s.shuffleLabel,
           circleSize = 36.dp,
@@ -120,7 +120,7 @@ internal fun PlayingNextQueueView(
         AppleLiquidCircleChip(
           onClick = onCycleRepeatMode,
           tintColor = if (playbackState.repeatMode != RepeatMode.OFF) fg else liquidCircleTint,
-          rimColor = if (playbackState.repeatMode != RepeatMode.OFF) Color.White else liquidCircleRim,
+          rimColor = if (playbackState.repeatMode != RepeatMode.OFF) com.aura.music.ui.theme.AuraColorTokens.PlayerInk else liquidCircleRim,
           isDarkTheme = isDarkTheme && playbackState.repeatMode == RepeatMode.OFF,
           contentDescription = s.repeatLabel,
           circleSize = 36.dp,
@@ -146,7 +146,7 @@ internal fun PlayingNextQueueView(
         val rowBg =
           when {
             isCur -> auraPalette(isDarkTheme).raised
-            else -> Color.Transparent
+            else -> com.aura.music.ui.theme.AuraColorTokens.Transparent
           }
         val rowMod =
           Modifier

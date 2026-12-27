@@ -33,10 +33,19 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /** Flat capsule without a persistent thumb. The transparent Material slider owns gestures and accessibility. */
-@Composable private fun LyricRail(value:Float, enabled:Boolean, label:String, tag:String, change:(Float)->Unit, finish:()->Unit) {
+@Composable private fun LyricRail(
+  value: Float,
+  enabled: Boolean,
+  label: String,
+  tag: String,
+  trackColor: Color = com.aura.music.ui.theme.AuraColorTokens.RailTrack,
+  activeColor: Color = com.aura.music.ui.theme.AuraColorTokens.RailActive,
+  change: (Float) -> Unit,
+  finish: () -> Unit,
+) {
   Box(Modifier.fillMaxWidth().height(48.dp),contentAlignment=Alignment.CenterStart) {
-    Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Color.White.copy(alpha=.24f))) {
-      Box(Modifier.fillMaxWidth(value.coerceIn(0f,1f)).fillMaxHeight().background(Color.White.copy(alpha=.77f)))
+    Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(trackColor)) {
+      Box(Modifier.fillMaxWidth(value.coerceIn(0f,1f)).fillMaxHeight().background(activeColor))
     }
     Slider(value,onValueChange=change,enabled=enabled,onValueChangeFinished=finish,
       modifier=Modifier.fillMaxSize().semantics { contentDescription=label }.testTag(tag).alpha(0f))
@@ -54,18 +63,22 @@ import kotlin.math.roundToInt
   val value=drag ?: (time.toFloat()/duration.coerceAtLeast(1)).coerceIn(0f,1f)
   val shown=if(drag==null) time.coerceIn(0,duration) else (duration*value.toDouble()).toLong()
   Column {
-    LyricRail(value,duration>0,stringResource(R.string.lyric_seek),"gel_progress_slider",{drag=it},{drag?.let { seek((duration*it.toDouble()).toLong()) };drag=null})
+    LyricRail(value,duration>0,stringResource(R.string.lyric_seek),"gel_progress_slider",change={drag=it},finish={drag?.let { seek((duration*it.toDouble()).toLong()) };drag=null})
     Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){
-      val ink=Color.White.copy(alpha=.60f)
+      val ink=com.aura.music.ui.theme.AuraColorTokens.PlayerInk.copy(alpha=.60f)
       Text(formatDurationMs(shown).removePrefix("0").let { if(it.startsWith(":")) "0$it" else it },Modifier.align(Alignment.CenterStart),color=ink,fontSize=11.sp)
       playback.currentTrack?.let { Text(sourceBadge(it,stringResource(R.string.track_lossless),stringResource(R.string.track_hires)),
-        Modifier.clip(CircleShape).background(Color.White.copy(alpha=.08f)).clickable(onClick=info).testTag("now_playing_quality_micro_label").padding(horizontal=8.dp),color=ink,fontSize=10.sp) }
+        Modifier.clip(CircleShape).background(com.aura.music.ui.theme.AuraColorTokens.PlayerInk.copy(alpha=.08f)).clickable(onClick=info).testTag("now_playing_quality_micro_label").padding(horizontal=8.dp),color=ink,fontSize=10.sp) }
       Text("−"+formatDurationMs(duration-shown),Modifier.align(Alignment.CenterEnd),color=ink,fontSize=11.sp)
     }
   }
 }
 
-@Composable internal fun LyricVolumeRail(){
+@Composable internal fun LyricVolumeRail(
+  fg: Color = com.aura.music.ui.theme.AuraColorTokens.PlayerInk,
+  tag: String = "lyric_volume",
+  label: String = stringResource(R.string.lyric_volume),
+) {
   val context=LocalContext.current
   val audio=remember(context){context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager}
   val stream=AudioManager.STREAM_MUSIC
@@ -78,10 +91,19 @@ import kotlin.math.roundToInt
     onDispose {if(registered) context.contentResolver.unregisterContentObserver(observer)}
   }
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-    Icon(Icons.AutoMirrored.Rounded.VolumeDown,null,Modifier.size(18.dp),tint=Color.White.copy(alpha=.57f))
-    Box(Modifier.weight(1f)){LyricRail(value.coerceIn(0f,1f),audio!=null && !audio.isVolumeFixed,stringResource(R.string.lyric_volume),"lyric_volume",{
-      value=it;runCatching { audio?.setStreamVolume(stream,(it*max).roundToInt(),0) }
-    },{value=read()})}
-    Icon(Icons.AutoMirrored.Rounded.VolumeUp,null,Modifier.size(20.dp),tint=Color.White.copy(alpha=.57f))
+    Icon(Icons.AutoMirrored.Rounded.VolumeDown,null,Modifier.size(18.dp),tint=fg.copy(alpha=.57f))
+    Box(Modifier.weight(1f)){LyricRail(
+      value.coerceIn(0f,1f),
+      audio!=null && !audio.isVolumeFixed,
+      label,
+      tag,
+      trackColor = fg.copy(alpha = .24f),
+      activeColor = fg.copy(alpha = .77f),
+      change = {
+        value=it;runCatching { audio?.setStreamVolume(stream,(it*max).roundToInt(),0) }
+      },
+      finish = { value=read() },
+    )}
+    Icon(Icons.AutoMirrored.Rounded.VolumeUp,null,Modifier.size(20.dp),tint=fg.copy(alpha=.57f))
   }
 }

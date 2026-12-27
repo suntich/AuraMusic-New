@@ -313,7 +313,7 @@ fun AiSettingsScreen(
                 Modifier
                   .fillMaxWidth()
                   .clip(RoundedCornerShape(14.dp))
-                  .background(if (selected) accent.copy(alpha = 0.14f) else Color.Transparent)
+                  .background(if (selected) accent.copy(alpha = 0.14f) else com.aura.music.ui.theme.AuraColorTokens.Transparent)
                   .gelPress { onSetTranslationPreferences(strat, settings.translationTargetLanguage) }
                   .padding(horizontal = 10.dp, vertical = 8.dp),
               verticalAlignment = Alignment.CenterVertically,

@@ -34,9 +34,6 @@ include(
   ":core:audio-engine",
 )
 
-// Route A is an explicit, local-only build. No upstream source is fetched by normal builds.
-val privateAmllDir = providers.gradleProperty("privateAmllDir")
-check(!providers.gradleProperty("publicDistribution").isPresent || !privateAmllDir.isPresent) {
-  "Public distribution must use the standard AuraMusic lyrics renderer."
+check(!providers.gradleProperty("privateAmllDir").isPresent) {
+  "This branch only supports the native AuraMusic lyrics renderer."
 }
-if (privateAmllDir.isPresent) include(":private-renderer")

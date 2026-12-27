@@ -38,6 +38,7 @@ import com.aura.liquidglass.AlbumPaletteExtractor
 import com.aura.lyrics.model.LyricCustomizationConfig
 import com.aura.lyrics.model.LyricSourceType
 import com.aura.lyrics.model.ParsedLyrics
+import com.aura.lyrics.model.withUnifiedLyricModel
 import com.aura.lyrics.parser.LrcParser
 import com.aura.lyrics.resolver.LyricRepository
 import com.aura.lyrics.resolver.LyricTrackQuery
@@ -569,7 +570,11 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
         if (enabled && st.isPlaying && st.durationMs > 0 && st.positionMs >= st.durationMs / 2)
           st.queue.getOrNull(st.currentIndex + 1)?.takeUnless { it.id == st.currentTrack?.id } else null
       }.distinctUntilChangedById().collectLatest { next ->
-        if (next != null) isolated { resolveForTrack(next, prefetch = true) }
+        if (next != null) isolated {
+          // Cache-only prefetch: never advance the active LyricSession request,
+          // cancel the current loader, or publish prefetched lyrics to the UI.
+          resolveForTrack(next, prefetch = true)
+        }
       }
     }
 
@@ -854,6 +859,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
   fun setGlassLevel(value: Float) { viewModelScope.launch(safeHandler) { prefsRepo.setGlassLevel(value) } }
   fun setHaptics(value:Boolean){viewModelScope.launch(safeHandler){prefsRepo.setHaptics(value)}}
   fun setMiniSwipe(value:Boolean) { viewModelScope.launch(safeHandler) { prefsRepo.setMiniSwipe(value) } }
+  fun setDoubleTapFavorite(value:Boolean) { viewModelScope.launch(safeHandler) { prefsRepo.setDoubleTapFavorite(value) } }
   fun setReduceMotion(value: Boolean) { viewModelScope.launch(safeHandler) { prefsRepo.setReduceMotion(value) } }
   fun setReduceTransparency(value: Boolean) { viewModelScope.launch(safeHandler) { prefsRepo.setReduceTransparency(value) } }
 
@@ -1273,11 +1279,21 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     lyricLoad?.cancel(); manualSearch?.cancel(); manualPreview?.cancel(); translationJob?.cancel()
     _isTranslatingLyrics.value=false; _isSearchingManualLyrics.value=false
     clearManualSearchResults(); lastBroadcastLineId=null
-    val request=lyricSession.begin(track?.id)
+    // Clear the previous song before launching the new request: the UI must
+    // see an empty + loading state, never the previous track's lines.
+    val request=lyricSession.beginTrack(track?.id)
     if(track==null) return
     lyricLoad=viewModelScope.launch(safeHandler) {
-      val result=isolated { withContext(Dispatchers.IO) { resolveForTrack(track) } }
-      lyricSession.publish(request, playbackState.value.currentTrack?.id,result?.first,result?.second==true)
+      try {
+        val result=isolated { withContext(Dispatchers.IO) { resolveForTrack(track) } }
+        lyricSession.publish(request, playbackState.value.currentTrack?.id,result?.first,result?.second==true)
+      } catch (cancel: CancellationException) {
+        lyricSession.invalidate(request)
+        throw cancel
+      } catch (err: Exception) {
+        Log.w("AuraLyrics", "Lyric load failed for ${track.id}", err)
+        lyricSession.invalidate(request)
+      }
     }
   }
 
@@ -1329,13 +1345,13 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     val track=playbackState.value.currentTrack ?: return
     if(track.id!=trackId || lyricState.value.request.trackId!=trackId || parsed.lines.isEmpty()) return
     lyricLoad?.cancel(); translationJob?.cancel(); _isTranslatingLyrics.value=false
-    val lockedRequest=lyricSession.begin(track.id)
+    val lockedRequest=lyricSession.beginTrack(track.id)
     lyricLoad=viewModelScope.launch(safeHandler) {
       val saved=isolated { withContext(Dispatchers.IO) {
         val payload=Json.encodeToString(parsed); require(payload.toByteArray().size <= 1_000_000)
         db.lyricLocks().put(LyricLock(track.id,payload)); true
       } } == true
-      if(saved) lyricSession.publish(lockedRequest,playbackState.value.currentTrack?.id,parsed,true)
+      if(saved) lyricSession.publish(lockedRequest,playbackState.value.currentTrack?.id,parsed.withUnifiedLyricModel(),true)
       else if(lockedRequest==lyricState.value.request) { showMessage(stringsFor(settingsState.value.appLanguage).lyricSaveError); beginLyrics(playbackState.value.currentTrack) }
     }
   }

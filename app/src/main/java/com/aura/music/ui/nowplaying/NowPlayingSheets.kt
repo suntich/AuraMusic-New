@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.MotionPhotosAuto
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Repeat
@@ -68,7 +69,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -102,6 +102,7 @@ import com.aura.liquidglass.liquidGlass
 import com.aura.music.data.HalcyonCoverStyle
 import com.aura.music.data.PlaylistEntity
 import com.aura.music.ui.components.TrackArtworkBox
+import com.aura.music.ui.components.GlassSheet
 import com.aura.music.ui.i18n.LocalAuraStrings
 import com.aura.music.ui.i18n.localizedTitle
 import com.aura.plugin.InstalledLyricoPlugin
@@ -136,6 +137,8 @@ fun NowPlayingMorePopover(
   isTranslatingLyrics: Boolean,
   lyricSourceSummary: String? = null,
   trackOffsetMs: Long = 0L,
+  lyricFontSizeSp: Float = 28f,
+  onSetLyricFontSize: (Float) -> Unit = {},
   sleepTimerRemainingMs: Long?,
   sleepAtEndOfTrack: Boolean,
   hasAlbum: Boolean,
@@ -152,6 +155,8 @@ fun NowPlayingMorePopover(
   onTranslateLyricsWithAi: () -> Unit,
   onToggleCoverStyle: () -> Unit,
   onOpenManualLyricSearch: () -> Unit,
+  onOpenLyricSelection: () -> Unit = {},
+  onShareLyricCard: () -> Unit = {},
   onOpenLyricOffset: () -> Unit = {},
   onAdjustLyricOffset: (Long) -> Unit = {},
   onResetLyricOffset: () -> Unit = {},
@@ -190,7 +195,7 @@ fun NowPlayingMorePopover(
       modifier =
         Modifier
           .fillMaxSize()
-          .background(Color.Black.copy(alpha = if (isDarkTheme) 0.42f else 0.24f))
+          .background(com.aura.music.ui.theme.AuraColorTokens.scrim(isDarkTheme))
           .clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,
@@ -514,6 +519,72 @@ fun NowPlayingMorePopover(
                 PopoverChip("+0.5s", null, false, fg, accent, Modifier.weight(1f)) { onAdjustLyricOffset(500L) }
               }
             }
+            Column(
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(14.dp))
+                  .background(fg.copy(alpha = 0.05f))
+                  .padding(horizontal = 10.dp, vertical = 8.dp)
+                  .testTag("menu_lyric_font_size"),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  text = androidx.compose.ui.res.stringResource(com.example.R.string.lyric_font_size),
+                  color = fg,
+                  fontSize = 13.sp,
+                  fontWeight = FontWeight.Medium,
+                )
+                Text(
+                  text = "%.0fsp".format(lyricFontSizeSp),
+                  color = accent,
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.Bold,
+                )
+              }
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                PopoverChip("-", null, false, fg, accent, Modifier.weight(1f)) {
+                  onSetLyricFontSize((lyricFontSizeSp - 1f).coerceIn(14f, 64f))
+                }
+                PopoverChip("+", null, false, fg, accent, Modifier.weight(1f)) {
+                  onSetLyricFontSize((lyricFontSizeSp + 1f).coerceIn(14f, 64f))
+                }
+              }
+            }
+            PopoverMenuRow(
+              label = s.shareLyricCardBtn,
+              value = "",
+              icon = Icons.Rounded.Share,
+              fg = fg,
+              subFg = subFg,
+              accent = accent,
+              testTag = "menu_share_lyric_card",
+              onClick = {
+                onDismiss()
+                onShareLyricCard()
+              },
+            )
+            PopoverMenuRow(
+              label = s.lyricMenuSelect,
+              value = "",
+              icon = Icons.Rounded.FormatListBulleted,
+              fg = fg,
+              subFg = subFg,
+              accent = accent,
+              testTag = "menu_select_lyrics",
+              onClick = {
+                onDismiss()
+                onOpenLyricSelection()
+              },
+            )
             PopoverMenuRow(
               label = s.lyricCustomizationMenu,
               value = "AMLL",
@@ -679,14 +750,14 @@ private fun PopoverChip(
       Icon(
         imageVector = icon,
         contentDescription = null,
-        tint = if (selected) Color.White else fg.copy(alpha = 0.82f),
+        tint = if (selected) com.aura.music.ui.theme.AuraColorTokens.PlayerInk else fg.copy(alpha = 0.82f),
         modifier = Modifier.size(14.dp),
       )
       Spacer(Modifier.width(4.dp))
     }
     Text(
       text = label,
-      color = if (selected) Color.White else fg,
+      color = if (selected) com.aura.music.ui.theme.AuraColorTokens.PlayerInk else fg,
       fontSize = 11.sp,
       fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
       maxLines = 1,
@@ -788,10 +859,7 @@ fun AddToPlaylistSheet(
   val subFg = fg.copy(alpha = 0.65f)
   val accent = MaterialTheme.colorScheme.primary
 
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    containerColor = sheetBg,
-  ) {
+  GlassSheet(onDismiss = onDismiss, dark = isDarkTheme) {
     Column(
       modifier =
         Modifier
@@ -889,10 +957,7 @@ fun ManualLyricSearchSheet(
   androidx.compose.runtime.LaunchedEffect(initialTitle,initialArtist,selectedPluginId) {
     onSearch(titleQuery,artistQuery,initialAlbum,selectedPluginId)
   }
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    containerColor = sheetBg,
-  ) {
+  GlassSheet(onDismiss = onDismiss, dark = isDarkTheme) {
     Column(
       modifier =
         Modifier
@@ -1105,10 +1170,7 @@ fun SleepTimerSheet(
   val fg = auraPalette(isDarkTheme).ink
   val accent = MaterialTheme.colorScheme.primary
 
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    containerColor = sheetBg,
-  ) {
+  GlassSheet(onDismiss = onDismiss, dark = isDarkTheme) {
     Column(
       modifier =
         Modifier

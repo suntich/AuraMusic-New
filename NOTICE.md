@@ -7,11 +7,9 @@ No new third-party dependency, binary, model weights, or source was incorporated
 ## Player materials and lyric interoperability
 
 - Optical sampling: Kyant [AndroidLiquidGlass / Backdrop](https://github.com/Kyant0/AndroidLiquidGlass), Apache-2.0. High-level controls in AuraMusic use Compose gestures.
-- TTML interoperability and design reference: [AMLL](https://github.com/amll-dev/applemusic-like-lyrics), AGPL-3.0-only. The Android player uses its native XML adapter and native Compose renderer, not a bundled copy of the web packages.
+- TTML interoperability and design reference: [AMLL](https://github.com/amll-dev/applemusic-like-lyrics), AGPL-3.0-only. AuraMusic uses independently written XML, data-model, and Compose rendering code. No AMLL source is distributed.
 
 The personal-page action uses the unmodified LiquidButton, InteractiveHighlight and DragGestureInspector catalog files from Kyant0/AndroidLiquidGlass 2.0.2 (commit e09a0cb02de6d566c9de0070fcd3329d759ea005). Source and upstream Apache-2.0 license: core/liquidglass/src/main/java/com/kyant/backdrop/catalog/. Accessibility fallback is selected by the caller, not a fork of the effect.
 The same pinned upstream catalog supplies LiquidBottomTab(s), LiquidToggle, LiquidSlider and DampedDragAnimation byte-for-byte. AndroidFrame.kt is Aura's Android-only binding for the upstream frame-clock expect declaration. App-specific content, accessibility semantics, playback scrub coordination and reduced-effects fallbacks live outside the vendored files.
 
-Private Route A builds only: YAQMC/amll-android, revision 1a3e2c413af96001b0e2c01684e60437ba1438c2, is treated as AGPL-3.0-only per its LICENSE-NOTICE.md. Retain the complete external checkout and attribution; this repository does not redistribute its sources. Ordinary builds do not link the private renderer. Do not publish or share the private binary without a separate licensing review.
-
-Public build workflows enable `-PpublicDistribution`, which rejects the private route at configuration time. Debug APK publication also checks the compiled DEX for the private renderer namespace.
+AMLL and related repositories are behavior and numerical references only. This branch builds with AuraMusic's own renderer and does not bundle these upstream renderers. The public debug workflow also checks the compiled DEX for the private renderer namespace.

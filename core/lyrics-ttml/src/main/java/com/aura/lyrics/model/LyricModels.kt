@@ -51,10 +51,13 @@ data class LyricLine(
   val endMs: Long,
   val text: String,
   val syllables: List<LyricSyllable> = emptyList(),
+  /** Canonical word-level view of [syllables]; empty for line/timed-less lyrics. */
+  val words: List<LyricWord> = emptyList(),
   val translation: String? = null,
   val transliteration: String? = null,
   val agent: LyricAgent = LyricAgent.MAIN,
   val backingVocals: List<LyricSyllable> = emptyList(),
+  val backingWords: List<LyricWord> = emptyList(),
   val backingText: String? = null,
   val timedWords: Boolean? = null,
   val agentId: String? = null,
@@ -62,7 +65,106 @@ data class LyricLine(
   val romanizations: Map<String,String> = emptyMap(),
 ) {
   val hasWordTiming: Boolean
-    get() = timedWords ?: (syllables.size > 1)
+    get() = timedWords ?: (words.isNotEmpty() || syllables.size > 1)
+}
+
+/** Canonical timed word. Keep [isDuet]/[isBackground] so duet/background words survive rendering. */
+@Serializable
+data class LyricWord(
+  val startMs: Long,
+  val endMs: Long,
+  val text: String,
+  val romanText: String? = null,
+  val ruby: List<RubyWord> = emptyList(),
+  val isDuet: Boolean = false,
+  val isBackground: Boolean = false,
+  val obscene: Boolean? = null,
+) {
+  fun asSyllable(): LyricSyllable = LyricSyllable(
+    text = text,
+    startMs = startMs,
+    endMs = endMs,
+    isBackground = isBackground,
+    romanWord = romanText,
+    ruby = ruby,
+  )
+}
+
+fun LyricSyllable.toLyricWord(isDuet: Boolean = false): LyricWord = LyricWord(
+  startMs = startMs,
+  endMs = endMs,
+  text = text,
+  romanText = romanWord,
+  ruby = ruby,
+  isDuet = isDuet,
+  isBackground = isBackground,
+  obscene = obscene,
+)
+
+fun LyricLine.ensureWordViews(): LyricLine {
+  if (words.isNotEmpty() && backingWords.isNotEmpty()) return this
+  val normalizedStart = startMs.coerceAtLeast(0L)
+  val normalizedEnd = endMs.coerceAtLeast(normalizedStart)
+  val duet = agent == LyricAgent.DUET_OPPOSITE
+  val canonicalWords =
+    if (words.isNotEmpty()) words
+    else if (hasWordTiming && syllables.isNotEmpty()) syllables.map { it.toLyricWord(duet) }
+    else if (syllables.isNotEmpty()) syllables.map { it.toLyricWord(duet) }
+    else listOf(LyricWord(normalizedStart, normalizedEnd, text, isDuet = duet))
+  val canonicalBacking =
+    if (backingWords.isNotEmpty()) backingWords
+    else backingVocals.map { it.copy(isBackground = true).toLyricWord(duet) }
+  return copy(
+    startMs = normalizedStart,
+    endMs = normalizedEnd,
+    words = canonicalWords,
+    backingWords = canonicalBacking,
+  )
+}
+
+fun ParsedLyrics.normalizeWordViews(): ParsedLyrics = copy(lines = lines.map { it.ensureWordViews() })
+
+/** Build canonical words for legacy/serialized data after parsing or plugin/cloud conversion. */
+fun ParsedLyrics.withUnifiedLyricModel(): ParsedLyrics =
+  sanitizeTiming().normalizeWordViews()
+
+/** Sort and repair malformed timing without dropping text or metadata. */
+fun ParsedLyrics.sanitizeTiming(): ParsedLyrics {
+  if (lines.isEmpty()) return this
+  val sorted = lines.mapIndexed { index, line ->
+    if (line.id.isBlank()) line.copy(id = "lyric-$index") else line
+  }.filter { it.text.isNotBlank() || it.words.isNotEmpty() || it.syllables.isNotEmpty() }
+    .sortedWith(compareBy<LyricLine> { it.startMs }.thenBy { it.endMs })
+  val repaired = sorted.mapIndexed { index, line ->
+    val start = line.startMs.coerceAtLeast(0L)
+    val rawEnd = line.endMs.coerceAtLeast(start)
+    val nextStart = sorted.getOrNull(index + 1)?.startMs?.takeIf { it > start }
+    val end = if (rawEnd <= start && nextStart != null) nextStart else rawEnd
+    val sourceWords =
+      line.words.ifEmpty {
+        if (line.hasWordTiming && line.syllables.isNotEmpty()) {
+          line.syllables.map { it.toLyricWord(line.agent == LyricAgent.DUET_OPPOSITE) }
+        } else {
+          listOf(LyricWord(start, end, line.text, isDuet = line.agent == LyricAgent.DUET_OPPOSITE))
+        }
+      }
+    val words = sourceWords
+      .filter { it.text.isNotEmpty() || it.startMs > 0L || it.endMs > 0L }
+      .map { it.copy(startMs = it.startMs.coerceIn(start, end), endMs = it.endMs.coerceIn(it.startMs.coerceIn(start, end), end)) }
+      .sortedBy { it.startMs }
+    val safeWords = words.ifEmpty { listOf(LyricWord(start, end, line.text, isDuet = line.agent == LyricAgent.DUET_OPPOSITE)) }
+    line.copy(
+      startMs = start,
+      endMs = end,
+      words = safeWords,
+      syllables = line.syllables.map { it.copy(startMs = it.startMs.coerceIn(start, end), endMs = it.endMs.coerceIn(it.startMs.coerceIn(start, end), end)) },
+      backingVocals = line.backingVocals.map { it.copy(startMs = it.startMs.coerceIn(start, end), endMs = it.endMs.coerceIn(it.startMs.coerceIn(start, end), end), isBackground = true) },
+      backingWords = (line.backingWords.ifEmpty {
+        line.backingVocals.map { it.copy(isBackground = true).toLyricWord(line.agent == LyricAgent.DUET_OPPOSITE) }
+      }).map { it.copy(startMs = it.startMs.coerceIn(start, end), endMs = it.endMs.coerceIn(it.startMs.coerceIn(start, end), end), isBackground = true) },
+    )
+  }
+  return copy(lines = repaired)
 }
 
 @Serializable
@@ -82,7 +184,9 @@ data class ParsedLyrics(
 
 @Serializable
 data class LyricCustomizationConfig(
-  val wordFadeWidth: Float = .72f,
+  // AMLLStyle.kt:61-63 documents 1em as Android-like word-mask fade width.
+  // Existing persisted user overrides are unchanged; this only updates the default.
+  val wordFadeWidth: Float = 1f,
   val alignPosition: Float = .33f,
   val springScroll: Boolean = true,
   val hidePassedLines: Boolean = false,
@@ -107,7 +211,9 @@ data class LyricCustomizationConfig(
   val charsetMode: LyricCharsetMode = LyricCharsetMode.AUTO,
   val customFontPath: String? = null,
   val fontSizeSp: Float = 28f,
-  val fontWeightValue: Int = 700,
+  // T2.6 asks for about 600 (AMLL SemiBold). Keeping this persisted field
+  // user-editable preserves the legacy weight slider instead of ignoring it.
+  val fontWeightValue: Int = 600,
   val lineSpacingDp: Float = 24f,
   val maxBlurDp: Float = 8.5f,
   val syllableSpringDamping: Float = 0.72f,

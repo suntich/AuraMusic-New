@@ -40,7 +40,7 @@ import kotlin.math.roundToInt
     .pointerInput(rtl,radius){detectHorizontalDragGestures(onDragStart={drag=true;finger=ratio(it.x,size.width);preview?.invoke(true,finger)},
       onDragEnd={drag=false;preview?.invoke(false,finger);commit(finger)},onDragCancel={drag=false;preview?.invoke(false,current)}){p,_->p.consume();finger=ratio(p.position.x,size.width);preview?.invoke(true,finger)}},contentAlignment=Alignment.CenterStart){
     val width=constraints.maxWidth.toFloat();val travel=(width-2*radius).coerceAtLeast(0f)
-    Canvas(Modifier.fillMaxWidth().height(6.dp).padding(horizontal=14.dp).layerBackdrop(source)) {
+    Canvas(Modifier.fillMaxWidth().height(if (drag) 8.dp else 6.dp).padding(horizontal=14.dp).layerBackdrop(source)) {
       val fraction=if(drag)finger else current;val r=CornerRadius(size.height/2)
       drawRoundRect(inactive,cornerRadius=r);val w=size.width*fraction
       drawRoundRect(active,topLeft=androidx.compose.ui.geometry.Offset(if(rtl)size.width-w else 0f,0f),size=Size(w,size.height),cornerRadius=r)

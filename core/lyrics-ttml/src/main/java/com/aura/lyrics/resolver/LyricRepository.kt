@@ -7,6 +7,7 @@ import com.aura.lyrics.model.LyricCharsetMode
 import com.aura.lyrics.model.LyricCustomizationConfig
 import com.aura.lyrics.model.LyricSourceType
 import com.aura.lyrics.model.ParsedLyrics
+import com.aura.lyrics.model.withUnifiedLyricModel
 import com.aura.lyrics.parser.LrcParser
 import com.aura.lyrics.parser.TtmlParser
 import com.aura.taglib.TagLibHelper
@@ -76,8 +77,13 @@ class LyricRepository(private val context: Context) {
       } else {
         com.aura.lyrics.parser.LrcParser.parse(rawContent, sourceType)
       }
-    if (parsed.rawFormat == "TTML") { parsed.parseError?.let { parseDiagnostic.value=it }; return parsed }
-    return parsed.copy(lines = com.aura.lyrics.parser.AmllLyricOptimizer.optimizeLyricLines(parsed.lines))
+    if (parsed.rawFormat == "TTML") {
+      parsed.parseError?.let { parseDiagnostic.value = it }
+      return parsed.withUnifiedLyricModel()
+    }
+    return parsed.copy(
+      lines = com.aura.lyrics.parser.AmllLyricOptimizer.optimizeLyricLines(parsed.lines)
+    ).withUnifiedLyricModel()
   }
 
   suspend fun saveToCache(trackId: String, rawLyrics: String): Boolean =

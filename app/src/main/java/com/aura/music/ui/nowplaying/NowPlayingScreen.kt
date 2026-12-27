@@ -95,6 +95,10 @@ import com.aura.music.data.HalcyonCoverStyle
 import com.aura.music.data.PlaylistEntity
 import com.aura.music.data.rememberResolvedAnimationQuality
 import com.aura.music.ui.components.TrackArtworkBox
+import com.aura.music.ui.components.GlassDialog
+import com.aura.music.ui.components.transitionCover
+import com.aura.music.ui.components.transitionCoverArtist
+import com.aura.music.ui.components.transitionCoverTitle
 import com.aura.music.ui.i18n.LocalAuraStrings
 import com.aura.music.ui.i18n.localizedTitle
 import com.aura.plugin.InstalledLyricoPlugin
@@ -171,6 +175,9 @@ fun NowPlayingScreen(
   onCancelSleepTimer: () -> Unit,
   onOpenAiSettings: () -> Unit,
   onOpenLyricCustomization: () -> Unit = {},
+  onSetLyricFontSize: (Float) -> Unit = {},
+  gesturesEnabled: Boolean = true,
+  doubleTapFavoriteEnabled: Boolean = true,
   onOpenAlbumInLibrary: (String) -> Unit,
   positionProvider: () -> Long = { playbackState.positionMs },
   playlists: List<PlaylistEntity> = emptyList(),
@@ -219,6 +226,10 @@ fun NowPlayingScreen(
   var showAddToPlaylistSheet by remember { mutableStateOf(false) }
   var shareLines by remember { mutableStateOf<List<LyricLine>?>(null) }
   var lyricSeekSerial by remember { mutableIntStateOf(0) }
+  var lyricSelectionSerial by remember { mutableIntStateOf(0) }
+  var seekPreviewMs by remember { mutableStateOf<Long?>(null) }
+  val renderedPositionProvider: () -> Long = { seekPreviewMs ?: positionProvider() }
+  LaunchedEffect(playbackState.currentTrack?.id) { seekPreviewMs = null }
 
   BackHandler(enabled = showMoreMenuSheet) {
     showMoreMenuSheet = false
@@ -239,7 +250,7 @@ fun NowPlayingScreen(
   val subFg = fg.copy(alpha = 0.68f)
   val accent = MaterialTheme.colorScheme.primary
   val liquidCircleTint = auraPalette(isDarkTheme).surface
-  val liquidCircleRim = Color.White.copy(alpha = if (isDarkTheme) 0.30f else 0.72f)
+  val liquidCircleRim = com.aura.music.ui.theme.AuraColorTokens.PlayerInk.copy(alpha = if (isDarkTheme) 0.30f else 0.72f)
   val energyForMesh = if (lyricConfig.backgroundBreathingSync && playbackState.isPlaying) playbackState.audioEnergy else 0.08f
 
   val lyricSourceSummary =
@@ -263,6 +274,11 @@ fun NowPlayingScreen(
         manualSearchShort = s.manualTempSearchBtn,
         offsetFineTune = s.offsetFineTuneBtn,
         sourceLabel = activeLyrics?.sourceType?.localizedTitle(s),
+        menuCopy = s.lyricMenuCopy,
+        menuCalibrate = s.lyricMenuCalibrate,
+        menuSelect = s.lyricMenuSelect,
+        scrollUp = s.lyricScrollUpAction,
+        scrollDown = s.lyricScrollDownAction,
       )
     }
 
@@ -277,11 +293,25 @@ fun NowPlayingScreen(
   var lastInteractionTime by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
   var touching by remember { mutableStateOf(false) }
   var focused by remember { mutableStateOf(false) }
-  val overlay = chooser || showTrackInfo || shareLines != null || showMoreMenuSheet || showManualSearchSheet || showSignalPathSheet || showSleepTimerSheet || showAddToPlaylistSheet
+  val overlay =
+    chooser ||
+      showTrackInfo ||
+      shareLines != null ||
+      showMoreMenuSheet ||
+      showManualSearchSheet ||
+      showSignalPathSheet ||
+      showSleepTimerSheet ||
+      showAddToPlaylistSheet
   val idle = lyricConfig.immersiveIdleSeconds.takeIf { it in listOf(0,5,10,20) } ?: 10
-  LaunchedEffect(activeTab, idle, overlay, touching, lastInteractionTime) {
+  LaunchedEffect(activeTab, idle, overlay, touching, lastInteractionTime, seekPreviewMs) {
     focused = false
-    if (activeTab == NowPlayingTab.LYRICS && idle > 0 && !overlay && !touching) {
+    if (
+      activeTab == NowPlayingTab.LYRICS &&
+        idle > 0 &&
+        !overlay &&
+        !touching &&
+        seekPreviewMs == null
+    ) {
       kotlinx.coroutines.delay(idle * 1000L)
       focused = true
     }
@@ -295,6 +325,12 @@ fun NowPlayingScreen(
           try { awaitPointerEventScope { while (true) {
             val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
             val down = event.changes.any { it.pressed }
+            if (down) {
+              // T5.3: every touch/swipe/click resets the idle timer. The
+              // pointer event is observed only (Initial pass); it is not
+              // consumed, so child gestures continue to receive it.
+              lastInteractionTime = android.os.SystemClock.elapsedRealtime()
+            }
             if (touching != down) {
               touching = down
               if (!down) lastInteractionTime = android.os.SystemClock.elapsedRealtime()
@@ -408,6 +444,8 @@ fun NowPlayingScreen(
                         onSkipPrevious()
                       },
                       onDragDistance = { dragOffsetY = it },
+                      gesturesEnabled = gesturesEnabled,
+                      onDoubleTapFavorite = if (doubleTapFavoriteEnabled) { { track?.id?.let { onToggleFavorite(it) } } } else null,
                     )
                   }
                 }
@@ -439,6 +477,7 @@ fun NowPlayingScreen(
                 onOpenAudioOutput = { showSignalPathSheet = true },
               onOpenTrackInfo = { showTrackInfo = true },
                 onToggleQueueTab = ::handleToggleQueueTab,
+                onSeekPreviewMs = { seekPreviewMs = it },
               )
             }
 
@@ -448,9 +487,11 @@ fun NowPlayingScreen(
               androidx.compose.runtime.key(track?.id) {
                 PlayerLyricStage(activeLyrics,playbackState.positionMs,trackOffsetMs,lyricConfig,isDarkTheme,
                     track?.title ?: s.selectTrackTitle,track?.artist.orEmpty(),{ lyricSeekSerial++;onSeekToMs(it) },
-                    { shareLines=it },lyricsLabels,positionProvider,playbackState.isPlaying,lyricSeekSerial,
+                    { shareLines=it },lyricsLabels,renderedPositionProvider,playbackState.isPlaying,lyricSeekSerial,
                     !reducedEffects && animQuality.enableDepthBlur,animQuality.qualityTierScale,
-                    reducedEffects,{showManualSearchSheet=true},Modifier.weight(1f).fillMaxWidth())
+                    reducedEffects,{showManualSearchSheet=true},Modifier.weight(1f).fillMaxWidth(),
+                    onAdjustOffsetMs = onAdjustLyricOffset, onResetOffsetMs = onResetLyricOffset,
+                    selectionRequestSerial = lyricSelectionSerial)
               }
               if (!focused) LyricsFloatingOverlayActions(
                 activeLyrics = activeLyrics,
@@ -468,7 +509,7 @@ fun NowPlayingScreen(
           }
         } else if (activeTab == NowPlayingTab.LYRICS) {
           PortraitLyricsPage(playbackState,activeAlbum?.staticCoverPath ?: track?.coverPath,isCurrentTrackFavorite,focused,
-            lyricConfig,positionProvider,{ lyricSeekSerial++; onSeekToMs(it) },onDismiss,{dragOffsetY=it},
+            lyricConfig,renderedPositionProvider,{ lyricSeekSerial++; onSeekToMs(it) },onDismiss,{dragOffsetY=it},
             ::handleToggleLyricsTab,{track?.id?.let(onToggleFavorite)},{showMoreMenuSheet=true},onSkipPrevious,onTogglePlayPause,
             onSkipNext,{showSignalPathSheet=true},::handleToggleQueueTab,{showTrackInfo=true},actions={
               Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
@@ -480,8 +521,10 @@ fun NowPlayingScreen(
             }) { layout ->
               androidx.compose.runtime.key(track?.id) {
                 PlayerLyricStage(activeLyrics,playbackState.positionMs,trackOffsetMs,layout,true,track?.title.orEmpty(),track?.artist.orEmpty(),
-                  {lyricSeekSerial++; onSeekToMs(it)},{shareLines=it},lyricsLabels,positionProvider,playbackState.isPlaying,lyricSeekSerial,
-                  !reducedEffects && animQuality.enableDepthBlur,animQuality.qualityTierScale,reducedEffects,{showManualSearchSheet=true},Modifier.fillMaxSize())
+                  {lyricSeekSerial++; onSeekToMs(it)},{shareLines=it},lyricsLabels,renderedPositionProvider,playbackState.isPlaying,lyricSeekSerial,
+                  !reducedEffects && animQuality.enableDepthBlur,animQuality.qualityTierScale,reducedEffects,{showManualSearchSheet=true},Modifier.fillMaxSize(),
+                  onAdjustOffsetMs = onAdjustLyricOffset, onResetOffsetMs = onResetLyricOffset,
+                  selectionRequestSerial = lyricSelectionSerial)
               }
             }
         } else {
@@ -518,6 +561,7 @@ fun NowPlayingScreen(
                   modifier =
                     Modifier
                       .size(48.dp)
+                      .transitionCover(track?.id)
                       .shadow(10.dp, RoundedCornerShape(10.dp))
                       .clip(RoundedCornerShape(10.dp))
                       .gelPress { selectTab(NowPlayingTab.COVER) },
@@ -526,6 +570,7 @@ fun NowPlayingScreen(
                 Column(modifier = Modifier.weight(1f)) {
                   Text(
                     text = track?.title.orEmpty(),
+                    modifier = Modifier.transitionCoverTitle(track?.id),
                     color = fg,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
@@ -534,6 +579,7 @@ fun NowPlayingScreen(
                   )
                   Text(
                     text = track?.artist.orEmpty(),
+                    modifier = Modifier.transitionCoverArtist(track?.id),
                     color = subFg,
                     fontSize = 14.sp,
                     maxLines = 1,
@@ -543,7 +589,7 @@ fun NowPlayingScreen(
                 AppleLiquidCircleChip(
                   onClick = { track?.id?.let(onToggleFavorite) },
                   tintColor = if (isCurrentTrackFavorite) fg else liquidCircleTint,
-                  rimColor = if (isCurrentTrackFavorite) Color.White else liquidCircleRim,
+                  rimColor = if (isCurrentTrackFavorite) com.aura.music.ui.theme.AuraColorTokens.PlayerInk else liquidCircleRim,
                   isDarkTheme = isDarkTheme && !isCurrentTrackFavorite,
                   contentDescription = s.favoriteLabel,
                   modifier = Modifier.testTag("sticky_favorite_btn"),
@@ -599,6 +645,8 @@ fun NowPlayingScreen(
                           onSkipPrevious()
                         },
                         onDragDistance = { dragOffsetY = it },
+                        gesturesEnabled = gesturesEnabled,
+                        onDoubleTapFavorite = if (doubleTapFavoriteEnabled) { { track?.id?.let { onToggleFavorite(it) } } } else null,
                       )
                     } else {
                       FloatingRoundedCoverStage(
@@ -620,6 +668,8 @@ fun NowPlayingScreen(
                           onSkipPrevious()
                         },
                         onDragDistance = { dragOffsetY = it },
+                        gesturesEnabled = gesturesEnabled,
+                        onDoubleTapFavorite = if (doubleTapFavoriteEnabled) { { track?.id?.let { onToggleFavorite(it) } } } else null,
                       )
                     }
                   }
@@ -671,6 +721,7 @@ fun NowPlayingScreen(
               onOpenAudioOutput = { showSignalPathSheet = true },
               onOpenTrackInfo = { showTrackInfo = true },
               onToggleQueueTab = ::handleToggleQueueTab,
+              onSeekPreviewMs = { seekPreviewMs = it },
             )
           }
         }
@@ -698,6 +749,8 @@ fun NowPlayingScreen(
             isTranslatingLyrics = isTranslatingLyrics,
             lyricSourceSummary = lyricSourceSummary,
             trackOffsetMs = trackOffsetMs,
+            lyricFontSizeSp = lyricConfig.fontSizeSp,
+            onSetLyricFontSize = onSetLyricFontSize,
             sleepTimerRemainingMs = sleepTimerRemainingMs,
             sleepAtEndOfTrack = sleepAtEndOfTrack,
             hasAlbum = resolvedAlbumKey.isNotBlank(),
@@ -717,6 +770,13 @@ fun NowPlayingScreen(
             },
             onToggleCoverStyle = onToggleCoverStyle,
             onOpenManualLyricSearch = { showManualSearchSheet = true },
+            onOpenLyricSelection = {
+              selectTab(NowPlayingTab.LYRICS)
+              lyricSelectionSerial++
+            },
+            onShareLyricCard = {
+              shareLines = activeLyrics?.lines?.take(4)?.takeIf { it.isNotEmpty() }
+            },
             onAdjustLyricOffset = onAdjustLyricOffset,
             onResetLyricOffset = onResetLyricOffset,
             onOpenLyricCustomization = {
@@ -823,7 +883,7 @@ fun NowPlayingScreen(
   }
 
   if (shareLines != null) {
-    AlertDialog(
+    GlassDialog(
       onDismissRequest = { shareLines = null },
       title = { Text(s.lyricCardTitle) },
       text = {

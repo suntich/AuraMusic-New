@@ -130,7 +130,7 @@ fun CleanTrackRow(
 ) {
   val fg = auraPalette(isDarkTheme).ink
   val accent = MaterialTheme.colorScheme.primary
-  val rowBg = if (isActive) accent.copy(alpha = if (isDarkTheme) 0.14f else 0.10f) else Color.Transparent
+  val rowBg = if (isActive) accent.copy(alpha = if (isDarkTheme) 0.14f else 0.10f) else com.aura.music.ui.theme.AuraColorTokens.Transparent
 
   Row(
     modifier =

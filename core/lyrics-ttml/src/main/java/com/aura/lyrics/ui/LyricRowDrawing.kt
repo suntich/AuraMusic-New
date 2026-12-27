@@ -2,11 +2,6 @@ package com.aura.lyrics.ui
 
 import android.graphics.RenderEffect as AndroidRenderEffect
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -31,7 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,56 +54,44 @@ import com.aura.liquidglass.liquidGlass
 import com.aura.lyrics.model.LyricAgent
 import com.aura.lyrics.model.LyricLine
 import com.aura.lyrics.parser.AmllLyricOptimizer
-import kotlin.math.PI
-import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 @Composable
 internal fun InterludeBreathingDots(
-  progressProvider: () -> Float,
+  startMs: Long,
+  endMs: Long,
+  positionProvider: () -> Long,
   baseFg: Color,
   modifier: Modifier = Modifier,
 ) {
-  val progress = progressProvider().coerceIn(0f, 1f)
-  val enterScale by remember(progress > 0f) {
-    derivedStateOf {
-      val t = (progress * 8f).coerceIn(0f, 1f)
-      if (t >= 1f) 1f else (1f - 2.0f.pow(-10f * t)).coerceIn(0.2f, 1f)
+  // Read media time inside graphicsLayer only; no infinite transition and
+  // no per-frame composition invalidation (AMLL InterludeTimeline.kt).
+  val clock by rememberUpdatedState(positionProvider)
+  val state =
+    remember(startMs, endMs) {
+      derivedStateOf { lyricInterludeVisualAt(startMs, endMs, clock()) }
     }
-  }
-  val inf = rememberInfiniteTransition(label = "interlude")
-  val phase by inf.animateFloat(
-    initialValue = 0f,
-    targetValue = (2f * PI).toFloat(),
-    animationSpec = infiniteRepeatable(tween(2400), RepeatMode.Restart),
-    label = "dotPhase",
-  )
   Row(
     modifier =
       modifier
-        .padding(horizontal = 4.dp, vertical = 8.dp)
+        .height(56.dp)
+        .padding(horizontal = 4.dp)
         .graphicsLayer {
-          scaleX = enterScale
-          scaleY = enterScale
-          alpha = enterScale
+          val visual = state.value
+          scaleX = visual.scale
+          scaleY = visual.scale
+          alpha = visual.globalAlpha
         },
-    horizontalArrangement = Arrangement.spacedBy(9.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     repeat(3) { idx ->
-      val startThresh = idx / 3f
-      val endThresh = (idx + 1) / 3f
-      val dotProgress = ((progress - startThresh) / (endThresh - startThresh)).coerceIn(0f, 1f)
-      val sineBreath = 0.5f + 0.5f * sin(phase - idx * 0.85f)
-      val activeScale = (0.88f + 0.24f * sineBreath).coerceIn(0.84f, 1.16f)
-      val alpha = (0.28f + 0.45f * dotProgress + 0.24f * sineBreath).coerceIn(0.26f, 0.96f)
       Box(
         modifier =
           Modifier
-            .size((10.dp * activeScale).coerceAtLeast(8.dp))
-            .clip(CircleShape)
-            .background(baseFg.copy(alpha = alpha)),
+            .size(10.dp)
+            .graphicsLayer { alpha = state.value.dotAlphas[idx] }
+            .background(baseFg, CircleShape),
       )
     }
   }

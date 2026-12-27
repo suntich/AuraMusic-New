@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.aura.liquidglass.*
 import com.aura.music.data.*
+import com.aura.music.ui.components.GlassDialog
 import com.aura.music.ui.components.LargeTitleScaffold
 import com.aura.music.ui.i18n.LocalAuraStrings
 import com.kyant.backdrop.catalog.components.LiquidButton
@@ -58,6 +59,6 @@ import com.kyant.backdrop.catalog.components.LiquidButton
     item { Spacer(Modifier.height(8.dp));Text(copy("听歌报告","Listening report","再生レポート"),style=MaterialTheme.typography.headlineMedium);Surface(color=MaterialTheme.colorScheme.secondaryContainer,shape=RoundedCornerShape(24.dp)){Column(Modifier.fillMaxWidth().padding(20.dp)){Text(copy("最近的播放记录（最多 200 次）","Recent plays (up to 200)","最近の再生履歴（最大200件）"));Text("${log.size}",style=MaterialTheme.typography.displayMedium);Text(copy("不同曲目","Distinct tracks","曲数")+" · ${log.distinct().size}"); report?.let{ Text(copy("常听","Most played","よく聴く曲")+" · ${it.title}") }}} }
   }
   if(dialog){ val link=remember(input){CloudPlaylistLink.parse(input)};val action=if(link?.service==CloudService.QQ) copy("导入曲目","Import tracks","曲を取り込む") else copy("保存官方链接","Save official link","公式リンクを保存")
-    AlertDialog(onDismissRequest={dialog=false},title={Text(copy("在线歌单","Online playlist","オンラインプレイリスト"))},text={Column{OutlinedTextField(input,{input=it.take(2048)},singleLine=true,label={Text("HTTPS URL")});Text(copy("粘贴官方歌单完整链接。QQ 可导入曲目；其他平台保存入口，在官方服务播放。","Paste a full playlist URL. QQ imports tracks; other links open in the official service.","公式URLを貼り付け。QQ は曲を取り込み、他は公式サービスで開きます。"));if(input.isNotBlank()&&link==null)Text(copy("无法识别此歌单链接","Unrecognized playlist URL","未対応のリンクです"))}},confirmButton={TextButton(enabled=link!=null,onClick={if(link!=null){if(link.qqId!=null)importQq(link.qqId,"QQ Music · ${link.qqId}") else {saved=(saved+link.url).distinct();store.edit().putStringSet("links",saved.toSet()).apply()};input="";dialog=false}}){Text(action)}},dismissButton={TextButton({dialog=false}){Text(s.cancel)}})
+    GlassDialog(onDismissRequest={dialog=false},title={Text(copy("在线歌单","Online playlist","オンラインプレイリスト"))},text={Column{OutlinedTextField(input,{input=it.take(2048)},singleLine=true,label={Text("HTTPS URL")});Text(copy("粘贴官方歌单完整链接。QQ 可导入曲目；其他平台保存入口，在官方服务播放。","Paste a full playlist URL. QQ imports tracks; other links open in the official service.","公式URLを貼り付け。QQ は曲を取り込み、他は公式サービスで開きます。"));if(input.isNotBlank()&&link==null)Text(copy("无法识别此歌单链接","Unrecognized playlist URL","未対応のリンクです"))}},confirmButton={TextButton(enabled=link!=null,onClick={if(link!=null){if(link.qqId!=null)importQq(link.qqId,"QQ Music · ${link.qqId}") else {saved=(saved+link.url).distinct();store.edit().putStringSet("links",saved.toSet()).apply()};input="";dialog=false}}){Text(action)}},dismissButton={TextButton({dialog=false}){Text(s.cancel)}})
   }
 }

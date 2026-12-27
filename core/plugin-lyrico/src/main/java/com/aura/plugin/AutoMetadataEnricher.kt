@@ -5,6 +5,7 @@ import android.net.Uri
 import com.aura.lyrics.model.LyricCustomizationConfig
 import com.aura.lyrics.model.LyricSourceType
 import com.aura.lyrics.model.ParsedLyrics
+import com.aura.lyrics.model.withUnifiedLyricModel
 import com.aura.lyrics.parser.LrcParser
 import com.aura.lyrics.resolver.LyricRepository
 import com.aura.lyrics.resolver.LyricTrackQuery
@@ -284,7 +285,7 @@ class AutoMetadataEnricher(
             romanizationLrc = if (needsRoma) lyricRes.romanization else null,
           )
       }
-      return parsed to rawTtml
+      return parsed.withUnifiedLyricModel() to rawTtml
     }
 
     fun tryLrcOrYrc(): Pair<ParsedLyrics, String>? {
@@ -300,7 +301,7 @@ class AutoMetadataEnricher(
         } else {
           rawLrc
         }
-      return parsed to persistableRaw
+      return parsed.withUnifiedLyricModel() to persistableRaw
     }
 
     return if (preferTtmlFirst) {

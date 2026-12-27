@@ -225,6 +225,11 @@ class AuraStrings(
   val offsetFineTuneBtn: String,
   val offsetResetBtn: String,
   val cancelSelectionDesc: String,
+  val lyricMenuCopy: String,
+  val lyricMenuCalibrate: String,
+  val lyricMenuSelect: String,
+  val lyricScrollUpAction: String,
+  val lyricScrollDownAction: String,
   val signalPathTitle: String,
   val signalPathLosslessSub: String,
   val signalPathNormalSub: String,
@@ -1291,6 +1296,11 @@ private val ZhStrings =
     offsetFineTuneBtn = "微调",
     offsetResetBtn = "归零",
     cancelSelectionDesc = "取消选择",
+    lyricMenuCopy = "复制歌词",
+    lyricMenuCalibrate = "校准时间",
+    lyricMenuSelect = "选择歌词",
+    lyricScrollUpAction = "向上滚动歌词",
+    lyricScrollDownAction = "向下滚动歌词",
     signalPathTitle = "无损音频信号通路",
     signalPathLosslessSub = "Hi-Res 位透明直通管线已激活",
     signalPathNormalSub = "高保真 32-bit 浮点混合管线",
@@ -1555,6 +1565,11 @@ private val EnStrings =
     offsetFineTuneBtn = "Timing",
     offsetResetBtn = "Reset",
     cancelSelectionDesc = "Cancel Selection",
+    lyricMenuCopy = "Copy Lyric",
+    lyricMenuCalibrate = "Calibrate Timing",
+    lyricMenuSelect = "Select Lyric",
+    lyricScrollUpAction = "Scroll lyrics up",
+    lyricScrollDownAction = "Scroll lyrics down",
     signalPathTitle = "Audio Signal Path",
     signalPathLosslessSub = "Hi-Res Bit-Transparent Pipeline Active",
     signalPathNormalSub = "High-Fidelity 32-bit Float Pipeline",
@@ -1819,6 +1834,11 @@ private val JaStrings =
     offsetFineTuneBtn = "微調整",
     offsetResetBtn = "リセット",
     cancelSelectionDesc = "選択解除",
+    lyricMenuCopy = "歌詞をコピー",
+    lyricMenuCalibrate = "タイミング調整",
+    lyricMenuSelect = "歌詞を選択",
+    lyricScrollUpAction = "歌詞を上へスクロール",
+    lyricScrollDownAction = "歌詞を下へスクロール",
     signalPathTitle = "ハイレゾ音声シグナルパス",
     signalPathLosslessSub = "ロスレス・ビットパーフェクト出力中",
     signalPathNormalSub = "高品位 32-bit フロート処理中",
@@ -2363,5 +2383,3 @@ fun AnimationQualityTier.localizedSub(s: AuraStrings): String =
         AnimationQualityTier.LOW -> "動的ぼかしをオフにして消費電力を最小化"
       }
   }
-
-
