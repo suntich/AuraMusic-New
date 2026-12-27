@@ -45,7 +45,7 @@ jobs:
           }
           EOF
           chmod +x gradlew
-          ./gradlew assembleRelease --init-script /tmp/disable-signing.init.gradle --stacktrace
+          ./gradlew -PpublicDistribution assembleRelease --init-script /tmp/disable-signing.init.gradle --stacktrace
 
       - name: 上传无签名 APK 产物
         uses: actions/upload-artifact@v4

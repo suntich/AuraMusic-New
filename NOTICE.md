@@ -13,3 +13,5 @@ The personal-page action uses the unmodified LiquidButton, InteractiveHighlight 
 The same pinned upstream catalog supplies LiquidBottomTab(s), LiquidToggle, LiquidSlider and DampedDragAnimation byte-for-byte. AndroidFrame.kt is Aura's Android-only binding for the upstream frame-clock expect declaration. App-specific content, accessibility semantics, playback scrub coordination and reduced-effects fallbacks live outside the vendored files.
 
 Private Route A builds only: YAQMC/amll-android, revision 1a3e2c413af96001b0e2c01684e60437ba1438c2, is treated as AGPL-3.0-only per its LICENSE-NOTICE.md. Retain the complete external checkout and attribution; this repository does not redistribute its sources. Ordinary builds do not link the private renderer. Do not publish or share the private binary without a separate licensing review.
+
+Public build workflows enable `-PpublicDistribution`, which rejects the private route at configuration time. Debug APK publication also checks the compiled DEX for the private renderer namespace.
