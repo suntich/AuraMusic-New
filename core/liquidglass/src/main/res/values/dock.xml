@@ -1,0 +1,5 @@
+<resources>
+  <string name="dock_play">Play</string>
+  <string name="dock_pause">Pause</string>
+  <string name="dock_next">Next track</string>
+</resources>

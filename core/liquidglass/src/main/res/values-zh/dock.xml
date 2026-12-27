@@ -1,0 +1,5 @@
+<resources>
+  <string name="dock_play">播放</string>
+  <string name="dock_pause">暂停</string>
+  <string name="dock_next">下一首</string>
+</resources>

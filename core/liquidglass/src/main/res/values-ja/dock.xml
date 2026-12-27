@@ -1,0 +1,5 @@
+<resources>
+  <string name="dock_play">再生</string>
+  <string name="dock_pause">一時停止</string>
+  <string name="dock_next">次の曲</string>
+</resources>
