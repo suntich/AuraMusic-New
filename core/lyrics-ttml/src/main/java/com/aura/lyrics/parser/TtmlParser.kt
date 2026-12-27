@@ -113,10 +113,24 @@ object TtmlParser {
         }
         val text=words.joinToString(""){it.text}.trim(); if(text.isEmpty() && bg.isEmpty()) return@mapIndexedNotNull null
         val agent=p.inherited("agent"); val isWord=timing.equals("Word",true) || (timing==null && timed)
-        LyricLine(p.attr("key") ?: "L$number",start,end,text,words.map { it.copy(romanWord=phonetics[it.startMs] ?: it.romanWord) },trans.values.firstOrNull(),roman.values.firstOrNull(),
-          if(agent=="v2" || (agent!=null && agent!="v1" && singers.indexOf(agent)>0)) LyricAgent.DUET_OPPOSITE else LyricAgent.MAIN,bg,bg.joinToString(""){it.text}.trim().ifEmpty { null },isWord,agent,trans,roman)
+        LyricLine(
+          id = p.attr("key") ?: "L$number",
+          startMs = start.coerceAtLeast(0L),
+          endMs = end.coerceAtLeast(start.coerceAtLeast(0L)),
+          text = text,
+          syllables = words.map { it.copy(romanWord = phonetics[it.startMs] ?: it.romanWord) },
+          translation = trans.values.firstOrNull(),
+          transliteration = roman.values.firstOrNull(),
+          agent = if (agent == "v2" || (agent != null && agent != "v1" && singers.indexOf(agent) > 0)) LyricAgent.DUET_OPPOSITE else LyricAgent.MAIN,
+          backingVocals = bg,
+          backingText = bg.joinToString("") { it.text }.trim().ifEmpty { null },
+          timedWords = isWord,
+          agentId = agent,
+          translations = trans,
+          romanizations = roman,
+        ).ensureWordViews()
       }.sortedBy { it.startMs }.toList()
-      ParsedLyrics(lines,sourceType,"TTML",rawXml,metadata=meta,timingMode=timing)
+      ParsedLyrics(lines,sourceType,"TTML",rawXml,metadata=meta,timingMode=timing).normalizeWordViews()
     } catch(e:Exception) { failed("TTML: ${e.javaClass.simpleName}") }
   }
 }

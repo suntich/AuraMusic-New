@@ -25,3 +25,30 @@ private val LocalCoverVisibility=staticCompositionLocalOf<AnimatedVisibilityScop
   if(trackId==null) return this
   return with(host){this@transitionCover.sharedElement(rememberSharedContentState("player-art:$trackId"),visibility)}
 }
+
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable internal fun Modifier.transitionCoverTitle(trackId: String?): Modifier {
+  val host = LocalCoverScope.current ?: return this
+  val visibility = LocalCoverVisibility.current ?: return this
+  if (trackId == null) return this
+  return with(host) {
+    this@transitionCoverTitle.sharedElement(
+      rememberSharedContentState("player-title:$trackId"),
+      visibility,
+    )
+  }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable internal fun Modifier.transitionCoverArtist(trackId: String?): Modifier {
+  val host = LocalCoverScope.current ?: return this
+  val visibility = LocalCoverVisibility.current ?: return this
+  if (trackId == null) return this
+  return with(host) {
+    this@transitionCoverArtist.sharedElement(
+      rememberSharedContentState("player-artist:$trackId"),
+      visibility,
+    )
+  }
+}

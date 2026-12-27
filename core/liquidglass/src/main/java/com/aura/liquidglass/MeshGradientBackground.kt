@@ -2,9 +2,7 @@ package com.aura.liquidglass
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.Rect
 import android.os.Build
 import android.os.PowerManager
 import androidx.compose.animation.animateColorAsState
@@ -30,8 +28,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.graphics.ColorUtils
@@ -187,18 +184,18 @@ object AlbumPaletteExtractor {
 
           val edgeSeed = bottomEdgeSeed ?: seedHsls[0]
           if (isDarkTheme) {
-            val p = purifyHslColor(seedHsls[0][0], seedHsls[0][1], 0.58f, 0.85f, 0.34f, 0.22f, 0.42f)
-            val s = purifyHslColor(seedHsls[1][0], seedHsls[1][1], 0.55f, 0.82f, 0.26f, 0.20f, 0.38f)
-            val t = purifyHslColor(seedHsls[2][0], seedHsls[2][1], 0.55f, 0.84f, 0.31f, 0.20f, 0.40f)
-            val q = purifyHslColor(seedHsls[3][0], seedHsls[3][1], 0.55f, 0.80f, 0.24f, 0.20f, 0.36f)
-            val edge = purifyHslColor(edgeSeed[0], edgeSeed[1], 0.48f, 0.78f, 0.22f, 0.16f, 0.34f)
+            val p = purifyHslColor(seedHsls[0][0], seedHsls[0][1], 0.58f, 0.85f, 0.34f, 0.22f, 0.42f, isDarkTheme = true)
+            val s = purifyHslColor(seedHsls[1][0], seedHsls[1][1], 0.55f, 0.82f, 0.26f, 0.20f, 0.38f, isDarkTheme = true)
+            val t = purifyHslColor(seedHsls[2][0], seedHsls[2][1], 0.55f, 0.84f, 0.31f, 0.20f, 0.40f, isDarkTheme = true)
+            val q = purifyHslColor(seedHsls[3][0], seedHsls[3][1], 0.55f, 0.80f, 0.24f, 0.20f, 0.36f, isDarkTheme = true)
+            val edge = purifyHslColor(edgeSeed[0], edgeSeed[1], 0.48f, 0.78f, 0.22f, 0.16f, 0.34f, isDarkTheme = true)
             AlbumMeshPalette(primary = p, secondary = s, tertiary = t, quaternary = q, bottomEdge = edge)
           } else {
-            val p = purifyHslColor(seedHsls[0][0], seedHsls[0][1], 0.55f, 0.78f, 0.68f, 0.60f, 0.78f)
-            val s = purifyHslColor(seedHsls[1][0], seedHsls[1][1], 0.52f, 0.74f, 0.72f, 0.62f, 0.80f)
-            val t = purifyHslColor(seedHsls[2][0], seedHsls[2][1], 0.52f, 0.76f, 0.70f, 0.62f, 0.80f)
-            val q = purifyHslColor(seedHsls[3][0], seedHsls[3][1], 0.50f, 0.72f, 0.74f, 0.64f, 0.82f)
-            val edge = purifyHslColor(edgeSeed[0], edgeSeed[1], 0.45f, 0.72f, 0.70f, 0.60f, 0.80f)
+            val p = purifyHslColor(seedHsls[0][0], seedHsls[0][1], 0.55f, 0.78f, 0.68f, 0.60f, 0.78f, isDarkTheme = false)
+            val s = purifyHslColor(seedHsls[1][0], seedHsls[1][1], 0.52f, 0.74f, 0.72f, 0.62f, 0.80f, isDarkTheme = false)
+            val t = purifyHslColor(seedHsls[2][0], seedHsls[2][1], 0.52f, 0.76f, 0.70f, 0.62f, 0.80f, isDarkTheme = false)
+            val q = purifyHslColor(seedHsls[3][0], seedHsls[3][1], 0.50f, 0.72f, 0.74f, 0.64f, 0.82f, isDarkTheme = false)
+            val edge = purifyHslColor(edgeSeed[0], edgeSeed[1], 0.45f, 0.72f, 0.70f, 0.60f, 0.80f, isDarkTheme = false)
             AlbumMeshPalette(primary = p, secondary = s, tertiary = t, quaternary = q, bottomEdge = edge)
           }
         }
@@ -256,12 +253,15 @@ object AlbumPaletteExtractor {
     targetLight: Float,
     minLight: Float,
     maxLight: Float,
+    isDarkTheme: Boolean = false,
   ): Color {
     val cleanHue = ((hue % 360f) + 360f) % 360f
     val cleanSat = (rawSat.coerceAtLeast(targetSatMin)).coerceIn(targetSatMin, targetSatMax)
     val cleanLight = targetLight.coerceIn(minLight, maxLight)
     val argb = ColorUtils.HSLToColor(floatArrayOf(cleanHue, cleanSat, cleanLight))
-    return Color(argb)
+    // T3.3: every generated mesh node obeys the global saturation/brightness
+    // limits (sat <= 0.6, dark lightness <= 0.55) after 8-bit quantization.
+    return Color(BackgroundColorPolicy.constrainAccentColor(argb, isDarkTheme))
   }
 }
 
@@ -292,17 +292,40 @@ fun MeshGradientBackground(
   val lifecycleOwner = LocalLifecycleOwner.current
 
   var isForegroundActive by remember { mutableStateOf(true) }
+  var isScreenOn by remember { mutableStateOf(true) }
   var isPowerSaveMode by remember { mutableStateOf(false) }
 
   DisposableEffect(lifecycleOwner, context) {
     val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    val receiver =
+      object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context?, intent: android.content.Intent?) {
+          when (intent?.action) {
+            android.content.Intent.ACTION_SCREEN_OFF -> isScreenOn = false
+            android.content.Intent.ACTION_SCREEN_ON -> isScreenOn = true
+            android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED ->
+              isPowerSaveMode = runCatching { pm?.isPowerSaveMode == true }.getOrDefault(false)
+          }
+        }
+      }
     isPowerSaveMode = runCatching { pm?.isPowerSaveMode == true }.getOrDefault(false)
+    isScreenOn = runCatching { pm?.isInteractive == true }.getOrDefault(true)
+    runCatching {
+      val filter =
+        android.content.IntentFilter().apply {
+          addAction(android.content.Intent.ACTION_SCREEN_OFF)
+          addAction(android.content.Intent.ACTION_SCREEN_ON)
+          addAction(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+        }
+      context.registerReceiver(receiver, filter)
+    }
     val observer =
       LifecycleEventObserver { _, event ->
         when (event) {
           Lifecycle.Event.ON_RESUME -> {
             isForegroundActive = true
             isPowerSaveMode = runCatching { pm?.isPowerSaveMode == true }.getOrDefault(false)
+            isScreenOn = runCatching { pm?.isInteractive == true }.getOrDefault(true)
           }
           Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
             isForegroundActive = false
@@ -311,7 +334,10 @@ fun MeshGradientBackground(
         }
       }
     lifecycleOwner.lifecycle.addObserver(observer)
-    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    onDispose {
+      lifecycleOwner.lifecycle.removeObserver(observer)
+      runCatching { context.unregisterReceiver(receiver) }
+    }
   }
 
   val c0 by animateColorAsState(palette.primary, animationSpec = tween(800, easing = FastOutSlowInEasing), label = "meshC0")
@@ -320,7 +346,13 @@ fun MeshGradientBackground(
   val c3 by animateColorAsState(palette.quaternary, animationSpec = tween(800, easing = FastOutSlowInEasing), label = "meshC3")
   val cBottom by animateColorAsState(palette.bottomEdge, animationSpec = tween(800, easing = FastOutSlowInEasing), label = "meshCBottom")
 
-  val shouldAnimate = isPlaying && isVisible && isForegroundActive && !isPowerSaveMode && !staticGradientFallbackOnly
+  val shouldAnimate =
+    isPlaying &&
+      isVisible &&
+      isForegroundActive &&
+      isScreenOn &&
+      !isPowerSaveMode &&
+      !staticGradientFallbackOnly
 
   val smoothedEnergy by animateFloatAsState(
     targetValue = if (shouldAnimate) audioEnergy.coerceIn(0f, 1f) else 0f,
@@ -362,15 +394,26 @@ fun MeshGradientBackground(
     val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
       try { coverPath?.let { prepareCover(context,it) } } catch (_:Exception) { null }
     }
-    previous=field; field=loaded
-    if(previous!=null && loaded!=null && !staticGradientFallbackOnly){mix.snapTo(0f);mix.animateTo(1f,tween(800))} else mix.snapTo(1f)
+    val useGaussian = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+    val next = if (useGaussian) loaded?.gaussian else loaded?.kawase
+    previous=field; field=next
+    if(previous!=null && next!=null && !staticGradientFallbackOnly){mix.snapTo(0f);mix.animateTo(1f,tween(800))} else mix.snapTo(1f)
     previous=null
   }
-  val warp = remember(field,staticGradientFallbackOnly) {
-    if(Build.VERSION.SDK_INT>=33 && !staticGradientFallbackOnly) field?.let { runCatching { coverShader(it) }.getOrNull() } else null
+  // Android 13+ can use the single-pass AGSL warp; Android 12 and below
+  // (or a failed RuntimeShader compile) use the Canvas Gaussian-blurred
+  // cover + drifting color blobs path without GLSurfaceView.
+  val canUseAgsWarp = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+  val warp = remember(field, staticGradientFallbackOnly, canUseAgsWarp) {
+    if (canUseAgsWarp && !staticGradientFallbackOnly) {
+      field?.let { runCatching { coverShader(it) }.getOrNull() }
+    } else {
+      null
+    }
   }
+  val useCanvasGaussian = !canUseAgsWarp || warp == null
 
-  val scaleFactor = shaderResolutionScale.coerceIn(.45f,1f)
+  val scaleFactor = shaderResolutionScale.coerceIn(.5f,1f)
   val offscreenPaint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
   Box(modifier = modifier) {
     val image=field
@@ -380,15 +423,41 @@ fun MeshGradientBackground(
         val canvas=drawContext.canvas.nativeCanvas
         previous?.let { canvas.drawBitmap(it,null,dst,offscreenPaint) }
         if(Build.VERSION.SDK_INT>=33 && warp!=null && canvas.isHardwareAccelerated){
-          warp.setFloatUniform("screen",size.width,size.height);warp.setFloatUniform("phase",fluidTime);warp.setFloatUniform("grid",scaleFactor)
+          warp.setFloatUniform("screen",size.width,size.height)
+          warp.setFloatUniform("phase", if (staticGradientFallbackOnly) 0.4f else fluidTime)
+          warp.setFloatUniform("grid",scaleFactor)
           drawRect(ShaderBrush(warp),alpha=mix.value)
         } else {
-          offscreenPaint.alpha=(255*mix.value).roundToInt();canvas.drawBitmap(image,null,dst,offscreenPaint);offscreenPaint.alpha=255
-          val t=fluidTime*.2f
+          // T3.2: upscale the 128² cover with hardware bilinear filtering and
+          // a Gaussian blur layer, then add exactly three slowly drifting
+          // Canvas color blobs. All drawing stays inside Compose Canvas.
+          offscreenPaint.alpha=(255*mix.value).roundToInt()
+          canvas.drawBitmap(image,null,dst,offscreenPaint)
+          offscreenPaint.alpha=255
+          // API 31/32 fallback: the 128² source is drawn with bilinear
+          // filtering above; the platform Paint in this SDK exposes no
+          // renderEffect, so no extra RenderEffect saveLayer is attempted.
+          // The small source size + three drifting blobs are the softening.
+          val t = if (staticGradientFallbackOnly) 0.4f else fluidTime * .2f
           for(i in 0..2){val at=Offset(size.width*(.5f+.34f*sin(t+i*2f)),size.height*(.5f+.3f*cos(t+i*2f)));val r=size.maxDimension*.55f
             drawCircle(Brush.radialGradient(listOf(c0.copy(alpha=.22f),Color.Transparent),at,r),r,at)}
         }
-        drawRect(if(isDarkTheme) Color.Black.copy(alpha=.54f) else Color.White.copy(alpha=.52f))
+        val representative =
+          BackgroundColorPolicy.hslToArgb(
+            BackgroundColorPolicy.rgbToHsl(c0.toArgb())[0],
+            BackgroundColorPolicy.rgbToHsl(c0.toArgb())[1].coerceAtMost(0.6f),
+            if (isDarkTheme) 0.32f else 0.72f,
+          )
+        val scrim = BackgroundColorPolicy.chooseContrastScrim(representative, isDarkTheme)
+        if (scrim.fallbackSolid) {
+          drawRect(
+            if (isDarkTheme) Color(0xFF000000) else Color(0xFFFFFFFF),
+          )
+        } else if (scrim.overlayAlpha > 0f) {
+          drawRect(
+            Color(scrim.overlayColor).copy(alpha = scrim.overlayAlpha),
+          )
+        }
       }
     } else {
       // Static / legacy API <= 32 4-node radial gradient fallback (4-6 circles + vignette)
@@ -452,6 +521,18 @@ fun MeshGradientBackground(
                 colors = listOf(Color.Black.copy(alpha = 0.14f), Color.Black.copy(alpha = 0.10f), Color.Black.copy(alpha = 0.34f)),
               ),
           )
+        }
+        val representative =
+          BackgroundColorPolicy.hslToArgb(
+            BackgroundColorPolicy.rgbToHsl(palette.primary.toArgb())[0],
+            BackgroundColorPolicy.rgbToHsl(palette.primary.toArgb())[1].coerceAtMost(0.6f),
+            if (isDarkTheme) 0.32f else 0.72f,
+          )
+        val scrim = BackgroundColorPolicy.chooseContrastScrim(representative, isDarkTheme)
+        if (scrim.fallbackSolid) {
+          drawRect(if (isDarkTheme) Color(0xFF000000) else Color(0xFFFFFFFF))
+        } else if (scrim.overlayAlpha > 0f) {
+          drawRect(Color(scrim.overlayColor).copy(alpha = scrim.overlayAlpha))
         }
       }
     }

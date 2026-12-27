@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import com.aura.liquidglass.GlassControlStyles
 import com.aura.liquidglass.liquidGlass
 import com.aura.liquidglass.LiquidGlassStyle
 import androidx.compose.foundation.background
@@ -425,7 +426,12 @@ private fun WizardOptionCard(
       Modifier
         .fillMaxWidth()
         .clip(shape)
-        .liquidGlass(LiquidGlassStyle(tintColor = if(selected) accent else surfaceBg, isDarkBehind = isDark), shape)
+        .liquidGlass(GlassControlStyles.squircle(
+          tintColor = if (selected) accent else surfaceBg,
+          rimHighlightColor = if (selected) accent else surfaceBg,
+          isDarkBehind = isDark,
+          cornerRadius = 20.dp,
+        ), shape)
         .border(if (selected) 1.8.dp else 0.6.dp, borderColor, shape)
         .gelPress(pressedScale = 0.985f, onClick = onClick)
         .padding(16.dp)

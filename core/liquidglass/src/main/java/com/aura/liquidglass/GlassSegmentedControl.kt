@@ -1,5 +1,6 @@
 package com.aura.liquidglass
 
+import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -35,7 +36,7 @@ import kotlin.math.roundToInt
       onDragStarted={pos->finger=((if(rtl) labels.size-pos.x/px else pos.x/px)-.5f).coerceIn(0f,labels.lastIndex.toFloat());drag=true},onDragStopped={animated.snapTo(finger);drag=false;onSelect(finger.roundToInt().coerceIn(labels.indices))})) {
       Box(Modifier.matchParentSize().layerBackdrop(src).background(surface))
       if(selected in labels.indices || drag) Box(Modifier.width(cell).fillMaxHeight().graphicsLayer { translationX=direction*px*(if(drag)finger else animated.value) }.padding(3.dp)
-        .let { if(reduced) it.background(MaterialTheme.colorScheme.primary.copy(alpha=.15f),CircleShape) else it.liquidGlass(LiquidGlassStyle(tintColor=surface),CircleShape,backdrop=src) })
+        .let { if(reduced) it.background(MaterialTheme.colorScheme.primary.copy(alpha=.15f),CircleShape) else it.liquidGlass(GlassControlStyles.circular(tintColor=surface, rimHighlightColor=surface, isDarkBehind=true, radius=24.dp),CircleShape,backdrop=src) })
       Row(Modifier.fillMaxSize().selectableGroup()) {
         labels.forEachIndexed { i,label->Box(Modifier.weight(1f).fillMaxHeight().selectable(i==selected,role=Role.Tab,onClick={onSelect(i)}).then(tags.getOrNull(i)?.let{Modifier.testTag(it)} ?: Modifier),contentAlignment=Alignment.Center){ Text(label,color=MaterialTheme.colorScheme.onSurface,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelLarge) } }
       }

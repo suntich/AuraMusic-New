@@ -107,7 +107,12 @@ private val pagePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp,
   fun record() { if (query.isNotBlank()) saveSearch(query) }
   DisposableEffect(Unit) { onDispose { focus(false) } }
   LargeTitleScaffold(s.navSearch,state,Modifier.fillMaxSize(),pagePadding) {
-    item { Heading(s.navSearch) }; item { OutlinedTextField(query,{query=it.take(200)},singleLine=true,label={Text(s.searchHint)},modifier=Modifier.fillMaxWidth().liquidGlass(LiquidGlassStyle(tintColor=MaterialTheme.colorScheme.surface,isDarkBehind=dark)).onFocusChanged { focus(it.hasFocus) }) }
+    item { Heading(s.navSearch) }; item { OutlinedTextField(query,{query=it.take(200)},singleLine=true,label={Text(s.searchHint)},modifier=Modifier.fillMaxWidth().liquidGlass(GlassControlStyles.squircle(
+          tintColor = MaterialTheme.colorScheme.surface,
+          rimHighlightColor = MaterialTheme.colorScheme.surface,
+          isDarkBehind = dark,
+          cornerRadius = 24.dp,
+        )).onFocusChanged { focus(it.hasFocus) }) }
     item { Row { listOf(s.localTab,s.cloudTab).forEachIndexed { i,label -> FilterChip(cloud==(i==1),{cloud=i==1},label={Text(label)}) } } }
     if(query.isBlank()) {
       item { listOf(s.statTracks,s.catAlbums,s.catArtists,s.cloudTab).chunked(2).forEachIndexed { row, labels -> Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) { labels.forEachIndexed { col,label ->

@@ -33,6 +33,3 @@ include(
   ":core:automix-ai",
   ":core:audio-engine",
 )
-
-// Route A is an explicit, local-only build. No upstream source is fetched by normal builds.
-if (providers.gradleProperty("privateAmllDir").isPresent) include(":private-renderer")

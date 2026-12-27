@@ -220,7 +220,7 @@ fun QqMusicSheet(
                   Modifier
                     .size(180.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White)
+                    .background(com.aura.music.ui.theme.AuraColorTokens.qrBackground())
                     .padding(10.dp),
                 contentAlignment = Alignment.Center,
               ) {

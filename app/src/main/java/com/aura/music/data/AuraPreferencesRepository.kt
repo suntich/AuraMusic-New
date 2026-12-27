@@ -201,6 +201,7 @@ data class AuraSettingsState(
   val reduceTransparency: Boolean = false,
   val reduceMotion: Boolean = false,
   val swipeMiniTracks: Boolean = true,
+  val doubleTapFavoriteEnabled: Boolean = true,
   val hapticsEnabled:Boolean = true,
   val dynamicAlbumTheme: Boolean = false,
   val lyricConfig: LyricCustomizationConfig = LyricCustomizationConfig(),
@@ -271,6 +272,7 @@ class AuraPreferencesRepository(private val context: Context) {
     val REDUCE_TRANSPARENCY = booleanPreferencesKey("reduce_transparency")
     val HAPTICS = booleanPreferencesKey("ui_haptics_enabled")
     val MINI_SWIPE = booleanPreferencesKey("mini_player_track_swipe")
+    val DOUBLE_TAP_FAVORITE = booleanPreferencesKey("double_tap_favorite")
     val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
     val DYNAMIC_ALBUM_THEME = booleanPreferencesKey("dynamic_album_theme")
     val LYRIC_CONFIG_JSON = stringPreferencesKey("lyric_config_json")
@@ -441,6 +443,7 @@ class AuraPreferencesRepository(private val context: Context) {
         reduceTransparency = prefs[Keys.REDUCE_TRANSPARENCY] ?: false,
         hapticsEnabled=prefs[Keys.HAPTICS] ?: true,
         swipeMiniTracks = prefs[Keys.MINI_SWIPE] ?: true,
+        doubleTapFavoriteEnabled = prefs[Keys.DOUBLE_TAP_FAVORITE] ?: true,
         reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false,
         dynamicAlbumTheme = prefs[Keys.DYNAMIC_ALBUM_THEME] ?: false,
         lyricConfig = lyricConfig,
@@ -594,6 +597,7 @@ class AuraPreferencesRepository(private val context: Context) {
   suspend fun setReduceTransparency(value: Boolean) { context.auraDataStore.edit { it[Keys.REDUCE_TRANSPARENCY] = value } }
   suspend fun setHaptics(value:Boolean){context.auraDataStore.edit { it[Keys.HAPTICS]=value }}
   suspend fun setMiniSwipe(value:Boolean) { context.auraDataStore.edit { it[Keys.MINI_SWIPE]=value } }
+  suspend fun setDoubleTapFavorite(value:Boolean) { context.auraDataStore.edit { it[Keys.DOUBLE_TAP_FAVORITE]=value } }
   suspend fun setReduceMotion(value: Boolean) { context.auraDataStore.edit { it[Keys.REDUCE_MOTION] = value } }
 
   suspend fun setDynamicAlbumTheme(enabled: Boolean) {

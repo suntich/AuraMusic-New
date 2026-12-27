@@ -3,7 +3,9 @@ package com.aura.lyrics.parser
 import com.aura.lyrics.model.LyricLine
 import com.aura.lyrics.model.LyricSourceType
 import com.aura.lyrics.model.LyricSyllable
+import com.aura.lyrics.model.ensureWordViews
 import com.aura.lyrics.model.ParsedLyrics
+import com.aura.lyrics.model.normalizeWordViews
 import kotlin.math.abs
 
 /**
@@ -22,6 +24,9 @@ object LrcParser {
   private val offsetRegex = Regex("""\[offset:\s*([+-]?\d+)\s*]""", RegexOption.IGNORE_CASE)
 
   fun parse(rawLrc: String, sourceType: LyricSourceType = LyricSourceType.SIDECAR_LRC): ParsedLyrics {
+    if (rawLrc.length > 2_000_000) {
+      return ParsedLyrics(emptyList(), sourceType, "LRC", rawLrc.take(2_000_000), parseError = "LRC size limit")
+    }
     val offsetMatch = offsetRegex.find(rawLrc)
     val globalOffsetMs = offsetMatch?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
 
@@ -34,7 +39,7 @@ object LrcParser {
         rawFormat = "YRC",
         rawContent = rawLrc,
         offsetMs = globalOffsetMs,
-      )
+      ).normalizeWordViews()
     }
 
     val rawEntries = mutableListOf<Pair<Long, String>>()
@@ -78,7 +83,7 @@ object LrcParser {
         rawFormat = "TEXT",
         rawContent = rawLrc,
         offsetMs = globalOffsetMs,
-      )
+      ).normalizeWordViews()
     }
 
     // Group entries with identical timestamps (second line is treated as translation)
@@ -91,7 +96,9 @@ object LrcParser {
     val timestamps = grouped.keys.toList()
     val parsedLines =
       timestamps.mapIndexed { idx, startMs ->
-        val nextStart = timestamps.getOrNull(idx + 1) ?: addTime(startMs,4500L)
+        // Missing end time falls back to the next line start; the final line
+        // gets a bounded, non-negative fallback instead of drifting far ahead.
+        val nextStart = timestamps.getOrNull(idx + 1) ?: addTime(startMs, 4500L)
         val bodies = grouped[startMs].orEmpty()
         val primaryRaw = decodeHtmlEntities(bodies.firstOrNull().orEmpty())
         val extras = bodies.drop(1).map { decodeHtmlEntities(stripWordTags(it)).trim() }.filter(String::isNotEmpty).distinct()
@@ -111,7 +118,7 @@ object LrcParser {
           syllables = syllables,
           translation = translation,
           transliteration = reading,
-        )
+        ).ensureWordViews()
       }
 
     val isElrc = parsedLines.any { it.hasWordTiming }
@@ -121,7 +128,7 @@ object LrcParser {
       rawFormat = if (isElrc) "ELRC" else "LRC",
       rawContent = rawLrc,
       offsetMs = globalOffsetMs,
-    )
+    ).normalizeWordViews()
   }
 
   /**
@@ -134,9 +141,9 @@ object LrcParser {
   ): ParsedLyrics {
     if (parsed.lines.isEmpty()) return parsed
     val transLines =
-      translationLrc?.takeIf { it.isNotBlank() }?.let { parse(it, parsed.sourceType).lines }.orEmpty()
+      translationLrc?.takeIf { it.isNotBlank() }?.let { runCatching { parse(it, parsed.sourceType).lines }.getOrDefault(emptyList()) }.orEmpty()
     val romaLines =
-      romanizationLrc?.takeIf { it.isNotBlank() }?.let { parse(it, parsed.sourceType).lines }.orEmpty()
+      romanizationLrc?.takeIf { it.isNotBlank() }?.let { runCatching { parse(it, parsed.sourceType).lines }.getOrDefault(emptyList()) }.orEmpty()
 
     if (transLines.isEmpty() && romaLines.isEmpty()) return parsed
 
@@ -149,9 +156,9 @@ object LrcParser {
         line.copy(
           translation = matchedTrans?.takeIf { it.isNotBlank() && !it.trim().equals(matchedRoma?.trim(), ignoreCase = true) },
           transliteration = matchedRoma?.takeIf { it.isNotBlank() },
-        )
+        ).ensureWordViews()
       }
-    return parsed.copy(lines = merged)
+    return parsed.copy(lines = merged).normalizeWordViews()
   }
 
   private fun findNearestLineText(auxLines: List<LyricLine>, targetStartMs: Long): String? {
@@ -167,9 +174,9 @@ object LrcParser {
       val trimmed = line.trim()
       if (trimmed.isEmpty() || trimmed.startsWith("{")) continue
       val m = yrcLineRegex.find(trimmed) ?: continue
-      val lineStart = addTime(m.groupValues[1].toLongOrNull() ?: continue, globalOffsetMs)
-      val lineDur = m.groupValues[2].toLongOrNull() ?: continue
-      val lineEnd = addTime(lineStart,lineDur).coerceAtLeast(0)
+      val lineStart = addTime(m.groupValues[1].toLongOrNull() ?: continue, globalOffsetMs).coerceAtLeast(0L)
+      val lineDur = m.groupValues[2].toLongOrNull() ?: 0L
+      val lineEnd = addTime(lineStart, lineDur).coerceAtLeast(lineStart)
       val body = m.groupValues[3]
 
       val wordMatches = yrcWordRegex.findAll(body).toList()
@@ -179,10 +186,10 @@ object LrcParser {
           results.add(
             LyricLine(
               id = "yrc-${idx++}",
-              startMs = lineStart.coerceAtLeast(0L),
+              startMs = lineStart,
               endMs = lineEnd,
               text = clean,
-            )
+            ).ensureWordViews()
           )
         }
         continue
@@ -192,18 +199,19 @@ object LrcParser {
       val textBuilder = StringBuilder()
       for (i in wordMatches.indices) {
         val wm = wordMatches[i]
-        val wStart = addTime(wm.groupValues[1].toLongOrNull() ?: continue,globalOffsetMs)
-        val wDur = wm.groupValues[2].toLongOrNull() ?: continue
+        val wStart = addTime(wm.groupValues[1].toLongOrNull() ?: continue, globalOffsetMs).coerceAtLeast(lineStart)
+        val wDur = wm.groupValues[2].toLongOrNull() ?: 0L
         val txtStart = wm.range.last + 1
         val txtEnd = wordMatches.getOrNull(i + 1)?.range?.first ?: body.length
+        if (txtStart !in 0..body.length || txtEnd !in txtStart..body.length) continue
         val chunk = decodeHtmlEntities(body.substring(txtStart, txtEnd))
         if (chunk.isNotEmpty()) {
           textBuilder.append(chunk)
           syllables.add(
             LyricSyllable(
               text = chunk,
-              startMs = wStart.coerceAtLeast(0L),
-              endMs = addTime(wStart,wDur).coerceAtLeast(0),
+              startMs = wStart.coerceAtLeast(lineStart),
+              endMs = addTime(wStart, wDur).coerceAtMost(lineEnd).coerceAtLeast(wStart),
             )
           )
         }
@@ -211,16 +219,16 @@ object LrcParser {
 
       val fullText = textBuilder.toString()
       if (fullText.isNotEmpty()) {
-        results.add(
-          LyricLine(
-            id = "yrc-${idx++}",
-            startMs = lineStart.coerceAtLeast(0L),
-            endMs = lineEnd,
-            timedWords = syllables.isNotEmpty(),
-            text = fullText,
-            syllables = syllables,
+          results.add(
+            LyricLine(
+              id = "yrc-${idx++}",
+              startMs = lineStart,
+              endMs = lineEnd,
+              timedWords = syllables.isNotEmpty(),
+              text = fullText,
+              syllables = syllables,
+            ).ensureWordViews()
           )
-        )
       }
     }
     return results.sortedBy { it.startMs }

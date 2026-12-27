@@ -409,6 +409,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   onResetPanel = viewModel::resetSettingsPanel,
                   onSetReduceTransparency = viewModel::setReduceTransparency,
                   onHaptics=viewModel::setHaptics, onMiniSwipe=viewModel::setMiniSwipe,
+                  onDoubleTapFavorite=viewModel::setDoubleTapFavorite,
                   onSetReduceMotion = viewModel::setReduceMotion,
                   onSetAccent = viewModel::setAccent,
                   onSetCustomRgb = viewModel::setCustomRgb,
@@ -692,6 +693,13 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
             isTranslatingLyrics = isTranslatingLyrics,
             coverStyle = settings.coverStyle,
             lyricConfig = settings.lyricConfig,
+            gesturesEnabled = settings.swipeMiniTracks,
+            doubleTapFavoriteEnabled = settings.doubleTapFavoriteEnabled,
+            onSetLyricFontSize = { size ->
+              viewModel.updateLyricConfig(
+                settings.lyricConfig.copy(fontSizeSp = size.coerceIn(14f, 64f))
+              )
+            },
             meshPalette = meshPalette,
             isDarkTheme = isDark,
             plugins = plugins,

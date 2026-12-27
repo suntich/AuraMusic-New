@@ -42,7 +42,6 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -114,6 +113,7 @@ fun SettingsScreen(
   onSetReduceTransparency: (Boolean) -> Unit,
   onSetReduceMotion: (Boolean) -> Unit,
   onMiniSwipe:(Boolean)->Unit,
+  onDoubleTapFavorite:(Boolean)->Unit = {},
   onHaptics:(Boolean)->Unit,
   onSetAccent: (com.aura.music.data.AccentChoice) -> Unit,
   onSetCustomRgb: (Int) -> Unit,
@@ -254,12 +254,14 @@ fun SettingsScreen(
     if(!wide && panel.isEmpty()) item { directory() }
     if(com.example.BuildConfig.DEBUG && detail=="diagnostics") item { com.aura.music.diagnostics.DiagnosticPanel() }
     if(detail=="about") item { Text(androidx.compose.ui.res.stringResource(com.example.R.string.diag_build,com.example.BuildConfig.VERSION_NAME,com.example.BuildConfig.REVISION,com.example.BuildConfig.BUILD_UTC,com.example.BuildConfig.CI_RUN)) }
-    if(detail=="about" && com.example.BuildConfig.PRIVATE_AMLL) item { Text("YAQMC/amll-android · AGPL-3.0-only · 1a3e2c4") }
-    if(detail=="about") item { Text("AuraMusic · ${com.example.BuildConfig.VERSION_NAME}\nKyant Backdrop · Apache-2.0\nAMLL · AGPL-3.0-only") }
+    if(detail=="about") item { Text(androidx.compose.ui.res.stringResource(com.example.R.string.open_source_credits)) }
     if(detail=="play") item {
       SettingsGroup {
         Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){
           Text(androidx.compose.ui.res.stringResource(com.example.R.string.mini_swipe_tracks),Modifier.weight(1f));Switch(settings.swipeMiniTracks,onMiniSwipe)
+        }
+        Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){
+          Text(androidx.compose.ui.res.stringResource(com.example.R.string.double_tap_favorite),Modifier.weight(1f));Switch(settings.doubleTapFavoriteEnabled,onDoubleTapFavorite)
         }
         SettingsRow(Icons.Rounded.GraphicEq,accent,s.autoMixTitle,"",fg,onOpenAutoMixModels)
       }
@@ -656,19 +658,42 @@ fun SettingsScreen(
   } // retain per-panel scroll state
   } // responsive row
   pendingFolderRemoval?.let { uri ->
-    AlertDialog(onDismissRequest={pendingFolderRemoval=null},title={Text(s.musicSourceSection)},text={Text(androidx.compose.ui.res.stringResource(com.example.R.string.settings_remove_folder))},
-      confirmButton={TextButton({pendingFolderRemoval=null;onRemoveFolder(uri)}){Text(s.confirm)}},dismissButton={TextButton({pendingFolderRemoval=null}){Text(s.close)}})
+    com.aura.music.ui.components.GlassDialog(
+      onDismissRequest = { pendingFolderRemoval = null },
+      title = { Text(s.musicSourceSection) },
+      text = { Text(androidx.compose.ui.res.stringResource(com.example.R.string.settings_remove_folder)) },
+      confirmButton = { TextButton({ pendingFolderRemoval = null; onRemoveFolder(uri) }) { Text(s.confirm) } },
+      dismissButton = { TextButton({ pendingFolderRemoval = null }) { Text(s.close) } },
+    )
   }
   resetTarget?.let { target ->
     val label=panels.first { it.first==target.id }.second
-    AlertDialog(onDismissRequest={resetTarget=null},title={Text(label)},text={Text(androidx.compose.ui.res.stringResource(com.example.R.string.settings_reset_confirm,label))},
-      confirmButton={TextButton({resetTarget=null;onResetPanel(target)}){Text(s.confirm)}},dismissButton={TextButton({resetTarget=null}){Text(s.close)}})
+    com.aura.music.ui.components.GlassDialog(
+      onDismissRequest = { resetTarget = null },
+      title = { Text(label) },
+      text = { Text(androidx.compose.ui.res.stringResource(com.example.R.string.settings_reset_confirm, label)) },
+      confirmButton = { TextButton({ resetTarget = null; onResetPanel(target) }) { Text(s.confirm) } },
+      dismissButton = { TextButton({ resetTarget = null }) { Text(s.close) } },
+    )
   }
   pendingClear?.let { target ->
     val label=when(target){"art"->s.clearCacheBtn(animatedCacheSizeMb);"comments"->s.clearCommentCacheBtn;else->s.commentDebugViewerBtn}
-    AlertDialog(onDismissRequest={pendingClear=null},title={Text(label)},text={Text(androidx.compose.ui.res.stringResource(com.example.R.string.settings_clear_confirm))},
-      confirmButton={TextButton({pendingClear=null;when(target){"art"->onClearAnimatedCache();"comments"->onClearCommentCache();else->onClearCommentDebugLogs()}}){Text(s.clearLabel)}},
-      dismissButton={TextButton({pendingClear=null}){Text(s.close)}})
+    com.aura.music.ui.components.GlassDialog(
+      onDismissRequest = { pendingClear = null },
+      title = { Text(label) },
+      text = { Text(androidx.compose.ui.res.stringResource(com.example.R.string.settings_clear_confirm)) },
+      confirmButton = {
+        TextButton({
+          pendingClear = null
+          when (target) {
+            "art" -> onClearAnimatedCache()
+            "comments" -> onClearCommentCache()
+            else -> onClearCommentDebugLogs()
+          }
+        }) { Text(s.clearLabel) }
+      },
+      dismissButton = { TextButton({ pendingClear = null }) { Text(s.close) } },
+    )
   }
   if (showDebugLogDialog) {
     com.aura.music.ui.components.GlassDialog(
