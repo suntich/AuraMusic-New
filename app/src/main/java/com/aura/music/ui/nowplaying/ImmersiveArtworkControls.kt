@@ -31,7 +31,7 @@ internal fun ImmersiveBars(hidden: Boolean) {
 }
 
 @Composable
-internal fun ArtworkChooser(album: AlbumEntity, search: suspend (AlbumEntity) -> List<Pair<String,String>>, reduced: Boolean,
+internal fun ArtworkChooser(album: AlbumEntity, search: suspend (AlbumEntity) -> List<Pair<String,String>>, resolve:suspend (String)->String?, reduced: Boolean,
   apply: (String?) -> Unit, dismiss: () -> Unit) {
   val s = LocalAuraStrings.current
   var choices by remember(album.albumKey) { mutableStateOf<List<Pair<String,String>>?>(null) }
@@ -40,6 +40,15 @@ internal fun ArtworkChooser(album: AlbumEntity, search: suspend (AlbumEntity) ->
   var artist by androidx.compose.runtime.saveable.rememberSaveable(album.albumKey) { mutableStateOf(album.albumArtist) }
   var request by remember(album.albumKey) { mutableStateOf(Triple(name.trim(),artist.trim(),0)) }
   var failed by remember(album.albumKey) { mutableStateOf(false) }
+  var inspecting by remember(request) { mutableStateOf<Pair<String,Int>?>(null) }
+  var resolving by remember(request) { mutableStateOf(false) }; var unavailable by remember(request) { mutableStateOf(false) }
+  var pageError by remember(request) { mutableStateOf(false) }
+  LaunchedEffect(inspecting,request) {
+    val page=inspecting?.first ?: return@LaunchedEffect
+    try {selected=resolve(page);unavailable=selected==null}
+    catch(e:kotlinx.coroutines.CancellationException){throw e}
+    catch(e:Exception){pageError=true} finally {resolving=false}
+  }
   val dirty=name.trim()!=request.first || artist.trim()!=request.second
   LaunchedEffect(album.albumKey,request) {
     choices=null; selected=null; failed=false
@@ -56,7 +65,8 @@ internal fun ArtworkChooser(album: AlbumEntity, search: suspend (AlbumEntity) ->
       TextButton(onClick = { apply("static") }) { Text(s.staticArt) }
       if (!dirty) {
       if (failed) Text(androidx.compose.ui.res.stringResource(com.example.R.string.art_lookup_failed)) else if (choices == null) CircularProgressIndicator() else if (choices.isNullOrEmpty()) Text(s.noArt)
-      choices.orEmpty().forEach { (name,url) -> TextButton(onClick = { selected = url }) { Text((if (url == selected) "✓ " else "") + name) } }
+      choices.orEmpty().forEach { (name,page) -> TextButton(onClick = { selected=null;pageError=false;unavailable=false;resolving=true;inspecting=page to ((inspecting?.second ?: 0)+1) }) { Text((if(page==inspecting?.first) "› " else "")+name) } }
+      if(resolving) CircularProgressIndicator() else if(pageError) Text(androidx.compose.ui.res.stringResource(com.example.R.string.art_lookup_failed)) else if(unavailable) Text(s.noArt)
       selected?.let { url -> AnimatedAlbumArtwork(album.staticCoverPath, null, url.takeUnless { reduced }, !reduced,
         Modifier.fillMaxWidth().height(180.dp)) }
       }

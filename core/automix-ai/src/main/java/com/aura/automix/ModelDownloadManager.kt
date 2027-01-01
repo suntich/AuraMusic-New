@@ -63,7 +63,7 @@ class ModelDownloadManager(
   private val modelsDir: File
     get() = File(context.filesDir, "automix_onnx_models").apply { if (!exists()) mkdirs() }
 
-  companion object { const val TRANSLATOR="gemma3_translation" }
+  companion object { const val TRANSLATOR="qwen_translation"; const val TRANSLATOR_BYTES=546660344L }
   private val lock=kotlinx.coroutines.sync.Mutex()
   val descriptors: List<AutoMixModelDescriptor> =
     listOf(
@@ -76,9 +76,9 @@ class ModelDownloadManager(
         expectedSha256 = null,
         approxSizeMb = 2.2f,
       ),
-      AutoMixModelDescriptor(TRANSLATOR,"Gemma 3 1B · offline translation", "Gemma Terms: https://ai.google.dev/gemma/terms", "translation.task",
-        "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/gemma3-1b-it-int4.task",
-        "e3d981c01aeaaac69a84ffa0d4be13281b3176731063f1bea1c9fe6887bd9dee", 554f),
+      AutoMixModelDescriptor(TRANSLATOR,"Qwen2.5 0.5B · offline translation", "Apache-2.0 · MediaPipe CPU INT8", "qwen-0.5b-int8.task",
+        "https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/49bfd323c25c9dae2118906e1f3ffd16e0729b13/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
+        "e608953f169aeb1bd7b9155fec2559825e08453fc209b84eda3a781ed0452fd2", 521.34f),
       AutoMixModelDescriptor(
         id = AccompanimentExporter.MODEL, name="UVR-MDX · Instrumental", description="44.1 kHz stereo PCM WAV → accompaniment WAV",
         fileName="mdx_voc_ft.onnx",downloadUrl="https://github.com/k2-fsa/sherpa-onnx/releases/download/source-separation-models/UVR-MDX-NET-Voc_FT.onnx",
@@ -100,7 +100,7 @@ class ModelDownloadManager(
     _statuses.value =
       descriptors.map { desc ->
         val file = File(modelsDir, desc.fileName)
-        if (file.exists() && file.length() > 1024L) {
+        if (file.exists() && file.length() > 1024L && (desc.id!=TRANSLATOR || file.length()==TRANSLATOR_BYTES)) {
           ModelItemStatus(
             descriptor = desc,
             state = ModelDownloadState.READY,
@@ -140,7 +140,10 @@ class ModelDownloadManager(
       }
 
       runCatching {
+        if(modelId==TRANSLATOR && partFile.length()>TRANSLATOR_BYTES) partFile.delete()
+        if(modelId!=TRANSLATOR || partFile.length()!=TRANSLATOR_BYTES) {
         val existingBytes = if (partFile.exists()) partFile.length() else 0L
+        if(modelId==TRANSLATOR) require(modelsDir.usableSpace >= TRANSLATOR_BYTES-existingBytes+16L*1024*1024) { "Insufficient storage for offline model" }
         val reqBuilder = Request.Builder().url(desc.downloadUrl)
         if (existingBytes > 0L) {
           reqBuilder.header("Range", "bytes=$existingBytes-")
@@ -182,6 +185,7 @@ class ModelDownloadManager(
           }
         }
 
+        }
         if (cancelRequested) {
           updateItem(modelId) { it.copy(state = ModelDownloadState.NOT_DOWNLOADED) }
           return@withContext false
@@ -195,12 +199,7 @@ class ModelDownloadManager(
           error("SHA-256 verification failed")
         }
 
-        require(partFile.length()>1024L)
-        if (targetFile.exists()) targetFile.delete()
-        if (!partFile.renameTo(targetFile)) {
-          partFile.copyTo(targetFile, overwrite = true)
-          partFile.delete()
-        }
+        android.system.Os.rename(partFile.path,targetFile.path)
 
         updateItem(modelId) {
           it.copy(

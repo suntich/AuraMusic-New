@@ -76,6 +76,8 @@ fun AiSettingsScreen(
   settings: AuraSettingsState,
   offlinePacks: List<OfflinePackStatus>,
   downloadingPackCode: String?,
+  transfer: com.aura.automix.ModelItemStatus? = null,
+  pauseTransfer: () -> Unit = {},
   isFetchingModels: Boolean,
   isDarkTheme: Boolean,
   onSelectProfile: (String) -> Unit,
@@ -375,8 +377,8 @@ fun AiSettingsScreen(
             )
           }
 
-          Text("Gemma · https://ai.google.dev/gemma/terms", color=subFg,fontSize=12.sp)
-          androidx.compose.material3.TextButton({pickModel.launch(arrayOf("*/*"))},enabled=downloadingPackCode==null){Text(com.aura.music.ui.browse.copy("导入已下载的 Gemma .task","Import downloaded Gemma .task","Gemma .task をインポート"))}
+          Text("Qwen2.5 0.5B · Apache-2.0 · 521 MiB", color=subFg,fontSize=12.sp)
+          androidx.compose.material3.TextButton({pickModel.launch(arrayOf("*/*"))},enabled=downloadingPackCode==null){Text(com.aura.music.ui.browse.copy("导入已下载的 Qwen .task","Import downloaded Qwen .task","Qwen .task をインポート"))}
           offlinePacks.forEach { pack ->
             val isDownloading = downloadingPackCode == pack.mlkitLangCode
             Row(
@@ -401,7 +403,8 @@ fun AiSettingsScreen(
                 isDownloading -> {
                   Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = accent)
-                    Text(s.offlinePackDownloadingBtn, color = accent, fontSize = 12.sp)
+                    Text("${(transfer?.downloadedBytes ?: 0)/1048576} / 521 MiB",color=accent,fontSize=12.sp)
+                    androidx.compose.material3.TextButton(onClick=pauseTransfer){Text(s.pauseDownloadBtn)}
                   }
                 }
                 pack.isDownloaded -> {

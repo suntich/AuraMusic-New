@@ -840,6 +840,8 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     viewModelScope.launch(safeHandler) { prefsRepo.setCoverStyle(style) }
   }
 
+  suspend fun resolveArtworkPage(page:String)=animatedResolver.resolvePublicPage(page)
+
   suspend fun artworkCandidates(album: AlbumEntity) = animatedResolver.candidates(album)
   fun chooseArtwork(key: String, choice: String?) { viewModelScope.launch(safeHandler) { prefsRepo.chooseArtwork(key, choice) } }
 
@@ -1571,7 +1573,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
       return
     }
     val cfg = settingsState.value
-    if (!forceRefresh && curLyrics.lines.any { it.hasTranslationFor(cfg.translationTargetLanguage.code) }) {
+    if (!forceRefresh && curLyrics.lines.filter { it.text.isNotBlank() }.let { rows -> rows.isNotEmpty() && rows.all { it.hasTranslationFor(cfg.translationTargetLanguage.code) } }) {
       val nextShow = !cfg.lyricConfig.showTranslation
       updateLyricConfig(cfg.lyricConfig.copy(showTranslation = nextShow))
       showMessage(if (nextShow) "已显示歌词翻译" else "已隐藏歌词翻译")

@@ -83,6 +83,7 @@ private data class CachedTranslationPayload(
   val trackId: String,
   val targetLang: String,
   val engineLabel: String,
+  val sourceSignature:String="",
   val lines: Map<Int, String>,
 )
 
@@ -182,7 +183,7 @@ class AuraAiEngine(private val context: Context, private val downloads:com.aura.
   suspend fun listOfflinePackStatuses(): List<OfflinePackStatus> =
     withContext(Dispatchers.IO) {
       val item=downloads.statuses.value.first { it.descriptor.id==com.aura.automix.ModelDownloadManager.TRANSLATOR }
-      listOf(OfflinePackStatus(item.descriptor.id,"Gemma 3 · 中文 / English / 日本語 · ~0.55 GB",item.localFilePath!=null))
+      listOf(OfflinePackStatus(item.descriptor.id,"Qwen2.5 · 中文 / English / 日本語 · ~0.55 GB",item.localFilePath!=null))
     }
 
   suspend fun downloadOfflinePack(mlkitLangCode:String):Result<Unit> = runCatching {
@@ -207,10 +208,12 @@ class AuraAiEngine(private val context: Context, private val downloads:com.aura.
     withContext(Dispatchers.IO) {
       runCatching {
         val cacheFile = File(cacheDir, "${sanitizeFileName(trackId)}_${targetLanguage.code}.json")
+        val needed=parsed.lines.mapIndexedNotNull { i,l -> i.takeIf { l.text.isNotBlank() } }.toSet()
+        val signature=java.security.MessageDigest.getInstance("SHA-256").digest(parsed.lines.joinToString("\u0000"){ it.text }.toByteArray()).joinToString(""){"%02x".format(it)}
         if (!forceRefresh && cacheFile.exists()) {
           val cached =
             runCatching { json.decodeFromString<CachedTranslationPayload>(cacheFile.readText()) }.getOrNull()
-          if (cached != null && cached.lines.isNotEmpty()) {
+          if (cached != null && cached.sourceSignature==signature && needed.isNotEmpty() && cached.lines.keys.containsAll(needed)) {
             val merged = applyTranslatedLines(parsed.lines, cached.lines, targetLanguage.code)
             return@runCatching LyricTranslationOutcome(
               parsedLyrics = parsed.copy(lines = merged),
@@ -229,6 +232,7 @@ class AuraAiEngine(private val context: Context, private val downloads:com.aura.
         var translatedMap: Map<Int, String>? = null
         var usedLabel = ""
 
+        var providerError: Throwable? = null
         val canUseAi =
           strategy == TranslationStrategy.AI_FIRST_FALLBACK_LOCAL &&
             activeProfile != null &&
@@ -238,6 +242,7 @@ class AuraAiEngine(private val context: Context, private val downloads:com.aura.
 
         if (canUseAi && activeProfile != null) {
           val aiResult = runCatching { translateViaLlm(nonEmptyIndexed, targetLanguage, activeProfile) }
+          providerError = aiResult.exceptionOrNull()
           if (aiResult.isSuccess && !aiResult.getOrNull().isNullOrEmpty()) {
             translatedMap = aiResult.getOrNull()
             usedLabel = "${activeProfile.name} (${activeProfile.selectedModel.ifBlank { activeProfile.presetType.defaultModel }})"
@@ -251,13 +256,16 @@ class AuraAiEngine(private val context: Context, private val downloads:com.aura.
             translatedMap=com.google.mediapipe.tasks.genai.llminference.LlmInference.createFromOptions(context,options).use { model ->
               indexedTranslation(model,nonEmptyIndexed,targetLanguage.nativeName)
             }
-            usedLabel="Gemma 3 · Offline"
+            usedLabel="Qwen2.5 · Offline"
           } else {
-            translatedMap=translateViaMlKit(nonEmptyIndexed,targetLanguage);usedLabel="ML Kit Offline"
+            translatedMap=try { translateViaMlKit(nonEmptyIndexed,targetLanguage) } catch(e:Exception) {
+              if(providerError!=null) error("AI: ${providerError.localizedMessage}; Offline: ${e.localizedMessage}")
+              throw e
+            };usedLabel="ML Kit Offline"
           }
         }
 
-        require(translatedMap.isNotEmpty()) { "No translated lines returned" }
+        require(translatedMap.keys.containsAll(needed)) { "Translation incomplete; no partial translation was saved" }
         if (translatedMap.isNotEmpty()) {
           runCatching {
             val payload =
@@ -265,6 +273,7 @@ class AuraAiEngine(private val context: Context, private val downloads:com.aura.
                 trackId = trackId,
                 targetLang = targetLanguage.code,
                 engineLabel = usedLabel,
+                sourceSignature=signature,
                 lines = translatedMap,
               )
             cacheFile.writeText(json.encodeToString(payload))
@@ -300,8 +309,8 @@ class AuraAiEngine(private val context: Context, private val downloads:com.aura.
         AppLanguage.JA -> "Japanese (日本語)"
       }
     val out = linkedMapOf<Int, String>()
-    // Translate in chunks of 45 lines for fast reliable JSON alignment
-    indexedLines.chunked(45).forEach { chunk ->
+    // Bound response size and validate every requested index before caching.
+    indexedLines.chunked(16).forEach { chunk ->
       val inputObj =
         buildJsonObject {
           chunk.forEach { (idx, txt) -> put(idx.toString(), txt) }
@@ -317,10 +326,11 @@ class AuraAiEngine(private val context: Context, private val downloads:com.aura.
       parsedObj.forEach { (k, v) ->
         val idx = k.toIntOrNull()
         val valStr = v.jsonPrimitive.contentOrNull?.trim()
-        if (idx != null && !valStr.isNullOrEmpty()) {
+        if (idx != null && chunk.any { it.first==idx } && !valStr.isNullOrEmpty()) {
           out[idx] = valStr
         }
       }
+      require(chunk.all { it.first in out }) { "Translation provider omitted lyric lines" }
     }
     return out
   }

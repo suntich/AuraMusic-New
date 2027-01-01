@@ -307,29 +307,30 @@ class AnimatedArtworkResolver(
     val region=java.util.Locale.getDefault().country.lowercase(java.util.Locale.ROOT).takeIf { it.matches(Regex("[a-z]{2}")) }
     val stores=listOfNotNull(region,"us").distinct()
     var answered=false
-    var inaccessible=false
-    val found=linkedMapOf<String,String>()
-    for(store in stores){
+    for(query in listOf(term,URLEncoder.encode(album.albumName.trim(),"UTF-8")).distinct().filter { it.isNotEmpty() }) for(store in stores){
       kotlinx.coroutines.currentCoroutineContext().ensureActive()
-      val raw=httpGetText("https://itunes.apple.com/search?term=$term&media=music&entity=album&country=$store&limit=8") ?: continue
+      val raw=httpGetText("https://itunes.apple.com/search?term=$query&media=music&entity=album&country=$store&limit=20") ?: continue
       val rows=json.parseToJsonElement(raw).jsonObject["results"]?.jsonArray ?: continue
       answered=true
       val pages=rows.mapNotNull { row -> val obj=row as? JsonObject ?: return@mapNotNull null
         val page=MotionCatalog.page(obj["collectionViewUrl"]?.jsonPrimitive?.content,obj["collectionId"]?.jsonPrimitive?.content,store) ?: return@mapNotNull null
         val name=listOf("collectionName","artistName").mapNotNull { obj[it]?.jsonPrimitive?.content }.joinToString(" · ")
-        page to name
-      }.distinctBy { it.first }
-      for(batch in pages.chunked(3)) {
-        val results=batch.map { (page,name) -> async {
-          val html=httpGetText(page,useBrowserUa=true)
-          Triple(name,html?.let(MotionCatalog::stream),html!=null)
-        } }.awaitAll()
-        for((name,url,ok) in results){if(url!=null)found.putIfAbsent(url,name); if(!ok) inaccessible=true}
-      }
-      if(found.isNotEmpty()) break
+        name to page
+      }.distinctBy { it.second }
+      if(pages.isNotEmpty()) return@withContext pages
     }
-    if(!answered || (found.isEmpty() && inaccessible)) throw java.io.IOException("Artwork catalog unavailable")
-    found.map { (url,name)-> name to url }
+    if(!answered) throw java.io.IOException("Artwork catalog unavailable")
+    emptyList()
+  }
+
+  /** Resolve only the album the listener selected; a motionless album is still a valid catalog hit. */
+  suspend fun resolvePublicPage(page:String):String? = withContext(Dispatchers.IO) {
+    require(URI(page).let { it.scheme=="https" && it.host=="music.apple.com" && it.path.contains("/album/") })
+    val text=httpGetText(page,true,16*1024*1024) ?: throw java.io.IOException("Album page unavailable")
+    val parts=URI(page).path.split('/').filter { it.isNotEmpty() }
+    MotionCatalog.stream(text) ?: parts.lastOrNull()?.takeIf { it.matches(Regex("[0-9]{1,20}")) }?.let { id ->
+      queryAmpApiEditorialVideo(parts.first(),id)?.let { MotionCatalog.stream("<video src=\"$it\">") }
+    }
   }
 
   private fun detectAnimatedVideoUrl(collectionViewUrl: String, collectionId: String?): String? {
@@ -536,7 +537,7 @@ class AnimatedArtworkResolver(
     }.getOrNull()
   }
 
-  private fun httpGetText(url: String, useBrowserUa: Boolean = false): String? =
+  private fun httpGetText(url: String, useBrowserUa: Boolean = false, maxBytes:Int=4*1024*1024): String? =
     runCatching {
       val req =
         Request.Builder()
@@ -546,7 +547,7 @@ class AnimatedArtworkResolver(
           }
           .build()
       client.newCall(req).execute().use { resp ->
-        if (resp.isSuccessful) resp.body?.let { boundedBytes(it, 4 * 1024 * 1024)?.toString(Charsets.UTF_8) } else null
+        if (resp.isSuccessful) resp.body?.let { boundedBytes(it, maxBytes)?.toString(Charsets.UTF_8) } else null
       }
     }.getOrNull()
 
