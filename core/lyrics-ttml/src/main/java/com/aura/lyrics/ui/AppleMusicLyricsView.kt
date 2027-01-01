@@ -474,11 +474,12 @@ fun AppleMusicLyricsView(
           if (isVisibleInWindow) {
             val slotMeasurables =
               subcompose("${idx}_${line.id}") {
-                val sounding by remember(line, livePositionMs, trackOffsetMs) { derivedStateOf {
-                  val pos = livePositionMs.longValue + trackOffsetMs
-                  pos >= line.startMs && pos < line.endMs
+                // The scroll anchor can remain on a line during intros, gaps and
+                // outros. Only its media interval determines its ink, not its index.
+                val phase by remember(line, livePositionMs, trackOffsetMs,isSynced) { derivedStateOf {
+                  lyricInkPhase(line.startMs,line.endMs,livePositionMs.longValue + trackOffsetMs,isSynced)
                 } }
-                val isActive = !isSynced || idx == activeIndex || sounding
+                val isActive = phase == LyricInkPhase.ACTIVE
                 val distance =
                   when {
                     !isSynced -> 0
@@ -491,14 +492,10 @@ fun AppleMusicLyricsView(
 
                 val targetAlpha =
                   when {
-                    config.hidePassedLines && !isActive && idx<activeIndex && !isUserBrowsingLyrics && !selectionMode -> 0f
+                    config.hidePassedLines && phase == LyricInkPhase.PAST && !isUserBrowsingLyrics && !selectionMode -> 0f
                     selectionMode && isSelected -> 1f
                     selectionMode -> 0.36f
-                    isActive || blurSuppressed -> 1f
-                    distance == 1 -> 0.56f
-                    distance == 2 -> 0.36f
-                    distance <= 6 -> 0.22f
-                    else -> 0.14f
+                    else -> lyricLineOpacity(phase,distance)
                   }.coerceIn(0f, 1f)
 
                 val targetScale =
@@ -639,7 +636,7 @@ fun AppleMusicLyricsView(
                         text = line.text,
                         modifier = Modifier.fillMaxWidth(),
                         style = mainStyle.copy(fontWeight = FontWeight.Bold),
-                        color = if (isActive) baseFg else baseFg.copy(alpha = 0.86f),
+                        color = baseFg,
                       )
                     }
 

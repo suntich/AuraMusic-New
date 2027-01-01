@@ -13,7 +13,7 @@ import androidx.compose.ui.text.style.ResolvedTextDirection
 import com.aura.lyrics.model.LyricLine
 import com.aura.lyrics.parser.AmllLyricOptimizer
 
-private const val UNSUNG_ALPHA = .34f
+private const val UNSUNG_ALPHA = .42f
 private data class Run(val start: Int, val end: Int, val from: Long, val until: Long)
 private data class Piece(val path: Path, val rtl: Boolean, val bounds: androidx.compose.ui.geometry.Rect = path.getBounds())
 private data class Word(val run: Run, val pieces: List<Piece>, val width: Double = pieces.sumOf { it.bounds.width.toDouble() })
@@ -23,14 +23,15 @@ private data class Word(val run: Run, val pieces: List<Piece>, val width: Double
 private fun runs(line: LyricLine): List<Run> {
   val units = AmllLyricOptimizer.segmentLyricUnits(line)
   val raw = units.joinToString("") { it.text }
-  val first = raw.indexOfFirst { !it.isWhitespace() }
-  if (first < 0 || raw.trim() != line.text) return emptyList()
-  var cursor = -first
+  // Providers often trim or collapse spaces independently in the display and
+  // timing streams. Map the actual glyph offsets instead of dropping all timing.
+  val offsets = lyricGlyphOffsets(raw,line.text) ?: return emptyList()
+  var cursor = 0
   val result = mutableListOf<Run>()
   for (u in units) {
-    val start = cursor.coerceIn(0,line.text.length)
+    val start = offsets[cursor]
     cursor += u.text.length
-    val end = cursor.coerceIn(start,line.text.length)
+    val end = offsets[cursor]
     if (end == start) continue
     val last = result.lastOrNull()
     if (last != null && last.until == u.endMs && last.from == u.startMs && last.end == start)
@@ -38,6 +39,20 @@ private fun runs(line: LyricLine): List<Run> {
     else result.add(Run(start,end,u.startMs,u.endMs))
   }
   return result
+}
+
+internal fun lyricGlyphOffsets(raw:String,display:String):IntArray? {
+  val offsets=IntArray(raw.length+1)
+  var j=0
+  for(i in raw.indices){
+    if(!raw[i].isWhitespace()) {
+      while(j<display.length && display[j].isWhitespace()) j++
+      if(j==display.length || raw[i]!=display[j]) return null
+      j++
+    } else if(j<display.length && display[j].isWhitespace()) j++
+    offsets[i+1]=j
+  }
+  return offsets.takeIf { (j until display.length).all { display[it].isWhitespace() } }
 }
 
 private fun pieces(run:Run, layout:TextLayoutResult): List<Piece> = buildList {

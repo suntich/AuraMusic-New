@@ -138,3 +138,17 @@ fun computeQuantizedBlurTier(
 
   return livePositionMs
 }
+
+/** Three visual states, independent of focus scrolling, blur support and playback rate. */
+enum class LyricInkPhase { PAST, ACTIVE, UPCOMING }
+fun lyricInkPhase(start:Long,end:Long,position:Long,synced:Boolean) = when {
+  !synced -> LyricInkPhase.ACTIVE
+  position < start -> LyricInkPhase.UPCOMING
+  position < end -> LyricInkPhase.ACTIVE
+  else -> LyricInkPhase.PAST
+}
+fun lyricLineOpacity(phase:LyricInkPhase,distance:Int):Float = when(phase){
+  LyricInkPhase.ACTIVE -> 1f
+  LyricInkPhase.PAST -> if(distance<=1) .39f else .32f
+  LyricInkPhase.UPCOMING -> if(distance<=1) .59f else .47f
+}
