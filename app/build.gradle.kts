@@ -101,7 +101,6 @@ googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.W
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {
-  implementation("com.google.mediapipe:tasks-genai:0.10.24")
   if(privateAmll) implementation(project(":private-renderer"))
   implementation(project(":core:liquidglass"))
   implementation(project(":core:taglib"))
@@ -156,7 +155,6 @@ dependencies {
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
-  implementation(libs.mlkit.translate)
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)

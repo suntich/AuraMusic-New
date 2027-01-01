@@ -76,8 +76,6 @@ fun AiSettingsScreen(
   settings: AuraSettingsState,
   offlinePacks: List<OfflinePackStatus>,
   downloadingPackCode: String?,
-  transfer: com.aura.automix.ModelItemStatus? = null,
-  pauseTransfer: () -> Unit = {},
   isFetchingModels: Boolean,
   isDarkTheme: Boolean,
   onSelectProfile: (String) -> Unit,
@@ -377,8 +375,8 @@ fun AiSettingsScreen(
             )
           }
 
-          Text("Qwen2.5 0.5B · Apache-2.0 · 521 MiB", color=subFg,fontSize=12.sp)
-          androidx.compose.material3.TextButton({pickModel.launch(arrayOf("*/*"))},enabled=downloadingPackCode==null){Text(com.aura.music.ui.browse.copy("导入已下载的 Qwen .task","Import downloaded Qwen .task","Qwen .task をインポート"))}
+          Text("Bergamot · English ⇄ 中文 / 日本語 / 한국어", color=subFg,fontSize=12.sp)
+          androidx.compose.material3.TextButton({pickModel.launch(arrayOf("*/*"))},enabled=downloadingPackCode==null){Text(com.aura.music.ui.browse.copy("导入翻译包组件 (.gz)","Import translation component (.gz)","翻訳ファイル (.gz) をインポート"))}
           offlinePacks.forEach { pack ->
             val isDownloading = downloadingPackCode == pack.mlkitLangCode
             Row(
@@ -403,8 +401,6 @@ fun AiSettingsScreen(
                 isDownloading -> {
                   Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = accent)
-                    Text("${(transfer?.downloadedBytes ?: 0)/1048576} / 521 MiB",color=accent,fontSize=12.sp)
-                    androidx.compose.material3.TextButton(onClick=pauseTransfer){Text(s.pauseDownloadBtn)}
                   }
                 }
                 pack.isDownloaded -> {

@@ -522,6 +522,21 @@ class QqMusicManager(private val context: Context) {
 
   // --- Online Search & Playlists ---
 
+  suspend fun searchCatalog(query:String,type:QqSearchType):Result<List<QqSearchHit>> = withContext(Dispatchers.IO) {
+    // Prefer the full song record (file MID, duration and cover); quick search is also available to guests.
+    if(type==QqSearchType.SONG){
+      searchTracks(query).getOrNull()?.takeIf { it.isNotEmpty() }?.let { tracks ->
+        return@withContext Result.success(tracks.map { QqSearchHit(it.songMid,it.title,it.artist,it) })
+      }
+    }
+    runCatching {
+      val term=URLEncoder.encode(query.trim(),"UTF-8")
+      val req=Request.Builder().url("https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?format=json&key=$term").header("Referer","https://y.qq.com/").header("User-Agent",DESKTOP_UA).build()
+      val raw=httpClient.newCall(req).execute().use { check(it.isSuccessful){"QQ HTTP ${it.code}"};it.body!!.string() }
+      parseQuickSearch(raw,type)
+    }
+  }
+
   suspend fun searchTracks(query: String, limit: Int = 25): Result<List<QqTrackItem>> =
     withContext(Dispatchers.IO) {
       runCatching {
@@ -1198,4 +1213,19 @@ class QqMusicManager(private val context: Context) {
       return normalizedSips.map { "$it$cleanPurl" }
     }
   }
+}
+
+internal fun parseQuickSearch(raw:String,type:QqSearchType):List<QqSearchHit> {
+  val root=Json.parseToJsonElement(raw).jsonObject
+  check(root["code"]?.jsonPrimitive?.intOrNull==0){"QQ search service unavailable"}
+  val data=root.getValue("data").jsonObject
+  val items=data[type.section]?.jsonObject?.get("itemlist") as? JsonArray ?: return emptyList()
+  return items.mapNotNull { elem ->
+    val obj=elem.jsonObject
+    fun field(k:String)=obj[k]?.jsonPrimitive?.contentOrNull.orEmpty()
+    val mid=field("mid");val title=field("name");val artist=field("singer")
+    if(!mid.matches(Regex("[A-Za-z0-9]+")) || title.isBlank())return@mapNotNull null
+    val song=if(type==QqSearchType.SONG) QqTrackItem(mid,mid,field("id").toLongOrNull() ?: 0,title,artist,"","",0,field("pic")) else null
+    QqSearchHit(mid,title,artist,song)
+  }.distinctBy { it.mid }
 }

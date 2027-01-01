@@ -452,7 +452,7 @@ fun NowPlayingMorePopover(
             )
             PopoverMenuRow(
               label = androidx.compose.ui.res.stringResource(com.example.R.string.lyric_retranslate),
-              value = if (isTranslatingLyrics) "..." else "AI / ML Kit",
+              value = if (isTranslatingLyrics) "..." else "AI / Bergamot",
               icon = Icons.Rounded.Translate,
               fg = fg,
               subFg = subFg,

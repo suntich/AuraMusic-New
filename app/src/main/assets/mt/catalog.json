@@ -1,0 +1,114 @@
+{
+  "enzh": [
+    {
+      "name": "lex.50.50.enzh.s2t.bin.gz",
+      "sha": "a6a86815587ea3920b9e61f19b6b69d8507944ed4a15d277639619ce0a709bc8",
+      "bytes": 3537095
+    },
+    {
+      "name": "model.enzh.intgemm.alphas.bin.gz",
+      "sha": "927de8ae55e97d9ebc29a051dfef37dd4310a1ee065b205f8e9cccfccb636a59",
+      "bytes": 30500315
+    },
+    {
+      "name": "srcvocab.enzh.spm.gz",
+      "sha": "06a2e7c235ab702ab9018588048316e81546b5f24c02d293dab0b338549cfd01",
+      "bytes": 407784
+    },
+    {
+      "name": "trgvocab.enzh.spm.gz",
+      "sha": "6548dbda9f8636774f76a3d49b7a514f7d2084a0ced8883931aa07e736f6803b",
+      "bytes": 425748
+    }
+  ],
+  "zhen": [
+    {
+      "name": "lex.50.50.zhen.s2t.bin.gz",
+      "sha": "b1bef5f75f5068877afdb2db0eeb670129165976bfa2af4889928f59c264b7b9",
+      "bytes": 4824122
+    },
+    {
+      "name": "model.zhen.intgemm.alphas.bin.gz",
+      "sha": "820f50dc36b1e25c97208fff0470bae7fda62bd6f371c4c4bf94947a9de58497",
+      "bytes": 44369188
+    },
+    {
+      "name": "vocab.zhen.spm.gz",
+      "sha": "fd0cc08ddcbe480e3be06e6a86cb8aaf75f946263a5d9fc7d2773a197990cfb2",
+      "bytes": 738862
+    }
+  ],
+  "enja": [
+    {
+      "name": "lex.50.50.enja.s2t.bin.gz",
+      "sha": "ff82cc7c26a318cd44c9d14baa1faaa4e983fb8d6d2248484510c05d6d0984fa",
+      "bytes": 3504993
+    },
+    {
+      "name": "model.enja.intgemm.alphas.bin.gz",
+      "sha": "73d0096cbb60f59ad87d91506ee8d618407bae4a52253396cea8759095310773",
+      "bytes": 44089580
+    },
+    {
+      "name": "srcvocab.enja.spm.gz",
+      "sha": "2886b3cf3efeb383215f8a4638dbf4f7cdfb24146721c337cc1e84a15d560401",
+      "bytes": 404352
+    },
+    {
+      "name": "trgvocab.enja.spm.gz",
+      "sha": "5098ad2e028c34d7850cb836b812b510a18e7ac4dcdd87cdb5febc3369c3bf6f",
+      "bytes": 431278
+    }
+  ],
+  "jaen": [
+    {
+      "name": "lex.50.50.jaen.s2t.bin.gz",
+      "sha": "266617374a94add490a115f0594c0df18bbb696c94a056b396ddc53e5393dc7b",
+      "bytes": 4819431
+    },
+    {
+      "name": "model.jaen.intgemm.alphas.bin.gz",
+      "sha": "483c9ad18e85fd0a8ccb15b305daf7929ee939abd606fdb55a4cacfa89a5be1f",
+      "bytes": 43084737
+    },
+    {
+      "name": "vocab.jaen.spm.gz",
+      "sha": "339c8df4205f81e6a192ef2f7d1bbea928c183a2b07878723df895cf23daedac",
+      "bytes": 746616
+    }
+  ],
+  "enko": [
+    {
+      "name": "lex.50.50.enko.s2t.bin.gz",
+      "sha": "edba23122463a94c4c6038ac6ac78ec3ae3655d73c717bc14a92b7a3a285cbe6",
+      "bytes": 3697379
+    },
+    {
+      "name": "model.enko.intgemm.alphas.bin.gz",
+      "sha": "582f6dfeb263b3131f59e76155ce625d7147ae7961c271e2df7512a205268318",
+      "bytes": 45488445
+    },
+    {
+      "name": "vocab.enko.spm.gz",
+      "sha": "898aaf7e3cb7a2c93f8cb7905f878b87624b1a00ab183f4338e5aa2ff793f203",
+      "bytes": 706904
+    }
+  ],
+  "koen": [
+    {
+      "name": "lex.50.50.koen.s2t.bin.gz",
+      "sha": "18b4ecaf51d3aaaf96468d3132f27b4fd93e14b61ea2dc1450142533855ae0e8",
+      "bytes": 4380580
+    },
+    {
+      "name": "model.koen.intgemm.alphas.bin.gz",
+      "sha": "ef93436a9acfcb21945379a08ca876b1a3bfa90d03d1040c28b3b03bf701a5bd",
+      "bytes": 43140465
+    },
+    {
+      "name": "vocab.koen.spm.gz",
+      "sha": "8b2222617bf1dff2f129dbd5f609e8576c3a57f6ea952111dfb2a6f2da848dd6",
+      "bytes": 706864
+    }
+  ]
+}

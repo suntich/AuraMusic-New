@@ -9,13 +9,6 @@ import com.aura.music.data.AiProviderProfile
 import com.aura.music.data.AppLanguage
 import com.aura.music.data.TrackEntity
 import com.aura.music.data.TranslationStrategy
-import com.google.android.gms.tasks.Task
-import com.google.mlkit.common.model.DownloadConditions
-import com.google.mlkit.common.model.RemoteModelManager
-import com.google.mlkit.nl.translate.TranslateLanguage
-import com.google.mlkit.nl.translate.TranslateRemoteModel
-import com.google.mlkit.nl.translate.Translation
-import com.google.mlkit.nl.translate.TranslatorOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -87,7 +80,7 @@ private data class CachedTranslationPayload(
   val lines: Map<Int, String>,
 )
 
-class AuraAiEngine(private val context: Context, private val downloads:com.aura.automix.ModelDownloadManager = com.aura.automix.ModelDownloadManager(context)) {
+class AuraAiEngine(private val context: Context) {
 
   private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -178,24 +171,11 @@ class AuraAiEngine(private val context: Context, private val downloads:com.aura.
       }
     }
 
-  // --- ML Kit Offline Translation Packs ---
-
-  suspend fun listOfflinePackStatuses(): List<OfflinePackStatus> =
-    withContext(Dispatchers.IO) {
-      val item=downloads.statuses.value.first { it.descriptor.id==com.aura.automix.ModelDownloadManager.TRANSLATOR }
-      listOf(OfflinePackStatus(item.descriptor.id,"Qwen2.5 · 中文 / English / 日本語 · ~0.55 GB",item.localFilePath!=null))
-    }
-
-  suspend fun downloadOfflinePack(mlkitLangCode:String):Result<Unit> = runCatching {
-    require(mlkitLangCode==com.aura.automix.ModelDownloadManager.TRANSLATOR)
-    check(downloads.downloadModel(mlkitLangCode)) { downloads.statuses.value.first { it.descriptor.id==mlkitLangCode }.errorMessage ?: "Download interrupted or another transfer is running" }
-  }
-
-  suspend fun deleteOfflinePack(mlkitLangCode:String):Result<Unit> = runCatching {
-    require(mlkitLangCode==com.aura.automix.ModelDownloadManager.TRANSLATOR); downloads.deleteModel(mlkitLangCode)
-  }
-
-  // --- Lyric Translation (AI First -> ML Kit Local Fallback) ---
+  private val mt = OfflineMt(context)
+  suspend fun listOfflinePackStatuses() = withContext(Dispatchers.IO) { mt.statuses() }
+  suspend fun downloadOfflinePack(pair:String) = withContext(Dispatchers.IO) { runCatching { mt.download(pair) } }
+  suspend fun deleteOfflinePack(pair:String) = withContext(Dispatchers.IO) { runCatching { mt.delete(pair) } }
+  suspend fun importTranslation(uri:android.net.Uri) = withContext(Dispatchers.IO) { runCatching { mt.import(uri) }.isSuccess }
 
   suspend fun translateLyrics(
     trackId: String,
@@ -250,19 +230,14 @@ class AuraAiEngine(private val context: Context, private val downloads:com.aura.
         }
 
         if (translatedMap.isNullOrEmpty()) {
-          val path=downloads.statuses.value.firstOrNull {it.descriptor.id==com.aura.automix.ModelDownloadManager.TRANSLATOR}?.localFilePath
-          if(path!=null) {
-            val options=com.google.mediapipe.tasks.genai.llminference.LlmInference.LlmInferenceOptions.builder().setModelPath(path).setMaxTokens(768).build()
-            translatedMap=com.google.mediapipe.tasks.genai.llminference.LlmInference.createFromOptions(context,options).use { model ->
-              indexedTranslation(model,nonEmptyIndexed,targetLanguage.nativeName)
-            }
-            usedLabel="Qwen2.5 · Offline"
-          } else {
-            translatedMap=try { translateViaMlKit(nonEmptyIndexed,targetLanguage) } catch(e:Exception) {
-              if(providerError!=null) error("AI: ${providerError.localizedMessage}; Offline: ${e.localizedMessage}")
-              throw e
-            };usedLabel="ML Kit Offline"
+          val target = targetLanguage.code.take(2).lowercase()
+          val source = detectLikelySourceLanguage(nonEmptyIndexed.take(30).joinToString(" "){ it.second })
+          val translated = try { mt.translate(source,target,nonEmptyIndexed.map { it.second }) } catch(e:Exception) {
+            if(providerError!=null) error("AI: ${providerError.localizedMessage}; Offline: ${e.localizedMessage}")
+            throw e
           }
+          translatedMap=nonEmptyIndexed.map { it.first }.zip(translated).toMap()
+          usedLabel="Bergamot · $source → $target"
         }
 
         require(translatedMap.keys.containsAll(needed)) { "Translation incomplete; no partial translation was saved" }
@@ -335,53 +310,7 @@ class AuraAiEngine(private val context: Context, private val downloads:com.aura.
     return out
   }
 
-  private suspend fun indexedTranslation(model:com.google.mediapipe.tasks.genai.llminference.LlmInference,lines:List<Pair<Int,String>>,target:String):Map<Int,String> {
-    val out=linkedMapOf<Int,String>()
-    for((index,line) in lines){ kotlinx.coroutines.currentCoroutineContext().ensureActive()
-      val text=model.generateResponse("Translate this lyric into $target. Output only the translation.\n$line").trim()
-      if(text.isNotBlank()) out[index]=text
-    };return out
-  }
-
-  private suspend fun translateViaMlKit(
-    indexedLines: List<Pair<Int, String>>,
-    targetLanguage: AppLanguage,
-  ): Map<Int, String> {
-    val targetMlkit =
-      when (targetLanguage) {
-        AppLanguage.ZH_CN -> TranslateLanguage.CHINESE
-        AppLanguage.EN -> TranslateLanguage.ENGLISH
-        AppLanguage.JA -> TranslateLanguage.JAPANESE
-      }
-    val sampleText = indexedLines.take(6).joinToString(" ") { it.second }
-    val sourceMlkit = detectLikelySourceLanguage(sampleText, targetMlkit)
-    if (sourceMlkit == targetMlkit) {
-      return emptyMap()
-    }
-
-    val options =
-      TranslatorOptions.Builder()
-        .setSourceLanguage(sourceMlkit)
-        .setTargetLanguage(targetMlkit)
-        .build()
-    val translator = Translation.getClient(options)
-    return try {
-      val installed=RemoteModelManager.getInstance().getDownloadedModels(TranslateRemoteModel::class.java).awaitTask().map { it.language }
-      require(listOf(sourceMlkit,targetMlkit).all { it==TranslateLanguage.ENGLISH || it in installed }) { "Download the offline translation model in AI settings" }
-      val out = linkedMapOf<Int, String>()
-      indexedLines.forEach { (idx, text) ->
-        val res = runCatching { translator.translate(text).awaitTask() }.getOrNull()
-        if (!res.isNullOrBlank()) {
-          out[idx] = res
-        }
-      }
-      out
-    } finally {
-      runCatching { translator.close() }
-    }
-  }
-
-  private fun detectLikelySourceLanguage(sample: String, targetMlkit: String): String {
+  private fun detectLikelySourceLanguage(sample:String):String {
     var jpKana = 0
     var krHangul = 0
     var cjk = 0
@@ -395,12 +324,10 @@ class AuraAiEngine(private val context: Context, private val downloads:com.aura.
       }
     }
     return when {
-      jpKana >= 2 -> TranslateLanguage.JAPANESE
-      krHangul >= 2 -> TranslateLanguage.KOREAN
-      cjk >= 2 && targetMlkit != TranslateLanguage.CHINESE -> TranslateLanguage.CHINESE
-      latin >= 4 && targetMlkit != TranslateLanguage.ENGLISH -> TranslateLanguage.ENGLISH
-      targetMlkit != TranslateLanguage.ENGLISH -> TranslateLanguage.ENGLISH
-      else -> TranslateLanguage.JAPANESE
+      jpKana > 0 -> "ja"
+      krHangul > 0 -> "ko"
+      cjk > 0 && cjk * 3 >= latin -> "zh"
+      else -> "en"
     }
   }
 
@@ -836,18 +763,7 @@ class AuraAiEngine(private val context: Context, private val downloads:com.aura.
     }
   }
 
-  private suspend fun <T> Task<T>.awaitTask(): T =
-    suspendCancellableCoroutine { cont ->
-      addOnSuccessListener { result ->
-        if (cont.isActive) cont.resume(result)
-      }
-      addOnFailureListener { ex ->
-        if (cont.isActive) cont.resumeWithException(ex)
-      }
-      addOnCanceledListener {
-        if (cont.isActive) cont.cancel()
-      }
-    }
+
 
   companion object {
     private val sseJson = Json { ignoreUnknownKeys = true; isLenient = true }

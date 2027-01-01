@@ -80,6 +80,8 @@ import com.aura.music.data.PreferredLyricFormat
 import com.aura.music.data.TrackEntity
 import com.aura.music.data.TranslationStrategy
 import com.aura.music.qq.QqAudioQuality
+import com.aura.music.qq.QqSearchType
+import com.aura.music.qq.QqSearchHit
 import com.aura.music.qq.QqMusicManager
 import com.aura.music.qq.QqPlaylistSummary
 import com.aura.music.qq.QqQrChallenge
@@ -178,7 +180,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
   val autoEnricher = AutoMetadataEnricher(appContext, pluginManager, lyricRepository)
   val modelDownloadManager = ModelDownloadManager(appContext)
   val floatingOverlay = FloatingLyricsOverlay(appContext)
-  val aiEngine = AuraAiEngine(appContext,modelDownloadManager)
+  val aiEngine = AuraAiEngine(appContext)
   val qqMusicManager = QqMusicManager(appContext)
   val commentRepository =
     CommentRepository(
@@ -350,8 +352,8 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
   private val _isLoadingQqPlaylists = MutableStateFlow(false)
   val isLoadingQqPlaylists: StateFlow<Boolean> = _isLoadingQqPlaylists.asStateFlow()
 
-  private val _qqSearchResults = MutableStateFlow<List<QqTrackItem>>(emptyList())
-  val qqSearchResults: StateFlow<List<QqTrackItem>> = _qqSearchResults.asStateFlow()
+  private val _qqSearchResults = MutableStateFlow<List<QqSearchHit>>(emptyList())
+  val qqSearchResults: StateFlow<List<QqSearchHit>> = _qqSearchResults.asStateFlow()
 
   private val _isSearchingQq = MutableStateFlow(false)
   val isSearchingQq: StateFlow<Boolean> = _isSearchingQq.asStateFlow()
@@ -1544,7 +1546,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
 
   fun importTranslationModel(uri:Uri) {
     viewModelScope.launch(safeHandler) {
-      val ok=modelDownloadManager.importLocalOnnxModel(ModelDownloadManager.TRANSLATOR,uri)
+      val ok=aiEngine.importTranslation(uri)
       _offlinePacks.value=aiEngine.listOfflinePackStatuses()
       showMessage(if(ok) msg("模型导入完成","Model imported","インポートしました") else msg("模型不匹配或无法读取","Model mismatch or read error","モデル不一致または読み込みエラー"))
     }
@@ -1926,7 +1928,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
   }
 
   private var searchSerial=0L
-  fun searchQqOnline(query: String) {
+  fun searchQqOnline(query: String, type:QqSearchType) {
     val serial=++searchSerial
     _qqSearchResults.value=emptyList()
     val clean = query.trim()
@@ -1937,9 +1939,10 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     viewModelScope.launch(safeHandler) {
       _isSearchingQq.value = true
       try {
-        qqMusicManager.searchTracks(clean).onSuccess { list ->
+        qqMusicManager.searchCatalog(clean,type).onSuccess { list ->
           if(serial==searchSerial) _qqSearchResults.value = list
         }.onFailure { err ->
+          if(serial!=searchSerial)return@onFailure
           showMessage(
             msg(
               "QQ 音乐搜索失败：${err.localizedMessage ?: "网络不可用"}",

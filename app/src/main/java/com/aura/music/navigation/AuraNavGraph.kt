@@ -442,7 +442,6 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   settings = settings,
                   offlinePacks = offlinePacks,
                   downloadingPackCode = downloadingPackCode,
-                  transfer = modelStatuses.firstOrNull { it.descriptor.id==com.aura.automix.ModelDownloadManager.TRANSLATOR }, pauseTransfer=viewModel::pauseAutoMixDownload,
                   isFetchingModels = isFetchingModels,
                   isDarkTheme = isDark,
                   onSelectProfile = viewModel::selectAiProfile,

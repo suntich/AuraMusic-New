@@ -1,5 +1,6 @@
 package com.aura.music.ui.browse
 
+import com.aura.music.qq.QqSearchType
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -91,8 +92,8 @@ private val pagePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp,
 }
 
 @Composable fun BrowseSearch(history:List<String>, saveSearch:(String)->Unit, local: List<TrackEntity>, online: List<TrackEntity>, state: LazyListState, dark: Boolean, focus: (Boolean)->Unit,
-  play: (List<TrackEntity>,Int)->Unit, detail: (String,String,Boolean)->Unit, remote:List<com.aura.music.qq.QqTrackItem> = emptyList(), searching:Boolean=false,
-  searchRemote:(String)->Unit={},playRemote:(List<com.aura.music.qq.QqTrackItem>,Int)->Unit={_,_->}) {
+  play: (List<TrackEntity>,Int)->Unit, detail: (String,String,Boolean)->Unit, remote:List<com.aura.music.qq.QqSearchHit> = emptyList(), searching:Boolean=false,
+  searchRemote:(String,QqSearchType)->Unit={_,_->},playRemote:(List<com.aura.music.qq.QqTrackItem>,Int)->Unit={_,_->}) {
   val s = LocalAuraStrings.current
   var cloud by rememberSaveable { mutableStateOf(false) }; var query by rememberSaveable { mutableStateOf("") }
   var category by rememberSaveable { mutableIntStateOf(0) }
@@ -112,9 +113,15 @@ private val pagePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp,
     item { Heading(s.navSearch) }; item { OutlinedTextField(query,{query=it.take(200)},singleLine=true,label={Text(s.searchHint)},modifier=Modifier.fillMaxWidth().liquidGlass(LiquidGlassStyle(tintColor=MaterialTheme.colorScheme.surface,isDarkBehind=dark)).onFocusChanged { focus(it.hasFocus) }) }
     item { Row { listOf(s.localTab,s.cloudTab).forEachIndexed { i,label -> FilterChip(cloud==(i==1),{cloud=i==1},label={Text(label)}) } } }
     if(cloud && query.isNotBlank()) {
-      item { TextButton(onClick={record();submitted=query;searchRemote(query)},enabled=!searching){Text(if(searching) "…" else s.qqSearchOnlineBtn)} }
-      if(submitted==query && !searching) itemsIndexed(remote.distinctBy {it.songMid},key={_,t->"remote:${t.songMid}"}) { _,t ->
-        TextButton(onClick={playRemote(listOf(t),0)}) { Text("${t.title} · ${t.artist}") }
+      item { Row { listOf(s.statTracks,s.catAlbums,s.catArtists).forEachIndexed { i,label -> FilterChip(category==i,{
+        category=i;submitted=query;searchRemote(query,QqSearchType.entries[i])
+      },label={Text(label)}) } } }
+      item { TextButton(onClick={record();submitted=query;searchRemote(query,QqSearchType.entries[category])},enabled=!searching){Text(if(searching) "…" else s.qqSearchOnlineBtn)} }
+      if(submitted==query && !searching) items(remote.distinctBy {it.mid},key={"qq:${it.mid}"}) { hit ->
+        val uri=androidx.compose.ui.platform.LocalUriHandler.current
+        TextButton(onClick={ if(hit.track!=null) playRemote(listOf(hit.track),0) else {
+          val path=if(category==1) "albumDetail" else "singer";uri.openUri("https://y.qq.com/n/ryqq/$path/${hit.mid}")
+        } }) { Text(listOf(hit.title,hit.subtitle).filter(String::isNotBlank).joinToString(" · ")) }
       }
     }
     if(query.isBlank()) {
@@ -122,10 +129,10 @@ private val pagePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp,
         val index=row*2+col; ElevatedButton({ category=if(index==3) 0 else index; cloud=index==3 },Modifier.weight(1f)) { Text(label) }
       } } } }; item { Text(s.historyTitle) }; items(history,key={"history:$it"}) { TextButton({query=it}) {Text(it)} }
     } else {
-      if(matches.isEmpty() && (!cloud || (submitted==query && !searching && remote.isEmpty()))) item { EmptyState(s.searchNoResult,query) }
-      if(category==0) { item { Text(s.statTracks) }; itemsIndexed(matches,key={_,t->"song:${t.id}"},contentType={_,_->"song"}) { i,t -> TrackLine(t,{record();play(matches,i)},query) } }
-      if(category!=2) { item { Text(s.catAlbums) }; items(albumHits,key={"album:${it.albumKey}"}) { t -> TextButton({record();detail("album",t.albumKey,cloud)}) {Text(marked(t.album,query))} } }
-      if(category!=1) { item { Text(s.catArtists) }; items(artistHits,key={"artist:$it"}) { name -> TextButton({record();detail("artist",name,cloud)}) {Text(marked(name,query))} } }
+      if((!cloud && matches.isEmpty()) || (cloud && submitted==query && !searching && remote.isEmpty())) item { EmptyState(s.searchNoResult,query) }
+      if(!cloud && category==0) { item { Text(s.statTracks) }; itemsIndexed(matches,key={_,t->"song:${t.id}"},contentType={_,_->"song"}) { i,t -> TrackLine(t,{record();play(matches,i)},query) } }
+      if(!cloud && category!=2) { item { Text(s.catAlbums) }; items(albumHits,key={"album:${it.albumKey}"}) { t -> TextButton({record();detail("album",t.albumKey,cloud)}) {Text(marked(t.album,query))} } }
+      if(!cloud && category!=1) { item { Text(s.catArtists) }; items(artistHits,key={"artist:$it"}) { name -> TextButton({record();detail("artist",name,cloud)}) {Text(marked(name,query))} } }
     }
   }
 }

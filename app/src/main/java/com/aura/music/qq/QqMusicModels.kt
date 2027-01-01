@@ -126,3 +126,6 @@ data class QqTrackItem(
     )
   }
 }
+
+enum class QqSearchType(val section:String) { SONG("song"), ALBUM("album"), ARTIST("singer") }
+data class QqSearchHit(val mid:String,val title:String,val subtitle:String,val track:QqTrackItem?)
