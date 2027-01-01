@@ -533,13 +533,13 @@ class QqMusicManager(private val context: Context) {
             put(
               "comm",
               buildJsonObject {
-                put("ct", "19")
-                put("cv", "1859")
+                put("ct", 24)
+                put("cv", 0)
                 if (session.uin.isNotBlank()) put("uin", session.uin)
               },
             )
             put(
-              "req",
+              "req_1",
               buildJsonObject {
                 put("module", "music.search.SearchCgiService")
                 put("method", "DoSearchForQQMusicDesktop")
@@ -573,13 +573,15 @@ class QqMusicManager(private val context: Context) {
           }
 
         val root = json.parseToJsonElement(raw).jsonObject
+        val reply = (root["req_1"] ?: root["req"])?.jsonObject ?: error("Missing search response")
+        for (node in listOf(root,reply)) node["code"]?.jsonPrimitive?.contentOrNull?.let { if(it!="0") error("QQ search code $it") }
         val songList =
-          root["req"]?.jsonObject
+          reply
             ?.get("data")?.jsonObject
             ?.get("body")?.jsonObject
             ?.get("song")?.jsonObject
             ?.get("list")?.jsonArray
-            ?: JsonArray(emptyList())
+            ?: error("Missing QQ song list")
 
         songList.mapNotNull { elem ->
           val obj = elem.jsonObject

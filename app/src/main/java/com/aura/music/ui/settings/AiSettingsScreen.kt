@@ -373,6 +373,7 @@ fun AiSettingsScreen(
             )
           }
 
+          Text("Gemma · https://ai.google.dev/gemma/terms", color=subFg,fontSize=12.sp)
           offlinePacks.forEach { pack ->
             val isDownloading = downloadingPackCode == pack.mlkitLangCode
             Row(

@@ -1,5 +1,6 @@
 package com.aura.music.ai
 
+import kotlinx.coroutines.ensureActive
 import android.content.Context
 import com.aura.lyrics.model.LyricLine
 import com.aura.lyrics.model.ParsedLyrics
@@ -85,7 +86,7 @@ private data class CachedTranslationPayload(
   val lines: Map<Int, String>,
 )
 
-class AuraAiEngine(private val context: Context) {
+class AuraAiEngine(private val context: Context, private val downloads:com.aura.automix.ModelDownloadManager = com.aura.automix.ModelDownloadManager(context)) {
 
   private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -180,40 +181,18 @@ class AuraAiEngine(private val context: Context) {
 
   suspend fun listOfflinePackStatuses(): List<OfflinePackStatus> =
     withContext(Dispatchers.IO) {
-      val manager = RemoteModelManager.getInstance()
-      val downloaded =
-        runCatching {
-          manager.getDownloadedModels(TranslateRemoteModel::class.java).awaitTask()
-            .map { it.language }
-            .toSet()
-        }.getOrDefault(emptySet())
-
-      listOf(
-        OfflinePackStatus(TranslateLanguage.CHINESE, "中文 (Chinese · ML Kit)", TranslateLanguage.CHINESE in downloaded),
-        OfflinePackStatus(TranslateLanguage.ENGLISH, "English (ML Kit)", TranslateLanguage.ENGLISH in downloaded),
-        OfflinePackStatus(TranslateLanguage.JAPANESE, "日本語 (Japanese · ML Kit)", TranslateLanguage.JAPANESE in downloaded),
-        OfflinePackStatus(TranslateLanguage.KOREAN, "한국어 (Korean · ML Kit)", TranslateLanguage.KOREAN in downloaded),
-      )
+      val item=downloads.statuses.value.first { it.descriptor.id==com.aura.automix.ModelDownloadManager.TRANSLATOR }
+      listOf(OfflinePackStatus(item.descriptor.id,"Gemma 3 · 中文 / English / 日本語 · ~0.55 GB",item.localFilePath!=null))
     }
 
-  suspend fun downloadOfflinePack(mlkitLangCode: String): Result<Unit> =
-    withContext(Dispatchers.IO) {
-      runCatching {
-        val model = TranslateRemoteModel.Builder(mlkitLangCode).build()
-        val conditions = DownloadConditions.Builder().build()
-        RemoteModelManager.getInstance().download(model, conditions).awaitTask()
-        Unit
-      }
-    }
+  suspend fun downloadOfflinePack(mlkitLangCode:String):Result<Unit> = runCatching {
+    require(mlkitLangCode==com.aura.automix.ModelDownloadManager.TRANSLATOR)
+    check(downloads.downloadModel(mlkitLangCode)) { downloads.statuses.value.first { it.descriptor.id==mlkitLangCode }.errorMessage ?: "Download interrupted or another transfer is running" }
+  }
 
-  suspend fun deleteOfflinePack(mlkitLangCode: String): Result<Unit> =
-    withContext(Dispatchers.IO) {
-      runCatching {
-        val model = TranslateRemoteModel.Builder(mlkitLangCode).build()
-        RemoteModelManager.getInstance().deleteDownloadedModel(model).awaitTask()
-        Unit
-      }
-    }
+  suspend fun deleteOfflinePack(mlkitLangCode:String):Result<Unit> = runCatching {
+    require(mlkitLangCode==com.aura.automix.ModelDownloadManager.TRANSLATOR); downloads.deleteModel(mlkitLangCode)
+  }
 
   // --- Lyric Translation (AI First -> ML Kit Local Fallback) ---
 
@@ -266,8 +245,16 @@ class AuraAiEngine(private val context: Context) {
         }
 
         if (translatedMap.isNullOrEmpty()) {
-          translatedMap = translateViaMlKit(nonEmptyIndexed, targetLanguage)
-          usedLabel = "ML Kit Offline"
+          val path=downloads.statuses.value.firstOrNull {it.descriptor.id==com.aura.automix.ModelDownloadManager.TRANSLATOR}?.localFilePath
+          if(path!=null) {
+            val options=com.google.mediapipe.tasks.genai.llminference.LlmInference.LlmInferenceOptions.builder().setModelPath(path).setMaxTokens(768).build()
+            translatedMap=com.google.mediapipe.tasks.genai.llminference.LlmInference.createFromOptions(context,options).use { model ->
+              indexedTranslation(model,nonEmptyIndexed,targetLanguage.nativeName)
+            }
+            usedLabel="Gemma 3 · Offline"
+          } else {
+            translatedMap=translateViaMlKit(nonEmptyIndexed,targetLanguage);usedLabel="ML Kit Offline"
+          }
         }
 
         require(translatedMap.isNotEmpty()) { "No translated lines returned" }
@@ -338,6 +325,14 @@ class AuraAiEngine(private val context: Context) {
     return out
   }
 
+  private suspend fun indexedTranslation(model:com.google.mediapipe.tasks.genai.llminference.LlmInference,lines:List<Pair<Int,String>>,target:String):Map<Int,String> {
+    val out=linkedMapOf<Int,String>()
+    for((index,line) in lines){ kotlinx.coroutines.currentCoroutineContext().ensureActive()
+      val text=model.generateResponse("Translate this lyric into $target. Output only the translation.\n$line").trim()
+      if(text.isNotBlank()) out[index]=text
+    };return out
+  }
+
   private suspend fun translateViaMlKit(
     indexedLines: List<Pair<Int, String>>,
     targetLanguage: AppLanguage,
@@ -361,8 +356,8 @@ class AuraAiEngine(private val context: Context) {
         .build()
     val translator = Translation.getClient(options)
     return try {
-      val conditions = DownloadConditions.Builder().build()
-      translator.downloadModelIfNeeded(conditions).awaitTask()
+      val installed=RemoteModelManager.getInstance().getDownloadedModels(TranslateRemoteModel::class.java).awaitTask().map { it.language }
+      require(listOf(sourceMlkit,targetMlkit).all { it==TranslateLanguage.ENGLISH || it in installed }) { "Download the offline translation model in AI settings" }
       val out = linkedMapOf<Int, String>()
       indexedLines.forEach { (idx, text) ->
         val res = runCatching { translator.translate(text).awaitTask() }.getOrNull()

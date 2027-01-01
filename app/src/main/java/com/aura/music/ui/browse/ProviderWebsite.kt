@@ -30,6 +30,7 @@ internal fun CloudService.allowsWebsite(raw: String): Boolean {
 /** Website-owned sign-in and media. No JS bridge, cookie extraction or native account impersonation. */
 @Composable internal fun ProviderWebsite(service:CloudService, initial:String, close:()->Unit) {
   val s=LocalAuraStrings.current
+  val ctx=androidx.compose.ui.platform.LocalContext.current
   var browser by remember { mutableStateOf<WebView?>(null) }
   var host by remember { mutableStateOf(URI(initial).host) }
   var failed by remember { mutableStateOf(false) }
@@ -37,6 +38,9 @@ internal fun CloudService.allowsWebsite(raw: String): Boolean {
   Column(Modifier.fillMaxSize().systemBarsPadding()) {
     Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
       Column(Modifier.weight(1f)){Text(service.label);Text(host,style=MaterialTheme.typography.labelSmall)}
+      TextButton({ val url=browser?.url?.takeIf(service::allowsWebsite) ?: service.official
+        runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(url))) }.onFailure {failed=true}
+      }) {Text(copy("官方浏览器登录","Open in browser","ブラウザでログイン"))}
       TextButton(close){Text(s.close)}
     }
     if(failed) Text(copy("网页加载失败或此操作不支持内嵌浏览。","Page unavailable or action not supported in embedded browsing.","ページを開けないか、埋め込み非対応の操作です。"),Modifier.padding(12.dp))

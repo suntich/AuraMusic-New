@@ -372,7 +372,8 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
 
               composable<SearchRoute> {
                 BrowseSearch(history,viewModel::recordSearch,local, online, searchListState,isDark,{searchFocused=it},viewModel::playTrackList,
-                  {kind,key,cloud->navController.navigate(BrowseDetailRoute(kind,key,cloud,ownerTab="search"))})
+                  {kind,key,cloud->navController.navigate(BrowseDetailRoute(kind,key,cloud,ownerTab="search"))},
+                  remote = qqSearchResults, searching = isSearchingQq, searchRemote = viewModel::searchQqOnline, playRemote = viewModel::playQqTrackItems)
               }
               composable<AccountRoute> {
                 AccountPage(if(qqSession.isLoggedIn) qqSession.nickname.ifBlank { "QQ Music" } else "",{showQqMusicSheet=true},{navController.navigate(PluginManagerRoute)})
@@ -401,6 +402,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   isDarkTheme = isDark,
                   listState = rememberLazyListState(),
                   onSetLanguage = viewModel::setAppLanguage,
+                  onTranslationTarget = {viewModel.setTranslationPreferences(settings.translationStrategy,it)},
                   onSetAppearance = viewModel::setAppearanceMode,
                   onSetCoverStyle = viewModel::setCoverStyle,
                   onSetAutoAnimatedArtwork = viewModel::setAutoAnimatedArtwork,

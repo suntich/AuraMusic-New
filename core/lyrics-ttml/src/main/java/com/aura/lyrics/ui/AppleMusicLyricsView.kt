@@ -472,7 +472,11 @@ fun AppleMusicLyricsView(
           if (isVisibleInWindow) {
             val slotMeasurables =
               subcompose("${idx}_${line.id}") {
-                val isActive = if (isSynced) idx == activeIndex else true
+                val sounding by remember(line, livePositionMs, trackOffsetMs) { derivedStateOf {
+                  val pos = livePositionMs.longValue + trackOffsetMs
+                  pos >= line.startMs && pos < line.endMs
+                } }
+                val isActive = !isSynced || idx == activeIndex || sounding
                 val distance =
                   when {
                     !isSynced -> 0
@@ -485,7 +489,7 @@ fun AppleMusicLyricsView(
 
                 val targetAlpha =
                   when {
-                    config.hidePassedLines && idx<activeIndex && !isUserBrowsingLyrics && !selectionMode -> 0f
+                    config.hidePassedLines && !isActive && idx<activeIndex && !isUserBrowsingLyrics && !selectionMode -> 0f
                     selectionMode && isSelected -> 1f
                     selectionMode -> 0.36f
                     isActive || blurSuppressed -> 1f

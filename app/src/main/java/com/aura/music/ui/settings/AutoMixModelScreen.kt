@@ -234,7 +234,7 @@ fun AutoMixModelScreen(
       }
 
       // Downloadable On-Device ONNX Models
-      items(modelStatuses, key = { it.descriptor.id }) { status ->
+      items(modelStatuses.filterNot {it.descriptor.id==com.aura.automix.ModelDownloadManager.TRANSLATOR}, key = { it.descriptor.id }) { status ->
         InsetGroupedList(isDarkTheme = isDarkTheme, cornerRadius = 20.dp) {
           Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -261,6 +261,7 @@ fun AutoMixModelScreen(
               )
             }
 
+          if(status.descriptor.id==com.aura.automix.AccompanimentExporter.MODEL && status.localFilePath!=null) ExportBackingButton(status.localFilePath!!)
           if (status.errorMessage != null) {
             Text(status.errorMessage!!, color = auraPalette(isDarkTheme).danger, fontSize = 12.sp)
           }

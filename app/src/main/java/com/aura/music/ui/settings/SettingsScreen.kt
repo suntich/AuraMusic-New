@@ -105,6 +105,7 @@ fun SettingsScreen(
   onTransition: (com.aura.audio.TransitionMode)->Unit,
   onTimer: (Int)->Unit,
   onSetLanguage: (AppLanguage) -> Unit,
+  onTranslationTarget: (AppLanguage) -> Unit = {},
   onSetAppearance: (AppearanceMode) -> Unit,
   onSetCoverStyle: (HalcyonCoverStyle) -> Unit,
   onSetAutoAnimatedArtwork: (Boolean) -> Unit,
@@ -193,7 +194,7 @@ fun SettingsScreen(
     "lyrics" to listOf(s.idleLyrics,s.lyricSourcePriority,s.lyricoSaveSection,s.showTranslationLabel,s.showTranslitLabel,"TTML","LRC"),
     "storage" to listOf(s.musicSourceSection,s.artistRuleSection),
     "plugins" to listOf(s.preferredFormatTitle,"Lyrico","QQ"),"ai" to listOf("API","AI",settings.activeAiProfile?.name.orEmpty()),
-    "comments" to listOf("Cookie","QQ"),"language" to AppLanguage.entries.map { it.nativeName },"about" to listOf("AMLL","Kyant","AGPL"))
+    "comments" to listOf("Cookie","QQ"),"language" to (AppLanguage.entries.map { it.nativeName } + s.translationTargetLangLabel),"about" to listOf("AMLL","Kyant","AGPL"))
   val wide=androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 840
   val detail=panel.ifEmpty { if(wide) "appearance" else "" }
   val pageTitle=panels.firstOrNull { it.first==detail }?.second ?: s.settingsTitle
@@ -311,6 +312,11 @@ fun SettingsScreen(
       ) {
         AppLanguage.entries.forEach { lang -> SettingsChoice(lang.nativeName,settings.appLanguage==lang,{onSetLanguage(lang)}, Modifier.testTag("lang_btn_${lang.code}")) }
       }
+    }
+
+    if(detail=="language") item {
+      SettingsCaption(s.translationTargetLangLabel)
+      SettingsGroup { AppLanguage.entries.forEach { lang -> SettingsChoice(lang.nativeName,settings.translationTargetLanguage==lang,{onTranslationTarget(lang)}) } }
     }
 
     // 液态玻璃外观与封面展示

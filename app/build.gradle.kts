@@ -31,8 +31,8 @@ android {
     buildConfigField("String", "REVISION", "\"$revision\"")
     buildConfigField("String", "BUILD_UTC", "\"$builtAt\"")
     buildConfigField("String", "CI_RUN", "\"$runNumber\"")
-    versionCode = 5
-    versionName = "1.5beta"
+    versionCode = 6
+    versionName = "1.99beta"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -101,6 +101,7 @@ googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.W
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {
+  implementation("com.google.mediapipe:tasks-genai:0.10.24")
   if(privateAmll) implementation(project(":private-renderer"))
   implementation(project(":core:liquidglass"))
   implementation(project(":core:taglib"))

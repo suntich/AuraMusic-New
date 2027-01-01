@@ -178,7 +178,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
   val autoEnricher = AutoMetadataEnricher(appContext, pluginManager, lyricRepository)
   val modelDownloadManager = ModelDownloadManager(appContext)
   val floatingOverlay = FloatingLyricsOverlay(appContext)
-  val aiEngine = AuraAiEngine(appContext)
+  val aiEngine = AuraAiEngine(appContext,modelDownloadManager)
   val qqMusicManager = QqMusicManager(appContext)
   val commentRepository =
     CommentRepository(

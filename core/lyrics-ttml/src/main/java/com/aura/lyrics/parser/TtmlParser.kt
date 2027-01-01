@@ -101,6 +101,7 @@ object TtmlParser {
           target[entry.inherited("lang").orEmpty()]=entry.textContent.trim()
           if(kind=="transliteration") entry.descendants().forEach { span -> parseTime(span.attr("begin"),rate)?.let { phonetics[it]=span.textContent } }
         }
+        val standaloneBackground = p.attr("role") == "x-bg"
         walk(p,words,start,end)
         // Some providers export phonetic tracks under <translation> with a
         // BCP-47 script subtag (ja-Latn / zh-Latn-pinyin / ko-Latn).
@@ -114,7 +115,7 @@ object TtmlParser {
         val text=words.joinToString(""){it.text}.trim(); if(text.isEmpty() && bg.isEmpty()) return@mapIndexedNotNull null
         val agent=p.inherited("agent"); val isWord=timing.equals("Word",true) || (timing==null && timed)
         LyricLine(p.attr("key") ?: "L$number",start,end,text,words.map { it.copy(romanWord=phonetics[it.startMs] ?: it.romanWord) },trans.values.firstOrNull(),roman.values.firstOrNull(),
-          if(agent=="v2" || (agent!=null && agent!="v1" && singers.indexOf(agent)>0)) LyricAgent.DUET_OPPOSITE else LyricAgent.MAIN,bg,bg.joinToString(""){it.text}.trim().ifEmpty { null },isWord,agent,trans,roman)
+          if(standaloneBackground) LyricAgent.BACKGROUND else if(agent=="v2" || (agent!=null && agent!="v1" && singers.indexOf(agent)>0)) LyricAgent.DUET_OPPOSITE else LyricAgent.MAIN,bg,bg.joinToString(""){it.text}.trim().ifEmpty { null },isWord,agent,trans,roman)
       }.sortedBy { it.startMs }.toList()
       ParsedLyrics(lines,sourceType,"TTML",rawXml,metadata=meta,timingMode=timing)
     } catch(e:Exception) { failed("TTML: ${e.javaClass.simpleName}") }
