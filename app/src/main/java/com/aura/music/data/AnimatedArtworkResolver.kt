@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -299,19 +301,35 @@ class AnimatedArtworkResolver(
 
   /** Read-only search: never mutates the automatic cache while the chooser is open. */
   suspend fun candidates(album: AlbumEntity): List<Pair<String, String>> = withContext(Dispatchers.IO) {
-    val term = URLEncoder.encode("${album.albumName} ${album.albumArtist}".take(240), "UTF-8")
-    val body = httpGetText("https://itunes.apple.com/search?term=$term&entity=album&limit=4") ?: return@withContext emptyList()
-    val rows = json.parseToJsonElement(body).jsonObject["results"]?.jsonArray.orEmpty()
-    buildList {
-      for (row in rows.take(4)) {
-        kotlinx.coroutines.currentCoroutineContext().ensureActive()
-        val obj = row.jsonObject
-        val page = obj["collectionViewUrl"]?.jsonPrimitive?.content ?: continue
-        if (Uri.parse(page).host != "music.apple.com") continue
-        val stream = detectAnimatedVideoUrl(page, obj["collectionId"]?.jsonPrimitive?.content) ?: continue
-        if (stream.startsWith("https://")) add("${obj["collectionName"]?.jsonPrimitive?.content.orEmpty()} · ${obj["artistName"]?.jsonPrimitive?.content.orEmpty()}" to stream)
+    val terms=listOf(album.albumName,album.albumArtist).map(String::trim).filter(String::isNotEmpty)
+    if(terms.isEmpty()) return@withContext emptyList()
+    val term=URLEncoder.encode(terms.joinToString(" ").take(240),"UTF-8")
+    val region=java.util.Locale.getDefault().country.lowercase(java.util.Locale.ROOT).takeIf { it.matches(Regex("[a-z]{2}")) }
+    val stores=listOfNotNull(region,"us").distinct()
+    var answered=false
+    var inaccessible=false
+    val found=linkedMapOf<String,String>()
+    for(store in stores){
+      kotlinx.coroutines.currentCoroutineContext().ensureActive()
+      val raw=httpGetText("https://itunes.apple.com/search?term=$term&media=music&entity=album&country=$store&limit=8") ?: continue
+      val rows=json.parseToJsonElement(raw).jsonObject["results"]?.jsonArray ?: continue
+      answered=true
+      val pages=rows.mapNotNull { row -> val obj=row as? JsonObject ?: return@mapNotNull null
+        val page=MotionCatalog.page(obj["collectionViewUrl"]?.jsonPrimitive?.content,obj["collectionId"]?.jsonPrimitive?.content,store) ?: return@mapNotNull null
+        val name=listOf("collectionName","artistName").mapNotNull { obj[it]?.jsonPrimitive?.content }.joinToString(" · ")
+        page to name
+      }.distinctBy { it.first }
+      for(batch in pages.chunked(3)) {
+        val results=batch.map { (page,name) -> async {
+          val html=httpGetText(page,useBrowserUa=true)
+          Triple(name,html?.let(MotionCatalog::stream),html!=null)
+        } }.awaitAll()
+        for((name,url,ok) in results){if(url!=null)found.putIfAbsent(url,name); if(!ok) inaccessible=true}
       }
+      if(found.isNotEmpty()) break
     }
+    if(!answered || (found.isEmpty() && inaccessible)) throw java.io.IOException("Artwork catalog unavailable")
+    found.map { (url,name)-> name to url }
   }
 
   private fun detectAnimatedVideoUrl(collectionViewUrl: String, collectionId: String?): String? {
@@ -333,29 +351,7 @@ class AnimatedArtworkResolver(
   }
 
   private fun extractM3u8FromHtml(html: String): String? {
-    val unescaped =
-      html
-        .replace("\\u002F", "/")
-        .replace("\\u002f", "/")
-        .replace("\\/", "/")
-
-    // Prefer square 1:1 editorial motion video first
-    val prioritizedPatterns =
-      listOf(
-        Regex("""motionSquareVideo1x1[^\}]{0,600}?(https://[^"'\s<>\\]+\.m3u8[^"'\s<>\\]*)"""),
-        Regex("""motionDetailSquare[^\}]{0,600}?(https://[^"'\s<>\\]+\.m3u8[^"'\s<>\\]*)"""),
-        Regex("""<amp-ambient-video[^>]*src=["'](https://[^"']+\.m3u8[^"']*)["']"""),
-        Regex("""(https://mvod\.itunes\.apple\.com/[^"'\s<>\\]+\.m3u8[^"'\s<>\\]*)"""),
-        Regex("""editorialVideo[^\}]{0,1200}?(https://[^"'\s<>\\]+\.m3u8[^"'\s<>\\]*)"""),
-      )
-
-    for (regex in prioritizedPatterns) {
-      val match = regex.find(unescaped)?.groupValues?.getOrNull(1)
-      if (!match.isNullOrBlank()) {
-        return match
-      }
-    }
-    return null
+    return MotionCatalog.stream(html)
   }
 
   private fun queryAmpApiEditorialVideo(storefront: String, albumId: String): String? {
