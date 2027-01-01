@@ -86,8 +86,10 @@ fun AiSettingsScreen(
   onRefreshOfflinePacks: () -> Unit,
   onDownloadOfflinePack: (String) -> Unit,
   onDeleteOfflinePack: (String) -> Unit,
+  onImportTranslation: (android.net.Uri)->Unit = {},
   onBack: () -> Unit,
 ) {
+  val pickModel=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri -> uri?.let(onImportTranslation) }
   val s = LocalAuraStrings.current
   val fg = MaterialTheme.colorScheme.onBackground
   val subFg = MaterialTheme.colorScheme.onSurfaceVariant
@@ -374,6 +376,7 @@ fun AiSettingsScreen(
           }
 
           Text("Gemma · https://ai.google.dev/gemma/terms", color=subFg,fontSize=12.sp)
+          androidx.compose.material3.TextButton({pickModel.launch(arrayOf("*/*"))},enabled=downloadingPackCode==null){Text(com.aura.music.ui.browse.copy("导入已下载的 Gemma .task","Import downloaded Gemma .task","Gemma .task をインポート"))}
           offlinePacks.forEach { pack ->
             val isDownloading = downloadingPackCode == pack.mlkitLangCode
             Row(

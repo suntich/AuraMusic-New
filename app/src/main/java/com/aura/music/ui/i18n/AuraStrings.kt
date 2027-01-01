@@ -1315,7 +1315,7 @@ private val ZhStrings =
     aiProtocolLabel = "通信协议",
     translationSectionTitle = "iOS 27 歌词翻译策略与目标语言",
     translationTargetLangLabel = "目标译文语言",
-    offlinePackSectionTitle = "端侧本地离线机翻语言包 (ML Kit)",
+    offlinePackSectionTitle = "端侧离线翻译模型",
     offlinePackSectionDesc = "未配置 API 密钥或离线状态下点按播放页「翻译」按钮时，将自动调用已下载的本地机翻包。",
     offlinePackDownloaded = "已就绪 · 可完全离线运行",
     offlinePackNotDownloaded = "未下载（约 30 MB）",
@@ -1579,7 +1579,7 @@ private val EnStrings =
     aiProtocolLabel = "Protocol",
     translationSectionTitle = "iOS 27 Lyric Translation Strategy",
     translationTargetLangLabel = "Target Translation Language",
-    offlinePackSectionTitle = "On-Device Offline Packs (ML Kit)",
+    offlinePackSectionTitle = "On-device translation model",
     offlinePackSectionDesc = "When no API key is set or you are offline, tapping Translate automatically uses downloaded local models.",
     offlinePackDownloaded = "Ready · Works 100% offline",
     offlinePackNotDownloaded = "Not downloaded (~30 MB)",
@@ -1843,7 +1843,7 @@ private val JaStrings =
     aiProtocolLabel = "プロトコル",
     translationSectionTitle = "iOS 27 歌詞翻訳ルール",
     translationTargetLangLabel = "翻訳先の言語",
-    offlinePackSectionTitle = "ローカル機械翻訳パック (ML Kit)",
+    offlinePackSectionTitle = "端末内翻訳モデル",
     offlinePackSectionDesc = "APIキー未設定またはオフライン時、再生画面の翻訳ボタンでローカルパックを自動利用します。",
     offlinePackDownloaded = "準備完了 · 完全オフライン動作",
     offlinePackNotDownloaded = "未ダウンロード (約30 MB)",
@@ -2033,12 +2033,12 @@ fun TranslationStrategy.localizedSub(s: AuraStrings): String =
     AppLanguage.ZH_CN -> subtitle
     AppLanguage.EN ->
       when (this) {
-        TranslationStrategy.AI_FIRST_FALLBACK_LOCAL -> "Calls configured AI API for poetic translation; falls back to ML Kit offline pack if unconfigured or offline"
-        TranslationStrategy.LOCAL_ONLY -> "Runs entirely on-device using downloaded ML Kit language models with zero API usage"
+        TranslationStrategy.AI_FIRST_FALLBACK_LOCAL -> "Calls configured AI API for poetic translation; falls back to the on-device translation model if unconfigured or offline"
+        TranslationStrategy.LOCAL_ONLY -> "Runs entirely on-device using downloaded translation models with zero API usage"
       }
     AppLanguage.JA ->
       when (this) {
-        TranslationStrategy.AI_FIRST_FALLBACK_LOCAL -> "設定済みAIで意訳し、未設定やオフライン時はML Kitパックに自動切替します"
+        TranslationStrategy.AI_FIRST_FALLBACK_LOCAL -> "設定済みAIで意訳し、未設定やオフライン時は端末内モデルに自動切替します"
         TranslationStrategy.LOCAL_ONLY -> "ダウンロード済み端末内モデルのみを使用しAPI通信を行いません"
       }
   }

@@ -451,6 +451,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   onSetTranslationPreferences = viewModel::setTranslationPreferences,
                   onRefreshOfflinePacks = viewModel::refreshOfflinePacks,
                   onDownloadOfflinePack = viewModel::downloadOfflinePack,
+                  onImportTranslation = viewModel::importTranslationModel,
                   onDeleteOfflinePack = viewModel::deleteOfflinePack,
                   onBack = { navController.popBackStack() },
                 )

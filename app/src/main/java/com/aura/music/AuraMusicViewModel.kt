@@ -1540,6 +1540,14 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     }
   }
 
+  fun importTranslationModel(uri:Uri) {
+    viewModelScope.launch(safeHandler) {
+      val ok=modelDownloadManager.importLocalOnnxModel(ModelDownloadManager.TRANSLATOR,uri)
+      _offlinePacks.value=aiEngine.listOfflinePackStatuses()
+      showMessage(if(ok) msg("模型导入完成","Model imported","インポートしました") else msg("模型不匹配或无法读取","Model mismatch or read error","モデル不一致または読み込みエラー"))
+    }
+  }
+
   fun deleteOfflinePack(mlkitLangCode: String) {
     viewModelScope.launch(safeHandler) {
       aiEngine.deleteOfflinePack(mlkitLangCode).onSuccess {
@@ -1915,17 +1923,20 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     }
   }
 
+  private var searchSerial=0L
   fun searchQqOnline(query: String) {
+    val serial=++searchSerial
+    _qqSearchResults.value=emptyList()
     val clean = query.trim()
     if (clean.isEmpty()) {
-      _qqSearchResults.value = emptyList()
+      _isSearchingQq.value=false
       return
     }
     viewModelScope.launch(safeHandler) {
       _isSearchingQq.value = true
       try {
         qqMusicManager.searchTracks(clean).onSuccess { list ->
-          _qqSearchResults.value = list
+          if(serial==searchSerial) _qqSearchResults.value = list
         }.onFailure { err ->
           showMessage(
             msg(
@@ -1936,7 +1947,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
           )
         }
       } finally {
-        _isSearchingQq.value = false
+        if(serial==searchSerial) _isSearchingQq.value = false
       }
     }
   }

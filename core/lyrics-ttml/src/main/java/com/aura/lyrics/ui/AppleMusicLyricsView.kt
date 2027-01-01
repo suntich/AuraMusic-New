@@ -151,13 +151,15 @@ fun AppleMusicLyricsView(
   val isSynced = lyrics?.isSynced == true
   val firstLineStart = lines.firstOrNull()?.startMs ?: 0L
 
+  val overlapFocus = remember(lines,lyrics?.rawFormat) { if(lyrics?.rawFormat=="TTML") VocalFocusIndex(lines) else null }
   val activeIndex by
-    remember(lines, trackOffsetMs, isSynced) {
+    remember(lines, trackOffsetMs, isSynced,overlapFocus) {
       derivedStateOf {
         if (lines.isEmpty() || !isSynced) {
           -1
         } else {
-          findActiveLyricIndex(lines, (livePositionMs.longValue + trackOffsetMs).coerceAtLeast(0L))
+          val now=(livePositionMs.longValue + trackOffsetMs).coerceAtLeast(0L)
+          overlapFocus?.at(now) ?: findActiveLyricIndex(lines,now)
         }
       }
     }
