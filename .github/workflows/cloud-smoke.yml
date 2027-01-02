@@ -1,0 +1,32 @@
+name: Offline translation network smoke
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/cloud-smoke.yml']
+permissions: {contents: read}
+jobs:
+  translation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: {distribution: temurin, java-version: '21', cache: gradle}
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0"'
+      - run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest && sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.example.CloudIntegrationSmoke -Pandroid.testInstrumentationRunnerArguments.cloudSmoke=true
+      - name: Verify smoke tests actually ran
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          cases={c.get('name'):c for p in pathlib.Path('app/build/outputs/androidTest-results').rglob('*.xml') for c in ET.parse(p).iter('testcase')}
+          for name in ['downloadAndTranslate','publicArtworkStream']:
+              assert name in cases, name+' did not run'
+              c=cases[name]; assert not list(c), name+': '+str([(x.tag,x.get('message','')[:500]) for x in c])
+              print(name+' passed')
+          PY

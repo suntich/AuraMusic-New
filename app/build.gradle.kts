@@ -31,8 +31,8 @@ android {
     buildConfigField("String", "REVISION", "\"$revision\"")
     buildConfigField("String", "BUILD_UTC", "\"$builtAt\"")
     buildConfigField("String", "CI_RUN", "\"$runNumber\"")
-    versionCode = 5
-    versionName = "1.5beta"
+    versionCode = 6
+    versionName = "1.99beta"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -155,7 +155,6 @@ dependencies {
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
-  implementation(libs.mlkit.translate)
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)

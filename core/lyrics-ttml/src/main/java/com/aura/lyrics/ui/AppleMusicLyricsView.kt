@@ -151,13 +151,15 @@ fun AppleMusicLyricsView(
   val isSynced = lyrics?.isSynced == true
   val firstLineStart = lines.firstOrNull()?.startMs ?: 0L
 
+  val overlapFocus = remember(lines,lyrics?.rawFormat) { if(lyrics?.rawFormat=="TTML") VocalFocusIndex(lines) else null }
   val activeIndex by
-    remember(lines, trackOffsetMs, isSynced) {
+    remember(lines, trackOffsetMs, isSynced,overlapFocus) {
       derivedStateOf {
         if (lines.isEmpty() || !isSynced) {
           -1
         } else {
-          findActiveLyricIndex(lines, (livePositionMs.longValue + trackOffsetMs).coerceAtLeast(0L))
+          val now=(livePositionMs.longValue + trackOffsetMs).coerceAtLeast(0L)
+          overlapFocus?.at(now) ?: findActiveLyricIndex(lines,now)
         }
       }
     }
@@ -472,7 +474,12 @@ fun AppleMusicLyricsView(
           if (isVisibleInWindow) {
             val slotMeasurables =
               subcompose("${idx}_${line.id}") {
-                val isActive = if (isSynced) idx == activeIndex else true
+                // The scroll anchor can remain on a line during intros, gaps and
+                // outros. Only its media interval determines its ink, not its index.
+                val phase by remember(line, livePositionMs, trackOffsetMs,isSynced) { derivedStateOf {
+                  lyricInkPhase(line.startMs,line.endMs,livePositionMs.longValue + trackOffsetMs,isSynced)
+                } }
+                val isActive = phase == LyricInkPhase.ACTIVE
                 val distance =
                   when {
                     !isSynced -> 0
@@ -485,14 +492,10 @@ fun AppleMusicLyricsView(
 
                 val targetAlpha =
                   when {
-                    config.hidePassedLines && idx<activeIndex && !isUserBrowsingLyrics && !selectionMode -> 0f
+                    config.hidePassedLines && phase == LyricInkPhase.PAST && !isUserBrowsingLyrics && !selectionMode -> 0f
                     selectionMode && isSelected -> 1f
                     selectionMode -> 0.36f
-                    isActive || blurSuppressed -> 1f
-                    distance == 1 -> 0.56f
-                    distance == 2 -> 0.36f
-                    distance <= 6 -> 0.22f
-                    else -> 0.14f
+                    else -> lyricLineOpacity(phase,distance)
                   }.coerceIn(0f, 1f)
 
                 val targetScale =
@@ -633,7 +636,7 @@ fun AppleMusicLyricsView(
                         text = line.text,
                         modifier = Modifier.fillMaxWidth(),
                         style = mainStyle.copy(fontWeight = FontWeight.Bold),
-                        color = if (isActive) baseFg else baseFg.copy(alpha = 0.86f),
+                        color = baseFg,
                       )
                     }
 

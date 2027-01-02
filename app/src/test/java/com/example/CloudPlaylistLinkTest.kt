@@ -7,6 +7,7 @@ import org.junit.Test
 
 class CloudPlaylistLinkTest {
   @Test fun canonicalPlatformLinks() {
+    assertEquals("823",CloudPlaylistLink.parse("https://i.y.qq.com/n2/m/share/details/taoge.html?id=823&share=1")?.qqId)
     assertEquals("823",CloudPlaylistLink.parse("https://y.qq.com/n/ryqq/playlist/823?tracking=1")?.qqId)
     assertEquals("https://music.163.com/playlist?id=123",CloudPlaylistLink.parse("https://music.163.com/#/playlist?id=123&x=1")?.url)
     assertEquals(CloudService.KUGOU,CloudPlaylistLink.parse("https://www.kugou.com/yy/special/single/123.html")?.service)

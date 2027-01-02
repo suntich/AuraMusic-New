@@ -55,6 +55,19 @@ fun findActiveLyricIndex(lines: List<LyricLine>, posMs: Long): Int {
   return candidate.coerceIn(0, lines.lastIndex)
 }
 
+/** First still-sounding line anchors overlapping TTML voices. End maxima let
+ * us skip non-overlapping history without scanning the track on every tick. */
+class VocalFocusIndex(private val lines:List<LyricLine>) {
+  private val endMax=LongArray(lines.size).also { e -> for(i in lines.indices) e[i]=maxOf(lines[i].endMs,if(i==0) Long.MIN_VALUE else e[i-1]) }
+  fun at(time:Long):Int {
+    val last=findActiveLyricIndex(lines,time)
+    if(last<0) return last
+    var low=0;var high=last
+    while(low<high){val mid=(low+high) ushr 1;if(endMax[mid]>time) high=mid else low=mid+1}
+    return if(lines[low].startMs<=time && lines[low].endMs>time) low else last
+  }
+}
+
 /**
  * Maps distance from active line to discrete blur tiers (0 / 2 / 4 / 6 / 8 / 12 dp).
  * Lines farther than +/-6 from [activeIndex] skip GPU blur (tier 0) and attenuate opacity only.
@@ -124,4 +137,18 @@ fun computeQuantizedBlurTier(
   }
 
   return livePositionMs
+}
+
+/** Three visual states, independent of focus scrolling, blur support and playback rate. */
+enum class LyricInkPhase { PAST, ACTIVE, UPCOMING }
+fun lyricInkPhase(start:Long,end:Long,position:Long,synced:Boolean) = when {
+  !synced -> LyricInkPhase.ACTIVE
+  position < start -> LyricInkPhase.UPCOMING
+  position < end -> LyricInkPhase.ACTIVE
+  else -> LyricInkPhase.PAST
+}
+fun lyricLineOpacity(phase:LyricInkPhase,distance:Int):Float = when(phase){
+  LyricInkPhase.ACTIVE -> 1f
+  LyricInkPhase.PAST -> if(distance<=1) .39f else .32f
+  LyricInkPhase.UPCOMING -> if(distance<=1) .59f else .47f
 }

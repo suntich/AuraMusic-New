@@ -123,6 +123,7 @@ fun NowPlayingScreen(
   activeAlbum: AlbumEntity?,
   artworkChoice: String? = null,
   reducedEffects: Boolean = false,
+  resolveArtwork: suspend (String)->String? = { null },
   findArtwork: suspend (AlbumEntity) -> List<Pair<String,String>> = { emptyList() },
   chooseArtwork: (String,String?) -> Unit = { _,_ -> },
   activeLyrics: ParsedLyrics?,
@@ -267,7 +268,7 @@ fun NowPlayingScreen(
     }
 
   var chooser by remember(activeAlbum?.albumKey) { mutableStateOf(false) }
-  if (chooser && activeAlbum != null) ArtworkChooser(activeAlbum, findArtwork, reducedEffects || !playbackState.isPlaying, { choice ->
+  if (chooser && activeAlbum != null) ArtworkChooser(activeAlbum, findArtwork, resolveArtwork, reducedEffects, { choice ->
     chooseArtwork(activeAlbum.albumKey, choice); chooser = false
   }, { chooser = false })
   val animatedPath = activeAlbum?.animatedCoverPath.takeIf { !reducedEffects && artworkChoice == null }

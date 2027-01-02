@@ -319,8 +319,8 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   {kind,key->navController.navigate(BrowseDetailRoute(kind,key,false))},features=audioFeatures)
               }
               composable<CloudRoute> {
-                CloudPage(online,playLog,cloudLists,rememberLazyListState(),{navController.navigate(AccountRoute)},
-                  {kind,key->navController.navigate(BrowseDetailRoute(kind,key,true,ownerTab="cloud"))},viewModel::playTrackList)
+                CloudPage(viewModel.qqMusicManager,qqSession.isLoggedIn,qqPlaylists,isLoadingQqPlaylists,{navController.navigate(AccountRoute)},
+                  viewModel::refreshQqPlaylists,viewModel::importQqShare,viewModel::importOrPlayQqPlaylist,viewModel::playQqTrackItems)
               }
               composable<BrowseDetailRoute> { entry ->
                 val arg = entry.toRoute<BrowseDetailRoute>()
@@ -372,7 +372,8 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
 
               composable<SearchRoute> {
                 BrowseSearch(history,viewModel::recordSearch,local, online, searchListState,isDark,{searchFocused=it},viewModel::playTrackList,
-                  {kind,key,cloud->navController.navigate(BrowseDetailRoute(kind,key,cloud,ownerTab="search"))})
+                  {kind,key,cloud->navController.navigate(BrowseDetailRoute(kind,key,cloud,ownerTab="search"))},
+                  remote = qqSearchResults, searching = isSearchingQq, searchRemote = viewModel::searchQqOnline, playRemote = viewModel::playQqTrackItems)
               }
               composable<AccountRoute> {
                 AccountPage(if(qqSession.isLoggedIn) qqSession.nickname.ifBlank { "QQ Music" } else "",{showQqMusicSheet=true},{navController.navigate(PluginManagerRoute)})
@@ -401,6 +402,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   isDarkTheme = isDark,
                   listState = rememberLazyListState(),
                   onSetLanguage = viewModel::setAppLanguage,
+                  onTranslationTarget = {viewModel.setTranslationPreferences(settings.translationStrategy,it)},
                   onSetAppearance = viewModel::setAppearanceMode,
                   onSetCoverStyle = viewModel::setCoverStyle,
                   onSetAutoAnimatedArtwork = viewModel::setAutoAnimatedArtwork,
@@ -449,6 +451,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   onSetTranslationPreferences = viewModel::setTranslationPreferences,
                   onRefreshOfflinePacks = viewModel::refreshOfflinePacks,
                   onDownloadOfflinePack = viewModel::downloadOfflinePack,
+                  onImportTranslation = viewModel::importTranslationModel,
                   onDeleteOfflinePack = viewModel::deleteOfflinePack,
                   onBack = { navController.popBackStack() },
                 )
@@ -680,6 +683,7 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
             reducedEffects = reduceNavigationMotion,
             artworkChoice = settings.artworkChoices[activeAlbum?.albumKey],
             findArtwork = viewModel::artworkCandidates,
+            resolveArtwork = viewModel::resolveArtworkPage,
             chooseArtwork = viewModel::chooseArtwork,
             activeLyrics = activeLyrics,
             lyricsLoading = !sameSong || lyricSession.loading,

@@ -138,6 +138,7 @@ fun AnimatedAlbumArtwork(
   modifier: Modifier = Modifier,
   preserveAspectRatio: Boolean = true,
   onAspectRatioDetected: ((Float) -> Unit)? = null,
+  onPreviewError: ((String)->Unit)? = null,
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
@@ -188,6 +189,7 @@ fun AnimatedAlbumArtwork(
           val httpFactory =
             DefaultHttpDataSource.Factory()
               .setUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15")
+              .setDefaultRequestProperties(mapOf("Referer" to "https://music.apple.com/", "Origin" to "https://music.apple.com"))
               .setAllowCrossProtocolRedirects(true)
               .setConnectTimeoutMs(10_000)
               .setReadTimeoutMs(12_000)
@@ -237,6 +239,7 @@ fun AnimatedAlbumArtwork(
 
         override fun onPlayerError(error: PlaybackException) {
           decoderFailed = true
+          onPreviewError?.invoke(error.errorCodeName)
         }
       }
     exoPlayer.addListener(listener)

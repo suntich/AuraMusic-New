@@ -63,6 +63,7 @@ class ModelDownloadManager(
   private val modelsDir: File
     get() = File(context.filesDir, "automix_onnx_models").apply { if (!exists()) mkdirs() }
 
+  private val lock=kotlinx.coroutines.sync.Mutex()
   val descriptors: List<AutoMixModelDescriptor> =
     listOf(
       AutoMixModelDescriptor(
@@ -75,13 +76,9 @@ class ModelDownloadManager(
         approxSizeMb = 2.2f,
       ),
       AutoMixModelDescriptor(
-        id = "beat_downbeat_lite",
-        name = "Beat & Downbeat Tracker (DSP + Spectral)",
-        description = "Lightweight onset flux & autocorrelation beat grid engine (pre-bundled + ONNX hook)",
-        fileName = "beat_tracker_spectral.onnx",
-        downloadUrl = "https://github.com/snakers4/silero-vad/raw/master/src/silero_vad/data/silero_vad.onnx",
-        expectedSha256 = null,
-        approxSizeMb = 2.2f,
+        id = AccompanimentExporter.MODEL, name="UVR-MDX · Instrumental", description="44.1 kHz stereo PCM WAV → accompaniment WAV",
+        fileName="mdx_voc_ft.onnx",downloadUrl="https://github.com/k2-fsa/sherpa-onnx/releases/download/source-separation-models/UVR-MDX-NET-Voc_FT.onnx",
+        expectedSha256="e411182ce2c53541fefdcc99a8f46f2fe03978eb22038b9497c1d9d95a00fad4", approxSizeMb=64f,
       ),
     )
 
@@ -127,6 +124,8 @@ class ModelDownloadManager(
 
   suspend fun downloadModel(modelId: String): Boolean =
     withContext(Dispatchers.IO) {
+      if(!lock.tryLock()) return@withContext false
+      try {
       cancelRequested = false
       val desc = descriptors.firstOrNull { it.id == modelId } ?: return@withContext false
       val targetFile = File(modelsDir, desc.fileName)
@@ -144,10 +143,12 @@ class ModelDownloadManager(
         }
 
         okHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
-          if (!resp.isSuccessful && resp.code != 416) {
+          if (resp.code == 416) { partFile.delete(); error("Range expired; retry download") }
+          if (!resp.isSuccessful) {
             error("HTTP ${resp.code}")
           }
           val append = resp.code == 206 && existingBytes > 0L
+          if(resp.code==206) require(resp.header("Content-Range")?.startsWith("bytes $existingBytes-")==true) { "Invalid range response" }
           val body = resp.body ?: error("Empty response body")
           val contentLen = body.contentLength()
           val totalBytes = if (append && contentLen > 0) existingBytes + contentLen else contentLen
@@ -183,17 +184,14 @@ class ModelDownloadManager(
         }
 
         updateItem(modelId) { it.copy(state = ModelDownloadState.VERIFYING, progress = 1f) }
+        require(partFile.length()>1024) { "Incomplete model" }
         val sha256 = computeSha256(partFile)
         if (desc.expectedSha256 != null && !sha256.equals(desc.expectedSha256, ignoreCase = true)) {
           partFile.delete()
           error("SHA-256 verification failed")
         }
 
-        if (targetFile.exists()) targetFile.delete()
-        if (!partFile.renameTo(targetFile)) {
-          partFile.copyTo(targetFile, overwrite = true)
-          partFile.delete()
-        }
+        android.system.Os.rename(partFile.path,targetFile.path)
 
         updateItem(modelId) {
           it.copy(
@@ -214,6 +212,7 @@ class ModelDownloadManager(
         }
         false
       }
+      } finally {lock.unlock()}
     }
 
   fun pauseDownload() {
@@ -226,7 +225,8 @@ class ModelDownloadManager(
       runCatching {
         val target = File(modelsDir, desc.fileName)
         context.contentResolver.openInputStream(uri)?.use { input ->
-          FileOutputStream(target).use { output -> input.copyTo(output) }
+          val temp=File.createTempFile("import-", ".part",modelsDir)
+          try { FileOutputStream(temp).use { output -> input.copyTo(output) }; require(temp.length()>1024 && (desc.expectedSha256==null || computeSha256(temp)==desc.expectedSha256)); android.system.Os.rename(temp.path,target.path) } finally {temp.delete()}
         } ?: return@withContext false
         refreshStatuses()
         true

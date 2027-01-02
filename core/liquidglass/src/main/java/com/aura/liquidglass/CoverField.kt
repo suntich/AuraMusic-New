@@ -32,12 +32,12 @@ internal fun prepareCover(context: Context, path: String): Bitmap? {
   fun soften(input:IntArray,horizontal:Boolean)=IntArray(input.size){ i ->
     val x=i%SIDE; val y=i/SIDE
     var r=0; var g=0; var b=0
-    for(delta in -4..4){
+    for(delta in -6..6){
       val pixel=if(horizontal) input[y*SIDE+(x+delta).coerceIn(0,SIDE-1)] else input[(y+delta).coerceIn(0,SIDE-1)*SIDE+x]
-      val weight=5-kotlin.math.abs(delta)
+      val weight=7-kotlin.math.abs(delta)
       r+=Color.red(pixel)*weight; g+=Color.green(pixel)*weight; b+=Color.blue(pixel)*weight
     }
-    Color.rgb(r/25,g/25,b/25)
+    Color.rgb(r/49,g/49,b/49)
   }
   return Bitmap.createBitmap(soften(soften(out,true),false),SIDE,SIDE,Bitmap.Config.ARGB_8888)
 }

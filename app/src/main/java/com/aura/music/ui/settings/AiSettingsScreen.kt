@@ -86,8 +86,10 @@ fun AiSettingsScreen(
   onRefreshOfflinePacks: () -> Unit,
   onDownloadOfflinePack: (String) -> Unit,
   onDeleteOfflinePack: (String) -> Unit,
+  onImportTranslation: (android.net.Uri)->Unit = {},
   onBack: () -> Unit,
 ) {
+  val pickModel=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri -> uri?.let(onImportTranslation) }
   val s = LocalAuraStrings.current
   val fg = MaterialTheme.colorScheme.onBackground
   val subFg = MaterialTheme.colorScheme.onSurfaceVariant
@@ -373,6 +375,8 @@ fun AiSettingsScreen(
             )
           }
 
+          Text("Bergamot · English ⇄ 中文 / 日本語 / 한국어", color=subFg,fontSize=12.sp)
+          androidx.compose.material3.TextButton({pickModel.launch(arrayOf("*/*"))},enabled=downloadingPackCode==null){Text(com.aura.music.ui.browse.copy("导入翻译包组件 (.gz)","Import translation component (.gz)","翻訳ファイル (.gz) をインポート"))}
           offlinePacks.forEach { pack ->
             val isDownloading = downloadingPackCode == pack.mlkitLangCode
             Row(
@@ -397,7 +401,6 @@ fun AiSettingsScreen(
                 isDownloading -> {
                   Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = accent)
-                    Text(s.offlinePackDownloadingBtn, color = accent, fontSize = 12.sp)
                   }
                 }
                 pack.isDownloaded -> {

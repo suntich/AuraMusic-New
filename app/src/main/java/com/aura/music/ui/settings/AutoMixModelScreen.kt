@@ -261,6 +261,7 @@ fun AutoMixModelScreen(
               )
             }
 
+          if(status.descriptor.id==com.aura.automix.AccompanimentExporter.MODEL && status.localFilePath!=null) ExportBackingButton(status.localFilePath!!)
           if (status.errorMessage != null) {
             Text(status.errorMessage!!, color = auraPalette(isDarkTheme).danger, fontSize = 12.sp)
           }

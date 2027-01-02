@@ -80,6 +80,8 @@ import com.aura.music.data.PreferredLyricFormat
 import com.aura.music.data.TrackEntity
 import com.aura.music.data.TranslationStrategy
 import com.aura.music.qq.QqAudioQuality
+import com.aura.music.qq.QqSearchType
+import com.aura.music.qq.QqSearchHit
 import com.aura.music.qq.QqMusicManager
 import com.aura.music.qq.QqPlaylistSummary
 import com.aura.music.qq.QqQrChallenge
@@ -350,8 +352,8 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
   private val _isLoadingQqPlaylists = MutableStateFlow(false)
   val isLoadingQqPlaylists: StateFlow<Boolean> = _isLoadingQqPlaylists.asStateFlow()
 
-  private val _qqSearchResults = MutableStateFlow<List<QqTrackItem>>(emptyList())
-  val qqSearchResults: StateFlow<List<QqTrackItem>> = _qqSearchResults.asStateFlow()
+  private val _qqSearchResults = MutableStateFlow<List<QqSearchHit>>(emptyList())
+  val qqSearchResults: StateFlow<List<QqSearchHit>> = _qqSearchResults.asStateFlow()
 
   private val _isSearchingQq = MutableStateFlow(false)
   val isSearchingQq: StateFlow<Boolean> = _isSearchingQq.asStateFlow()
@@ -840,7 +842,9 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     viewModelScope.launch(safeHandler) { prefsRepo.setCoverStyle(style) }
   }
 
-  suspend fun artworkCandidates(album: AlbumEntity) = isolated { animatedResolver.candidates(album) }.orEmpty()
+  suspend fun resolveArtworkPage(page:String)=animatedResolver.resolvePublicPage(page)
+
+  suspend fun artworkCandidates(album: AlbumEntity) = animatedResolver.candidates(album)
   fun chooseArtwork(key: String, choice: String?) { viewModelScope.launch(safeHandler) { prefsRepo.chooseArtwork(key, choice) } }
 
   fun setAutoAnimatedArtwork(enabled: Boolean) {
@@ -1540,6 +1544,14 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     }
   }
 
+  fun importTranslationModel(uri:Uri) {
+    viewModelScope.launch(safeHandler) {
+      val ok=aiEngine.importTranslation(uri)
+      _offlinePacks.value=aiEngine.listOfflinePackStatuses()
+      showMessage(if(ok) msg("模型导入完成","Model imported","インポートしました") else msg("模型不匹配或无法读取","Model mismatch or read error","モデル不一致または読み込みエラー"))
+    }
+  }
+
   fun deleteOfflinePack(mlkitLangCode: String) {
     viewModelScope.launch(safeHandler) {
       aiEngine.deleteOfflinePack(mlkitLangCode).onSuccess {
@@ -1563,7 +1575,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
       return
     }
     val cfg = settingsState.value
-    if (!forceRefresh && curLyrics.lines.any { it.hasTranslationFor(cfg.translationTargetLanguage.code) }) {
+    if (!forceRefresh && curLyrics.lines.filter { it.text.isNotBlank() }.let { rows -> rows.isNotEmpty() && rows.all { it.hasTranslationFor(cfg.translationTargetLanguage.code) } }) {
       val nextShow = !cfg.lyricConfig.showTranslation
       updateLyricConfig(cfg.lyricConfig.copy(showTranslation = nextShow))
       showMessage(if (nextShow) "已显示歌词翻译" else "已隐藏歌词翻译")
@@ -1854,6 +1866,10 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     }
   }
 
+  fun importQqShare(text:String) { viewModelScope.launch(safeHandler) {
+    runCatching { qqMusicManager.playlistFromShare(text) }.onSuccess { id -> importOrPlayQqPlaylist(_qqPlaylists.value.find { it.disstid==id } ?: QqPlaylistSummary(id,"QQ · $id",0,""),false) }.onFailure {showMessage(it.localizedMessage ?: "无法导入歌单")}
+  } }
+
   fun importOrPlayQqPlaylist(pl: QqPlaylistSummary, playNow: Boolean) {
     viewModelScope.launch(safeHandler) {
       val q = qqSession.value.preferredQuality
@@ -1915,18 +1931,22 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     }
   }
 
-  fun searchQqOnline(query: String) {
+  private var searchSerial=0L
+  fun searchQqOnline(query: String, type:QqSearchType) {
+    val serial=++searchSerial
+    _qqSearchResults.value=emptyList()
     val clean = query.trim()
     if (clean.isEmpty()) {
-      _qqSearchResults.value = emptyList()
+      _isSearchingQq.value=false
       return
     }
     viewModelScope.launch(safeHandler) {
       _isSearchingQq.value = true
       try {
-        qqMusicManager.searchTracks(clean).onSuccess { list ->
-          _qqSearchResults.value = list
+        qqMusicManager.searchCatalog(clean,type).onSuccess { list ->
+          if(serial==searchSerial) _qqSearchResults.value = list
         }.onFailure { err ->
+          if(serial!=searchSerial)return@onFailure
           showMessage(
             msg(
               "QQ 音乐搜索失败：${err.localizedMessage ?: "网络不可用"}",
@@ -1936,7 +1956,7 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
           )
         }
       } finally {
-        _isSearchingQq.value = false
+        if(serial==searchSerial) _isSearchingQq.value = false
       }
     }
   }

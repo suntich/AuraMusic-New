@@ -1,0 +1,18 @@
+<!doctype html><meta charset=utf-8><script src="translator-worker.js"></script><script>
+async function translate(packs, lines) {
+  try {
+    const runtime = new BergamotTranslatorWorker();
+    await runtime.initialize({});
+    const models = [];
+    for (const [pair, names] of Object.entries(packs)) {
+      const key = {from:pair.slice(0,2), to:pair.slice(2)};
+      const load = async name => { const response = await fetch(name); if(!response.ok) throw Error(name); return response.arrayBuffer(); };
+      const buffers = {model:await load(names.find(n=>n.startsWith('model.'))), shortlist:await load(names.find(n=>n.startsWith('lex.'))), vocabs:[]};
+      for(const name of names.filter(n=>n.includes('vocab')).sort()) buffers.vocabs.push(await load(name));
+      runtime.loadTranslationModel(key,buffers); models.push(key);
+    }
+    const result = runtime.translate({models,texts:lines.map(text=>({text, html:false,qualityScores:false}))});
+    Aura.done(JSON.stringify(result.map(r=>r.target.text)), '');
+  } catch(e) { Aura.done('', String(e)); }
+}
+</script>
