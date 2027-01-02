@@ -188,6 +188,7 @@ fun AnimatedAlbumArtwork(
           val httpFactory =
             DefaultHttpDataSource.Factory()
               .setUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15")
+              .setDefaultRequestProperties(mapOf("Referer" to "https://music.apple.com/", "Origin" to "https://music.apple.com"))
               .setAllowCrossProtocolRedirects(true)
               .setConnectTimeoutMs(10_000)
               .setReadTimeoutMs(12_000)

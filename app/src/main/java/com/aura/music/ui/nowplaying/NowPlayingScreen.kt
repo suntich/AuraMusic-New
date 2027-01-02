@@ -268,7 +268,7 @@ fun NowPlayingScreen(
     }
 
   var chooser by remember(activeAlbum?.albumKey) { mutableStateOf(false) }
-  if (chooser && activeAlbum != null) ArtworkChooser(activeAlbum, findArtwork, resolveArtwork, reducedEffects || !playbackState.isPlaying, { choice ->
+  if (chooser && activeAlbum != null) ArtworkChooser(activeAlbum, findArtwork, resolveArtwork, reducedEffects, { choice ->
     chooseArtwork(activeAlbum.albumKey, choice); chooser = false
   }, { chooser = false })
   val animatedPath = activeAlbum?.animatedCoverPath.takeIf { !reducedEffects && artworkChoice == null }

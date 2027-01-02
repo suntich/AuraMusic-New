@@ -1866,6 +1866,10 @@ class AuraMusicViewModel(application: Application) : AndroidViewModel(applicatio
     }
   }
 
+  fun importQqShare(text:String) { viewModelScope.launch(safeHandler) {
+    runCatching { qqMusicManager.playlistFromShare(text) }.onSuccess { id -> importOrPlayQqPlaylist(_qqPlaylists.value.find { it.disstid==id } ?: QqPlaylistSummary(id,"QQ · $id",0,""),false) }.onFailure {showMessage(it.localizedMessage ?: "无法导入歌单")}
+  } }
+
   fun importOrPlayQqPlaylist(pl: QqPlaylistSummary, playNow: Boolean) {
     viewModelScope.launch(safeHandler) {
       val q = qqSession.value.preferredQuality

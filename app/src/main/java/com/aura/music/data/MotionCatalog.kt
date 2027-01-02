@@ -12,7 +12,7 @@ internal object MotionCatalog {
     return id?.takeIf { it.matches(Regex("[0-9]{1,20}")) }?.let { "https://music.apple.com/$store/album/$it" }
   }
   private val motion = Regex("""(?is)(?:motionSquareVideo1x1|motionDetailSquare|motionDetailTall|editorialVideo|<amp-ambient-video|<video)[\s\S]{0,2000}?(https://[^\s"'<>\\]+?\.(?:m3u8|mp4)(?:\?[^\s"'<>\\]*)?)""")
-  private val cdn = Regex("""(?i)(https://mvod\.itunes\.apple\.com/[^\s"'<>\\]+?\.(?:m3u8|mp4)(?:\?[^\s"'<>\\]*)?)""")
+  private val cdn = Regex("""(?i)(https://(?:[a-z0-9-]+\.)+(?:apple\.com|mzstatic\.com)/[^\s"'<>\\]+?\.(?:m3u8)(?:\?[^\s"'<>\\]*)?)""")
   fun stream(html:String):String? {
     val text=html.replace("\\/","/").replace("\\u002f","/",true).replace("\\u0026","&",true).replace("&amp;","&").replace("&quot;","\"").replace("\\\"","\"")
     return (motion.findAll(text)+cdn.findAll(text)).mapNotNull { it.groupValues[1].toHttpUrlOrNull() }

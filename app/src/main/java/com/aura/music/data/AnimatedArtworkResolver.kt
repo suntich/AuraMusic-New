@@ -326,10 +326,11 @@ class AnimatedArtworkResolver(
   /** Resolve only the album the listener selected; a motionless album is still a valid catalog hit. */
   suspend fun resolvePublicPage(page:String):String? = withContext(Dispatchers.IO) {
     require(URI(page).let { it.scheme=="https" && it.host=="music.apple.com" && it.path.contains("/album/") })
-    val text=httpGetText(page,true,16*1024*1024) ?: throw java.io.IOException("Album page unavailable")
+    val text=httpGetText(page,true,16*1024*1024)
     val parts=URI(page).path.split('/').filter { it.isNotEmpty() }
-    MotionCatalog.stream(text) ?: parts.lastOrNull()?.takeIf { it.matches(Regex("[0-9]{1,20}")) }?.let { id ->
-      queryAmpApiEditorialVideo(parts.first(),id)?.let { MotionCatalog.stream("<video src=\"$it\">") }
+    text?.let(MotionCatalog::stream) ?: parts.lastOrNull()?.takeIf { it.matches(Regex("[0-9]{1,20}")) }?.let { id ->
+      val embedded=httpGetText("https://embed.music.apple.com/${parts.first()}/album/$id",true,8*1024*1024)
+      embedded?.let(MotionCatalog::stream) ?: queryAmpApiEditorialVideo(parts.first(),id)?.let { MotionCatalog.stream("<video src=\"$it\">") }
     }
   }
 

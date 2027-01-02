@@ -319,8 +319,8 @@ fun AuraMusicRoot(viewModel: AuraMusicViewModel) {
                   {kind,key->navController.navigate(BrowseDetailRoute(kind,key,false))},features=audioFeatures)
               }
               composable<CloudRoute> {
-                CloudPage(online,playLog,cloudLists,rememberLazyListState(),{navController.navigate(AccountRoute)},
-                  {kind,key->navController.navigate(BrowseDetailRoute(kind,key,true,ownerTab="cloud"))},viewModel::playTrackList)
+                CloudPage(viewModel.qqMusicManager,qqSession.isLoggedIn,qqPlaylists,isLoadingQqPlaylists,{navController.navigate(AccountRoute)},
+                  viewModel::refreshQqPlaylists,viewModel::importQqShare,viewModel::importOrPlayQqPlaylist,viewModel::playQqTrackItems)
               }
               composable<BrowseDetailRoute> { entry ->
                 val arg = entry.toRoute<BrowseDetailRoute>()

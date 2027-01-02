@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import coil.imageLoader
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -76,19 +77,36 @@ private val pagePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp,
   }
 }
 
-@Composable fun CloudPage(tracks: List<TrackEntity>, playLog:List<String>, playlists: List<PlaylistEntity>, state: LazyListState, sources: () -> Unit,
-  detail: (String,String) -> Unit, play: (List<TrackEntity>,Int) -> Unit) {
-  val s = LocalAuraStrings.current
-  val recent = remember(tracks,playLog) { val byId=tracks.associateBy { it.id }; playLog.distinct().mapNotNull(byId::get) }
-  val favorites = remember(tracks) { tracks.filter { it.isFavorite } }
-  LargeTitleScaffold(s.cloudTab,state,Modifier.fillMaxSize(),pagePadding) {
-    item { Heading(s.cloudTab) }; item { SectionHeader(s.manageSources,sources); Text("QQ Music  ·  网易云音乐  ·  酷狗概念版  ·  Apple Music", style=MaterialTheme.typography.bodyMedium); PillButton(s.manageSources,sources) }
-    item { Text(s.myFavorites,style = MaterialTheme.typography.headlineMedium) }; itemsIndexed(favorites,key={_,t->"fav:${t.id}"},contentType={_,_->"song"}) { i,t -> TrackLine(t,{play(favorites,i)}) }
-    item { Text(s.catPlaylists,style = MaterialTheme.typography.headlineMedium) }; items(playlists,key={"pl:${it.id}"}) { p -> SectionHeader(p.name,{detail("playlist",p.id)}) }
-    item { Text(s.recentPlayed,style = MaterialTheme.typography.headlineMedium) }
-    itemsIndexed(recent,key={_,t->"recent:${t.id}"},contentType={_,_->"song"}) { i,t -> TrackLine(t,{play(recent,i)}) }
-    item { Text(s.statTracks,style = MaterialTheme.typography.headlineMedium) }; itemsIndexed(tracks,key={_,t->t.id},contentType={_,_->"song"}) { i,t -> TrackLine(t,{play(tracks,i)}) }
+@Composable fun CloudPage(qq:com.aura.music.qq.QqMusicManager, logged:Boolean, lists:List<com.aura.music.qq.QqPlaylistSummary>, loadingLists:Boolean,
+  sources:()->Unit,refreshLists:()->Unit,importShare:(String)->Unit,importList:(com.aura.music.qq.QqPlaylistSummary,Boolean)->Unit,
+  play:(List<com.aura.music.qq.QqTrackItem>,Int)->Unit) {
+  val s=LocalAuraStrings.current
+  var search by rememberSaveable { mutableStateOf(false) };var q by rememberSaveable { mutableStateOf("") };var type by rememberSaveable { mutableStateOf(QqSearchType.SONG) }
+  var share by rememberSaveable { mutableStateOf<String?>(null) };var reload by remember { mutableIntStateOf(0) }
+  var hits by remember(q,type) { mutableStateOf(emptyList<com.aura.music.qq.QqSearchHit>()) };var chart by remember { mutableStateOf(emptyList<com.aura.music.qq.QqTrackItem>()) }
+  var busy by remember { mutableStateOf(false) };var error by remember { mutableStateOf<String?>(null) };val uri=androidx.compose.ui.platform.LocalUriHandler.current
+  val focus=remember { androidx.compose.ui.focus.FocusRequester() };val keyboard=androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+  fun close(){search=false;q="";keyboard?.hide()};androidx.activity.compose.BackHandler(search){close()}
+  LaunchedEffect(search){if(search)focus.requestFocus()};LaunchedEffect(logged){if(logged)refreshLists()}
+  LaunchedEffect(search,q,type,reload){error=null;busy=true;try {
+    if(!search)chart=qq.cloudChart() else if(q.isNotBlank()){kotlinx.coroutines.delay(350);hits=qq.searchCatalog(q,type).getOrThrow()}
+  }catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){error=e.localizedMessage ?: "QQ Music"}finally{busy=false} }
+  LargeTitleScaffold(s.cloudTab,rememberLazyListState(),Modifier.fillMaxSize(),pagePadding){
+    item { Heading(if(search) s.navSearch else s.cloudTab) }
+    item { Row(verticalAlignment=Alignment.CenterVertically){if(!search) Surface(onClick={search=true},modifier=Modifier.fillMaxWidth(),shape=CircleShape,color=MaterialTheme.colorScheme.surfaceVariant){Text("⌕   搜索歌曲、专辑、艺人",Modifier.padding(16.dp))}
+      else {OutlinedTextField(q,{q=it.take(200)},Modifier.weight(1f).focusRequester(focus),singleLine=true,shape=CircleShape,placeholder={Text("搜索 QQ 音乐")},keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(imeAction=androidx.compose.ui.text.input.ImeAction.Search),keyboardActions=androidx.compose.foundation.text.KeyboardActions(onSearch={keyboard?.hide();reload++}));TextButton({close()}){Text(s.cancel)}} } }
+    if(search){item { Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){QqSearchType.entries.forEachIndexed { i,t->FilterChip(type==t,{type=t},label={Text(listOf("单曲","专辑","艺人")[i])})} } }}
+    if(busy)item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+    if(error!=null)item { TextButton({reload++}){Text("加载失败 · 点击重试：$error")} }
+    if(search){if(!busy && error==null && q.isNotBlank() && hits.isEmpty())item { EmptyState(s.searchNoResult,q) }
+      items(hits,key={"hit:${it.mid}"}){h->TextButton({if(h.track!=null)play(listOf(h.track),0) else uri.openUri("https://y.qq.com/n/ryqq/${if(type==QqSearchType.ALBUM) "albumDetail" else "singer"}/${android.net.Uri.encode(h.mid)}")}){Text(listOf(h.title,h.subtitle).filter(String::isNotBlank).joinToString(" · "))}}
+    }else{
+      item { Row { TextButton(sources){Text(if(logged) s.manageSources else "登录 QQ 音乐")};TextButton({share=""}){Text("通过链接导入歌单")} } }
+      if(logged){item {SectionHeader("我的 QQ 歌单",refreshLists)};if(loadingLists)item {CircularProgressIndicator()} else if(lists.isEmpty())item{Text("暂无可显示的歌单")};items(lists,key={"pl:${it.disstid}"}){p->Row(verticalAlignment=Alignment.CenterVertically){Text(p.title,Modifier.weight(1f));TextButton({importList(p,false)}){Text("导入")};TextButton({importList(p,true)}){Text("播放")}}}}
+      item {SectionHeader("QQ 音乐 · 热歌榜",{reload++})};itemsIndexed(chart,key={_,t->"chart:${t.songMid}"}){i,t->TextButton({play(chart,i)}){Text("${i+1}   ${t.title} · ${t.artist}")}}
+    }
   }
+  if(share!=null)AlertDialog(onDismissRequest={share=null},title={Text("导入 QQ 音乐歌单")},text={OutlinedTextField(share.orEmpty(),{share=it.take(2048)},placeholder={Text("粘贴 QQ 音乐分享链接")})},confirmButton={TextButton({importShare(share.orEmpty());share=null},enabled=!share.isNullOrBlank()){Text("导入")}},dismissButton={TextButton({share=null}){Text(s.cancel)}})
 }
 
 @Composable fun BrowseSearch(history:List<String>, saveSearch:(String)->Unit, local: List<TrackEntity>, online: List<TrackEntity>, state: LazyListState, dark: Boolean, focus: (Boolean)->Unit,

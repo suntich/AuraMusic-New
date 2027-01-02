@@ -12,6 +12,7 @@ class MotionCatalogTest {
   }
   @Test fun inlineVideoWithEscapes() {
     assertEquals("https://a1.mzstatic.com/video/clip.mp4?a=1&b=2",MotionCatalog.stream("""{"editorialVideo":{"video":"https:\/\/a1.mzstatic.com\/video\/clip.mp4?a=1\u0026b=2"}}"""))
+    assertEquals("https://aod.itunes.apple.com/path/master.m3u8", MotionCatalog.stream("<source src=\"https://aod.itunes.apple.com/path/master.m3u8\">"))
     assertNull(MotionCatalog.stream("<video src=\"https://example.com/unrelated.mp4\">"))
   }
 }

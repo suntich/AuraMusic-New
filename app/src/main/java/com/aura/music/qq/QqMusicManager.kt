@@ -522,7 +522,40 @@ class QqMusicManager(private val context: Context) {
 
   // --- Online Search & Playlists ---
 
+  private fun catalogRequest(module:String, method:String, param:kotlinx.serialization.json.JsonObject):kotlinx.serialization.json.JsonObject {
+    val payload=buildJsonObject { put("comm",buildJsonObject {put("ct",11);put("cv",14000000);put("format","json")});put("req",buildJsonObject {put("module",module);put("method",method);put("param",param)}) }
+    val req=Request.Builder().url("https://u.y.qq.com/cgi-bin/musicu.fcg").header("Referer","https://y.qq.com/").header("User-Agent",DESKTOP_UA).post(payload.toString().toRequestBody(jsonMediaType)).build()
+    return httpClient.newCall(req).execute().use { r -> check(r.isSuccessful){"QQ HTTP ${r.code}"};val obj=json.parseToJsonElement(r.body!!.string()).jsonObject.getValue("req").jsonObject;check(obj["code"]?.jsonPrimitive?.intOrNull==0){"QQ: ${obj["code"]}"};obj.getValue("data").jsonObject }
+  }
+
+  suspend fun cloudChart()=withContext(Dispatchers.IO) {
+    val data=catalogRequest("musicToplist.ToplistInfoServer","GetDetail",buildJsonObject {put("topId",26);put("offset",0);put("num",24)})
+    parseQqSongList(data.getValue("songInfoList").jsonArray).distinctBy { it.songMid }.also {check(it.isNotEmpty()) {"QQ chart empty"}}
+  }
+
+  suspend fun playlistFromShare(text:String):String=withContext(Dispatchers.IO) {
+    var url=Regex("""https://[^\s，。】]+""").find(text)?.value ?: error("请粘贴 QQ 音乐歌单链接")
+    val redirects=OkHttpClient.Builder().followRedirects(false).build()
+    repeat(5){
+      com.aura.music.data.CloudPlaylistLink.parse(url)?.qqId?.let { return@withContext it }
+      val uri=java.net.URI(url);require(uri.scheme=="https" && uri.host in setOf("y.qq.com","i.y.qq.com","c.y.qq.com") && uri.userInfo==null && uri.port==-1){"仅支持 QQ 音乐歌单链接"}
+      url=redirects.newCall(Request.Builder().url(url).get().build()).execute().use { r -> val next=r.header("Location") ?: error("无法识别歌单，请复制完整歌单链接");uri.resolve(next).toString() }
+    };error("歌单链接跳转过多")
+  }
+
   suspend fun searchCatalog(query:String,type:QqSearchType):Result<List<QqSearchHit>> = withContext(Dispatchers.IO) {
+    val mobile=runCatching {
+      val code=when(type){ QqSearchType.SONG->0;QqSearchType.ALBUM->2;QqSearchType.ARTIST->1 }
+      val data=catalogRequest("music.search.SearchCgiService","DoSearchForQQMusicMobile",buildJsonObject {put("query",query.trim());put("search_type",code);put("num_per_page",30);put("page_num",1);put("highlight",0);put("searchid",System.currentTimeMillis().toString())})
+      val rows=data.getValue("body").jsonObject.getValue(type.section).jsonObject.getValue("list").jsonArray
+      if(type==QqSearchType.SONG) parseQqSongList(rows).map { QqSearchHit(it.songMid,it.title,it.artist,it) }
+      else rows.mapNotNull { e -> val o=e.jsonObject
+        fun field(vararg keys:String)=keys.firstNotNullOfOrNull { (o[it] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) }
+        val mid=field("albumMID","singerMID","albumMid","singerMid","mid","album_mid","singer_mid") ?: return@mapNotNull null
+        val title=field("albumName","singerName","name","album_name","singer_name") ?: return@mapNotNull null
+        QqSearchHit(mid,title,field("singerName","subtitle","publishDate").orEmpty(),null)
+      }
+    }.getOrNull();if(!mobile.isNullOrEmpty())return@withContext Result.success(mobile.distinctBy { it.mid })
     // Prefer the full song record (file MID, duration and cover); quick search is also available to guests.
     if(type==QqSearchType.SONG){
       searchTracks(query).getOrNull()?.takeIf { it.isNotEmpty() }?.let { tracks ->
