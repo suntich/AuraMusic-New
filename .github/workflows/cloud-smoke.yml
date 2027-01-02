@@ -19,3 +19,14 @@ jobs:
           api-level: 35
           arch: x86_64
           script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.example.CloudIntegrationSmoke -Pandroid.testInstrumentationRunnerArguments.cloudSmoke=true
+      - name: Verify smoke tests actually ran
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          cases={c.get('name'):c for p in pathlib.Path('app/build/outputs/androidTest-results').rglob('*.xml') for c in ET.parse(p).iter('testcase')}
+          for name in ['downloadAndTranslate','publicArtworkStream']:
+              assert name in cases, name+' did not run'
+              c=cases[name]; assert not list(c), name+': '+str([(x.tag,x.get('message','')[:500]) for x in c])
+              print(name+' passed')
+          PY

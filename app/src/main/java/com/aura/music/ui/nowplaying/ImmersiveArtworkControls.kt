@@ -42,6 +42,7 @@ internal fun ArtworkChooser(album: AlbumEntity, search: suspend (AlbumEntity) ->
   var failed by remember(album.albumKey) { mutableStateOf(false) }
   var inspecting by remember(request) { mutableStateOf<Pair<String,Int>?>(null) }
   var resolving by remember(request) { mutableStateOf(false) }; var unavailable by remember(request) { mutableStateOf(false) }
+  var previewError by remember(inspecting) { mutableStateOf<String?>(null) }
   var pageError by remember(request) { mutableStateOf(false) }
   LaunchedEffect(inspecting,request) {
     val page=inspecting?.first ?: return@LaunchedEffect
@@ -68,9 +69,10 @@ internal fun ArtworkChooser(album: AlbumEntity, search: suspend (AlbumEntity) ->
       choices.orEmpty().forEach { (name,page) -> TextButton(onClick = { selected=null;pageError=false;unavailable=false;resolving=true;inspecting=page to ((inspecting?.second ?: 0)+1) }) { Text((if(page==inspecting?.first) "› " else "")+name) } }
       if(resolving) CircularProgressIndicator() else if(pageError) Text(androidx.compose.ui.res.stringResource(com.example.R.string.art_lookup_failed)) else if(unavailable) Text(s.noArt)
       selected?.let { url -> AnimatedAlbumArtwork(album.staticCoverPath, null, url.takeUnless { reduced }, !reduced,
-        Modifier.fillMaxWidth().height(180.dp)) }
+        Modifier.fillMaxWidth().height(180.dp),onPreviewError={previewError=it})
+        previewError?.let { Text("动态封面播放失败：$it") };if(reduced)Text("减少动态效果已开启，预览暂停") }
       }
     }
-  }, confirmButton = { TextButton(enabled = !dirty && selected != null, onClick = { selected?.let(apply) }) { Text(s.save) } },
+  }, confirmButton = { TextButton(enabled = !dirty && selected != null && previewError==null, onClick = { selected?.let(apply) }) { Text(s.save) } },
     dismissButton = { TextButton(onClick = dismiss) { Text(s.cancel) } })
 }

@@ -138,6 +138,7 @@ fun AnimatedAlbumArtwork(
   modifier: Modifier = Modifier,
   preserveAspectRatio: Boolean = true,
   onAspectRatioDetected: ((Float) -> Unit)? = null,
+  onPreviewError: ((String)->Unit)? = null,
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
@@ -238,6 +239,7 @@ fun AnimatedAlbumArtwork(
 
         override fun onPlayerError(error: PlaybackException) {
           decoderFailed = true
+          onPreviewError?.invoke(error.errorCodeName)
         }
       }
     exoPlayer.addListener(listener)

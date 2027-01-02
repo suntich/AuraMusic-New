@@ -529,7 +529,8 @@ class QqMusicManager(private val context: Context) {
   }
 
   suspend fun cloudChart()=withContext(Dispatchers.IO) {
-    val data=catalogRequest("musicToplist.ToplistInfoServer","GetDetail",buildJsonObject {put("topId",26);put("offset",0);put("num",24)})
+    val param=buildJsonObject {put("topId",26);put("offset",0);put("num",24)}
+    val data=runCatching {catalogRequest("music.musicToplist.Toplist","GetDetail",param)}.getOrElse { catalogRequest("musicToplist.ToplistInfoServer","GetDetail",param) }
     parseQqSongList(data.getValue("songInfoList").jsonArray).distinctBy { it.songMid }.also {check(it.isNotEmpty()) {"QQ chart empty"}}
   }
 

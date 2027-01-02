@@ -87,14 +87,14 @@ private val pagePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp,
   var busy by remember { mutableStateOf(false) };var error by remember { mutableStateOf<String?>(null) };val uri=androidx.compose.ui.platform.LocalUriHandler.current
   val focus=remember { androidx.compose.ui.focus.FocusRequester() };val keyboard=androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
   fun close(){search=false;q="";keyboard?.hide()};androidx.activity.compose.BackHandler(search){close()}
-  LaunchedEffect(search){if(search)focus.requestFocus()};LaunchedEffect(logged){if(logged)refreshLists()}
+  LaunchedEffect(logged){if(logged)refreshLists()}
   LaunchedEffect(search,q,type,reload){error=null;busy=true;try {
     if(!search)chart=qq.cloudChart() else if(q.isNotBlank()){kotlinx.coroutines.delay(350);hits=qq.searchCatalog(q,type).getOrThrow()}
   }catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){error=e.localizedMessage ?: "QQ Music"}finally{busy=false} }
   LargeTitleScaffold(s.cloudTab,rememberLazyListState(),Modifier.fillMaxSize(),pagePadding){
     item { Heading(if(search) s.navSearch else s.cloudTab) }
     item { Row(verticalAlignment=Alignment.CenterVertically){if(!search) Surface(onClick={search=true},modifier=Modifier.fillMaxWidth(),shape=CircleShape,color=MaterialTheme.colorScheme.surfaceVariant){Text("⌕   搜索歌曲、专辑、艺人",Modifier.padding(16.dp))}
-      else {OutlinedTextField(q,{q=it.take(200)},Modifier.weight(1f).focusRequester(focus),singleLine=true,shape=CircleShape,placeholder={Text("搜索 QQ 音乐")},keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(imeAction=androidx.compose.ui.text.input.ImeAction.Search),keyboardActions=androidx.compose.foundation.text.KeyboardActions(onSearch={keyboard?.hide();reload++}));TextButton({close()}){Text(s.cancel)}} } }
+      else {LaunchedEffect(Unit){focus.requestFocus()};OutlinedTextField(q,{q=it.take(200)},Modifier.weight(1f).focusRequester(focus),singleLine=true,shape=CircleShape,placeholder={Text("搜索 QQ 音乐")},keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(imeAction=androidx.compose.ui.text.input.ImeAction.Search),keyboardActions=androidx.compose.foundation.text.KeyboardActions(onSearch={keyboard?.hide();reload++}));TextButton({close()}){Text(s.cancel)}} } }
     if(search){item { Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){QqSearchType.entries.forEachIndexed { i,t->FilterChip(type==t,{type=t},label={Text(listOf("单曲","专辑","艺人")[i])})} } }}
     if(busy)item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
     if(error!=null)item { TextButton({reload++}){Text("加载失败 · 点击重试：$error")} }
